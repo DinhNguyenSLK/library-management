@@ -1,0 +1,326 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import { changePasswordApi } from "@/features/auth/api/auth-api";
+import { useAuth } from "@/features/auth/context/use-auth";
+import { ApiError } from "@/lib/api-client";
+
+interface BannerState {
+  variant: "success" | "warning" | "error";
+  message: string;
+}
+
+/**
+ * MH03 — Change Password ("Màn hình Đổi mật khẩu") matching Tables 5.6–5.7.
+ */
+export function ChangePasswordPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [showOld, setShowOld] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [banner, setBanner] = useState<BannerState | null>(null);
+
+  const oldPasswordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    oldPasswordRef.current?.focus();
+  }, []);
+
+  function evaluateInlineValidation(nextNew: string, nextConfirm: string) {
+    if (nextNew.length > 0 && (nextNew.length < 6 || nextNew.trim() === "")) {
+      setBanner({
+        variant: "warning",
+        message: UI_STRINGS.changePassword.newPasswordInvalid,
+      });
+      return;
+    }
+    if (nextConfirm.length > 0 && nextConfirm !== nextNew) {
+      setBanner({
+        variant: "warning",
+        message: UI_STRINGS.changePassword.confirmPasswordMismatch,
+      });
+      return;
+    }
+    setBanner((current) => (current?.variant === "warning" ? null : current));
+  }
+
+  function handleCancel() {
+    setOldPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowOld(false);
+    setShowNew(false);
+    setShowConfirm(false);
+    setBanner(null);
+    navigate("/");
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
+
+    if (!oldPassword) {
+      setBanner({ variant: "error", message: UI_STRINGS.changePassword.oldPasswordRequired });
+      oldPasswordRef.current?.focus();
+      return;
+    }
+    if (!newPassword) {
+      setBanner({ variant: "error", message: UI_STRINGS.changePassword.newPasswordRequired });
+      return;
+    }
+    if (newPassword.length < 6 || newPassword.trim() === "") {
+      setBanner({ variant: "error", message: UI_STRINGS.changePassword.newPasswordInvalid });
+      return;
+    }
+    if (!confirmPassword) {
+      setBanner({
+        variant: "error",
+        message: UI_STRINGS.changePassword.confirmPasswordRequired,
+      });
+      return;
+    }
+    if (confirmPassword !== newPassword) {
+      setBanner({
+        variant: "error",
+        message: UI_STRINGS.changePassword.confirmPasswordMismatch,
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    setBanner(null);
+
+    try {
+      const response = await changePasswordApi({
+        old_password: oldPassword,
+        new_password: newPassword,
+      });
+      setBanner({
+        variant: "success",
+        message: response.message || UI_STRINGS.changePassword.successMessage,
+      });
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setShowOld(false);
+      setShowNew(false);
+      setShowConfirm(false);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setBanner({ variant: "error", message: error.message });
+        if (error.code === "INVALID_OLD_PASSWORD") {
+          setOldPassword("");
+          setShowOld(false);
+          setTimeout(() => oldPasswordRef.current?.focus(), 0);
+        }
+      } else {
+        setBanner({ variant: "error", message: UI_STRINGS.errors.unexpectedError });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-xl">
+      <div className="mb-6 flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#1E3A5F] text-white">
+          <KeyRound className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">
+            {UI_STRINGS.changePassword.pageTitle}
+          </h1>
+          <p className="text-sm text-slate-500">{UI_STRINGS.changePassword.subtitle}</p>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle className="text-base">{UI_STRINGS.changePassword.usernameLabel}</CardTitle>
+          <CardDescription
+            id="lblTenDangNhap"
+            data-testid="lblTenDangNhap"
+            className="text-sm font-semibold text-slate-900"
+          >
+            {user?.username ?? "—"}
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          {banner ? (
+            <Alert
+              id="lblThongBao"
+              data-testid="lblThongBao"
+              variant={banner.variant}
+              className="mb-5"
+            >
+              {banner.message}
+            </Alert>
+          ) : null}
+
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <div className="space-y-2">
+              <Label htmlFor="txtMatKhauCu">
+                {UI_STRINGS.changePassword.oldPasswordLabel}
+              </Label>
+              <div className="relative">
+                <Input
+                  ref={oldPasswordRef}
+                  id="txtMatKhauCu"
+                  data-testid="txtMatKhauCu"
+                  type={showOld ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder={UI_STRINGS.changePassword.oldPasswordPlaceholder}
+                  value={oldPassword}
+                  disabled={isSubmitting}
+                  className="pr-10"
+                  onChange={(e) => {
+                    setOldPassword(e.target.value);
+                    if (banner?.variant !== "warning") {
+                      setBanner(null);
+                    }
+                  }}
+                />
+                <button
+                  id="butHienAnMatKhauCu"
+                  data-testid="butHienAnMatKhauCu"
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={
+                    showOld
+                      ? UI_STRINGS.login.hidePasswordAria
+                      : UI_STRINGS.login.showPasswordAria
+                  }
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700 cursor-pointer"
+                  onClick={() => setShowOld((prev) => !prev)}
+                >
+                  {showOld ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="txtMatKhauMoi">
+                {UI_STRINGS.changePassword.newPasswordLabel}
+              </Label>
+              <div className="relative">
+                <Input
+                  id="txtMatKhauMoi"
+                  data-testid="txtMatKhauMoi"
+                  type={showNew ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder={UI_STRINGS.changePassword.newPasswordPlaceholder}
+                  value={newPassword}
+                  disabled={isSubmitting}
+                  className="pr-10"
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setNewPassword(next);
+                    evaluateInlineValidation(next, confirmPassword);
+                  }}
+                />
+                <button
+                  id="butHienAnMatKhauMoi"
+                  data-testid="butHienAnMatKhauMoi"
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={
+                    showNew
+                      ? UI_STRINGS.login.hidePasswordAria
+                      : UI_STRINGS.login.showPasswordAria
+                  }
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700 cursor-pointer"
+                  onClick={() => setShowNew((prev) => !prev)}
+                >
+                  {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="txtXacNhanMatKhauMoi">
+                {UI_STRINGS.changePassword.confirmPasswordLabel}
+              </Label>
+              <div className="relative">
+                <Input
+                  id="txtXacNhanMatKhauMoi"
+                  data-testid="txtXacNhanMatKhauMoi"
+                  type={showConfirm ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder={UI_STRINGS.changePassword.confirmPasswordPlaceholder}
+                  value={confirmPassword}
+                  disabled={isSubmitting}
+                  className="pr-10"
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setConfirmPassword(next);
+                    evaluateInlineValidation(newPassword, next);
+                  }}
+                />
+                <button
+                  id="butHienAnXacNhan"
+                  data-testid="butHienAnXacNhan"
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={
+                    showConfirm
+                      ? UI_STRINGS.login.hidePasswordAria
+                      : UI_STRINGS.login.showPasswordAria
+                  }
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700 cursor-pointer"
+                  onClick={() => setShowConfirm((prev) => !prev)}
+                >
+                  {showConfirm ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <Button
+                id="butHuy"
+                data-testid="butHuy"
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={handleCancel}
+              >
+                {UI_STRINGS.changePassword.cancelButton}
+              </Button>
+              <Button
+                id="butLuuMatKhau"
+                data-testid="butLuuMatKhau"
+                type="submit"
+                disabled={isSubmitting}
+              >
+                {isSubmitting
+                  ? UI_STRINGS.changePassword.savingButton
+                  : UI_STRINGS.changePassword.saveButton}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
