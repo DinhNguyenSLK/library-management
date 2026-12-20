@@ -7,6 +7,24 @@ import { PlaceholderScreenPage } from "@/app/PlaceholderScreenPage";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { ChangePasswordPage } from "@/features/auth/pages/ChangePasswordPage";
 import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
+import { ParametersPage } from "@/features/settings/pages/ParametersPage";
+import { ReaderTypesPage } from "@/features/settings/pages/ReaderTypesPage";
+import { EditReaderTypePage } from "@/features/settings/pages/EditReaderTypePage";
+import { DeleteReaderTypePage } from "@/features/settings/pages/DeleteReaderTypePage";
+import { GenresPage } from "@/features/settings/pages/GenresPage";
+import { EditGenrePage } from "@/features/settings/pages/EditGenrePage";
+import { DeleteGenrePage } from "@/features/settings/pages/DeleteGenrePage";
+import { AuthorsPage } from "@/features/settings/pages/AuthorsPage";
+import { EditAuthorPage } from "@/features/settings/pages/EditAuthorPage";
+import { DeleteAuthorPage } from "@/features/settings/pages/DeleteAuthorPage";
+import { AccountsPage } from "@/features/admin/pages/AccountsPage";
+import { CreateAccountPage } from "@/features/admin/pages/CreateAccountPage";
+import { EditAccountPage } from "@/features/admin/pages/EditAccountPage";
+import { DeleteAccountPage } from "@/features/admin/pages/DeleteAccountPage";
+import { GroupsPage } from "@/features/admin/pages/GroupsPage";
+import { CreateGroupPage } from "@/features/admin/pages/CreateGroupPage";
+import { GroupPermissionsPage } from "@/features/admin/pages/GroupPermissionsPage";
+import { DeleteGroupPage } from "@/features/admin/pages/DeleteGroupPage";
 
 /**
  * Complete 36-screen route registry (`MH01`–`MH36`) matching Table 5.1 1-to-1.
@@ -182,7 +200,7 @@ export function AppRouter() {
           path="/settings/parameters"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH19" title={UI_STRINGS.screens.MH19} />
+              <ParametersPage />
             </ProtectedRoute>
           }
         />
@@ -190,7 +208,7 @@ export function AppRouter() {
           path="/settings/reader-types"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH20" title={UI_STRINGS.screens.MH20} />
+              <ReaderTypesPage />
             </ProtectedRoute>
           }
         />
@@ -198,7 +216,7 @@ export function AppRouter() {
           path="/settings/reader-types/:id/edit"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH21" title={UI_STRINGS.screens.MH21} />
+              <EditReaderTypePage />
             </ProtectedRoute>
           }
         />
@@ -206,7 +224,7 @@ export function AppRouter() {
           path="/settings/reader-types/:id/delete"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH22" title={UI_STRINGS.screens.MH22} />
+              <DeleteReaderTypePage />
             </ProtectedRoute>
           }
         />
@@ -214,7 +232,7 @@ export function AppRouter() {
           path="/settings/genres"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH23" title={UI_STRINGS.screens.MH23} />
+              <GenresPage />
             </ProtectedRoute>
           }
         />
@@ -222,7 +240,7 @@ export function AppRouter() {
           path="/settings/genres/:id/edit"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH24" title={UI_STRINGS.screens.MH24} />
+              <EditGenrePage />
             </ProtectedRoute>
           }
         />
@@ -230,7 +248,7 @@ export function AppRouter() {
           path="/settings/genres/:id/delete"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH25" title={UI_STRINGS.screens.MH25} />
+              <DeleteGenrePage />
             </ProtectedRoute>
           }
         />
@@ -238,7 +256,7 @@ export function AppRouter() {
           path="/settings/authors"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH26" title={UI_STRINGS.screens.MH26} />
+              <AuthorsPage />
             </ProtectedRoute>
           }
         />
@@ -246,7 +264,7 @@ export function AppRouter() {
           path="/settings/authors/:id/edit"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH27" title={UI_STRINGS.screens.MH27} />
+              <EditAuthorPage />
             </ProtectedRoute>
           }
         />
@@ -254,7 +272,7 @@ export function AppRouter() {
           path="/settings/authors/:id/delete"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CHANGE_REGULATIONS]}>
-              <PlaceholderScreenPage screenCode="MH28" title={UI_STRINGS.screens.MH28} />
+              <DeleteAuthorPage />
             </ProtectedRoute>
           }
         />
@@ -264,7 +282,7 @@ export function AppRouter() {
           path="/admin/accounts"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH29" title={UI_STRINGS.screens.MH29} />
+              <AccountsPage />
             </ProtectedRoute>
           }
         />
@@ -272,7 +290,7 @@ export function AppRouter() {
           path="/admin/accounts/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH30" title={UI_STRINGS.screens.MH30} />
+              <CreateAccountPage />
             </ProtectedRoute>
           }
         />
@@ -280,7 +298,7 @@ export function AppRouter() {
           path="/admin/accounts/:username/edit"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH31" title={UI_STRINGS.screens.MH31} />
+              <EditAccountPage />
             </ProtectedRoute>
           }
         />
@@ -288,7 +306,7 @@ export function AppRouter() {
           path="/admin/accounts/:username/delete"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH32" title={UI_STRINGS.screens.MH32} />
+              <DeleteAccountPage />
             </ProtectedRoute>
           }
         />
@@ -296,7 +314,7 @@ export function AppRouter() {
           path="/admin/groups"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH33" title={UI_STRINGS.screens.MH33} />
+              <GroupsPage />
             </ProtectedRoute>
           }
         />
@@ -304,7 +322,7 @@ export function AppRouter() {
           path="/admin/groups/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH34" title={UI_STRINGS.screens.MH34} />
+              <CreateGroupPage />
             </ProtectedRoute>
           }
         />
@@ -312,7 +330,7 @@ export function AppRouter() {
           path="/admin/groups/:id/permissions"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH35" title={UI_STRINGS.screens.MH35} />
+              <GroupPermissionsPage />
             </ProtectedRoute>
           }
         />
@@ -320,7 +338,7 @@ export function AppRouter() {
           path="/admin/groups/:id/delete"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC]}>
-              <PlaceholderScreenPage screenCode="MH36" title={UI_STRINGS.screens.MH36} />
+              <DeleteGroupPage />
             </ProtectedRoute>
           }
         />
