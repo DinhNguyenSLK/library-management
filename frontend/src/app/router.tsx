@@ -7,6 +7,11 @@ import { PlaceholderScreenPage } from "@/app/PlaceholderScreenPage";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { ChangePasswordPage } from "@/features/auth/pages/ChangePasswordPage";
 import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
+import { ReadersPage } from "@/features/readers/pages/ReadersPage";
+import { CreateReaderPage } from "@/features/readers/pages/CreateReaderPage";
+import { EditReaderPage } from "@/features/readers/pages/EditReaderPage";
+import { DeleteReaderPage } from "@/features/readers/pages/DeleteReaderPage";
+import { RenewReaderCardPage } from "@/features/readers/pages/RenewReaderCardPage";
 import { ParametersPage } from "@/features/settings/pages/ParametersPage";
 import { ReaderTypesPage } from "@/features/settings/pages/ReaderTypesPage";
 import { EditReaderTypePage } from "@/features/settings/pages/EditReaderTypePage";
@@ -54,7 +59,7 @@ export function AppRouter() {
           path="/readers"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_READERS]}>
-              <PlaceholderScreenPage screenCode="MH04" title={UI_STRINGS.screens.MH04} />
+              <ReadersPage />
             </ProtectedRoute>
           }
         />
@@ -62,7 +67,7 @@ export function AppRouter() {
           path="/readers/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.CREATE_READER]}>
-              <PlaceholderScreenPage screenCode="MH05" title={UI_STRINGS.screens.MH05} />
+              <CreateReaderPage />
             </ProtectedRoute>
           }
         />
@@ -70,7 +75,7 @@ export function AppRouter() {
           path="/readers/:id/edit"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_READERS]}>
-              <PlaceholderScreenPage screenCode="MH06" title={UI_STRINGS.screens.MH06} />
+              <EditReaderPage />
             </ProtectedRoute>
           }
         />
@@ -78,7 +83,7 @@ export function AppRouter() {
           path="/readers/:id/delete"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.MANAGE_READERS]}>
-              <PlaceholderScreenPage screenCode="MH07" title={UI_STRINGS.screens.MH07} />
+              <DeleteReaderPage />
             </ProtectedRoute>
           }
         />
@@ -86,7 +91,7 @@ export function AppRouter() {
           path="/readers/renew"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.RENEW_READER]}>
-              <PlaceholderScreenPage screenCode="MH08" title={UI_STRINGS.screens.MH08} />
+              <RenewReaderCardPage />
             </ProtectedRoute>
           }
         />

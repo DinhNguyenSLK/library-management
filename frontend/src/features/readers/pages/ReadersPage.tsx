@@ -1,0 +1,533 @@
+import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  CalendarClock,
+  Pencil,
+  Printer,
+  ReceiptText,
+  RotateCcw,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { FUNCTION_IDS } from "@/constants/permissions";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import { useAuth } from "@/features/auth/context/use-auth";
+import {
+  READERS_QUERY_KEY,
+  searchReadersApi,
+  type CardStatusFilter,
+  type DebtStatusFilter,
+  type ReaderSearchParams,
+} from "@/features/readers/api/readers-api";
+import { ReaderListPrintBM3 } from "@/features/readers/components/ReaderPrintTemplates";
+import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
+import { ApiError } from "@/lib/api-client";
+import { useRouteFlash } from "@/lib/flash";
+import {
+  formatCurrencyVND,
+  formatDateVN,
+  formatIntegerVN,
+  getTodayIsoVN,
+} from "@/lib/formatters";
+import { parsePositiveIntId } from "@/lib/validation";
+
+/**
+ * MH04 — Search Readers ("Màn hình Tra cứu độc giả", BM3, Tables 5.8–5.9).
+ */
+export function ReadersPage() {
+  const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  const [flash, setFlash] = useRouteFlash();
+
+  const canCreateReader = hasPermission(FUNCTION_IDS.CREATE_READER);
+  const canRenewReader = hasPermission(FUNCTION_IDS.RENEW_READER);
+  const canCollectFines = hasPermission(FUNCTION_IDS.COLLECT_FINES);
+
+  // Draft filter inputs.
+  const [readerIdInput, setReaderIdInput] = useState("");
+  const [fullNameInput, setFullNameInput] = useState("");
+  const [readerTypeInput, setReaderTypeInput] = useState("");
+  const [cardStatusInput, setCardStatusInput] = useState<"" | CardStatusFilter>("");
+  const [debtStatusInput, setDebtStatusInput] = useState<"" | DebtStatusFilter>("");
+
+  // Active filters executed against GET /api/v1/readers.
+  const [activeFilters, setActiveFilters] = useState<ReaderSearchParams>({});
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const readerTypesQuery = useQuery({
+    queryKey: catalogQueryKey("reader-types"),
+    queryFn: () => listCatalogApi("reader-types"),
+    retry: false,
+  });
+
+  const readersQuery = useQuery({
+    queryKey: [...READERS_QUERY_KEY, activeFilters],
+    queryFn: () => searchReadersApi(activeFilters),
+    retry: false,
+  });
+
+  const readerTypes = readerTypesQuery.data?.items ?? [];
+  const readers = readersQuery.data?.items ?? [];
+  const isQuerying = readersQuery.isFetching;
+  const todayIso = getTodayIsoVN();
+  const r = UI_STRINGS.readers;
+
+  const apiError = readersQuery.isError
+    ? readersQuery.error instanceof ApiError
+      ? readersQuery.error.message
+      : UI_STRINGS.errors.unexpectedError
+    : readerTypesQuery.isError
+      ? readerTypesQuery.error instanceof ApiError
+        ? readerTypesQuery.error.message
+        : UI_STRINGS.errors.unexpectedError
+      : null;
+
+  function clearTransientErrors() {
+    setValidationError(null);
+  }
+
+  function handleReaderIdChange(next: string) {
+    setReaderIdInput(next);
+    clearTransientErrors();
+    const trimmed = next.trim();
+    if (trimmed && parsePositiveIntId(trimmed) === null) {
+      setValidationError(r.errors.readerIdInvalid);
+    }
+  }
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isQuerying) {
+      return;
+    }
+
+    const trimmedId = readerIdInput.trim();
+    let parsedId: number | undefined;
+    if (trimmedId) {
+      const validId = parsePositiveIntId(trimmedId);
+      if (validId === null) {
+        setValidationError(r.errors.readerIdInvalid);
+        return;
+      }
+      parsedId = validId;
+    }
+
+    const trimmedName = fullNameInput.trim();
+    if (trimmedName.length > 100) {
+      setValidationError(r.errors.fullNameFilterTooLong);
+      return;
+    }
+
+    setValidationError(null);
+    setFlash(null);
+
+    const nextFilters: ReaderSearchParams = {};
+    if (parsedId !== undefined) {
+      nextFilters.reader_id = parsedId;
+    }
+    if (trimmedName) {
+      nextFilters.full_name = trimmedName;
+    }
+    if (readerTypeInput) {
+      nextFilters.reader_type_id = Number(readerTypeInput);
+    }
+    if (cardStatusInput) {
+      nextFilters.card_status = cardStatusInput;
+    }
+    if (debtStatusInput) {
+      nextFilters.debt_status = debtStatusInput;
+    }
+
+    const filtersChanged =
+      JSON.stringify(nextFilters) !== JSON.stringify(activeFilters);
+    if (filtersChanged) {
+      setActiveFilters(nextFilters);
+    } else {
+      void readersQuery.refetch();
+    }
+  }
+
+  function handleResetFilters() {
+    setReaderIdInput("");
+    setFullNameInput("");
+    setReaderTypeInput("");
+    setCardStatusInput("");
+    setDebtStatusInput("");
+    setValidationError(null);
+    setFlash(null);
+
+    const hasActive = Object.keys(activeFilters).length > 0;
+    if (hasActive) {
+      setActiveFilters({});
+    } else {
+      void readersQuery.refetch();
+    }
+  }
+
+  function handlePrintList() {
+    if (readers.length === 0) {
+      return;
+    }
+    window.print();
+  }
+
+  // Determine banner content & variant for `lblThongBao` (Table 5.8 #12 & Table 5.9 #1).
+  let bannerVariant: "info" | "success" | "warning" | "error" | null = null;
+  let bannerText: string | null = null;
+
+  if (validationError) {
+    bannerVariant = "error";
+    bannerText = validationError;
+  } else if (apiError) {
+    bannerVariant = "error";
+    bannerText = apiError;
+  } else if (flash) {
+    bannerVariant = flash.type;
+    bannerText = flash.message;
+  } else if (!readersQuery.isLoading) {
+    if (readers.length === 0) {
+      bannerVariant = "info";
+      bannerText = r.noMatchMessage;
+    } else {
+      bannerVariant = "info";
+      bannerText = r.searchCountSummary(formatIntegerVN(readers.length));
+    }
+  }
+
+  return (
+    <>
+      <div className="space-y-6 print:hidden">
+        <PageHeader
+          icon={<Users className="h-5 w-5" aria-hidden="true" />}
+          title={r.searchTitle}
+          subtitle={r.searchSubtitle}
+          badge="MH04 · BM3"
+          actions={
+            <>
+              {canCreateReader ? (
+                <Button
+                  id="butLapTheMoi"
+                  data-testid="butLapTheMoi"
+                  type="button"
+                  onClick={() => navigate("/readers/new")}
+                >
+                  <UserPlus className="h-4 w-4" aria-hidden="true" />
+                  <span>{r.createNewCardButton}</span>
+                </Button>
+              ) : null}
+              <Button
+                id="butInDanhSach"
+                data-testid="butInDanhSach"
+                type="button"
+                variant="outline"
+                disabled={readers.length === 0 || isQuerying}
+                onClick={handlePrintList}
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>{r.printListButton}</span>
+              </Button>
+              <Button
+                id="butQuayLai"
+                data-testid="butQuayLai"
+                type="button"
+                variant="outline"
+                onClick={() => navigate("/")}
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>{UI_STRINGS.common.back}</span>
+              </Button>
+            </>
+          }
+        />
+
+        {/* 5 AND Filters Card */}
+        <Card>
+          <CardContent className="pt-6">
+            <form onSubmit={handleSearchSubmit} className="space-y-4" noValidate>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="txtMaDocGia">{r.filterReaderIdLabel}</Label>
+                  <Input
+                    id="txtMaDocGia"
+                    data-testid="txtMaDocGia"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder={r.filterReaderIdPlaceholder}
+                    value={readerIdInput}
+                    onChange={(e) => handleReaderIdChange(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="txtHoTen">{r.filterFullNameLabel}</Label>
+                  <Input
+                    id="txtHoTen"
+                    data-testid="txtHoTen"
+                    type="text"
+                    maxLength={100}
+                    placeholder={r.filterFullNamePlaceholder}
+                    value={fullNameInput}
+                    onChange={(e) => {
+                      setFullNameInput(e.target.value);
+                      clearTransientErrors();
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="cboLoaiDocGia">{r.filterReaderTypeLabel}</Label>
+                  <Select
+                    id="cboLoaiDocGia"
+                    data-testid="cboLoaiDocGia"
+                    value={readerTypeInput}
+                    onChange={(e) => {
+                      setReaderTypeInput(e.target.value);
+                      clearTransientErrors();
+                    }}
+                  >
+                    <option value="">{UI_STRINGS.common.all}</option>
+                    {readerTypes.map((rt) => (
+                      <option key={rt.id} value={String(rt.id)}>
+                        {rt.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="cboTinhTrangThe">{r.filterCardStatusLabel}</Label>
+                  <Select
+                    id="cboTinhTrangThe"
+                    data-testid="cboTinhTrangThe"
+                    value={cardStatusInput}
+                    onChange={(e) => {
+                      setCardStatusInput(e.target.value as "" | CardStatusFilter);
+                      clearTransientErrors();
+                    }}
+                  >
+                    <option value="">{UI_STRINGS.common.all}</option>
+                    <option value="valid">{r.cardStatusValid}</option>
+                    <option value="expired">{r.cardStatusExpired}</option>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="cboTinhTrangNo">{r.filterDebtStatusLabel}</Label>
+                  <Select
+                    id="cboTinhTrangNo"
+                    data-testid="cboTinhTrangNo"
+                    value={debtStatusInput}
+                    onChange={(e) => {
+                      setDebtStatusInput(e.target.value as "" | DebtStatusFilter);
+                      clearTransientErrors();
+                    }}
+                  >
+                    <option value="">{UI_STRINGS.common.all}</option>
+                    <option value="has_debt">{r.debtStatusHasDebt}</option>
+                    <option value="no_debt">{r.debtStatusNoDebt}</option>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <Button
+                  id="butLamMoi"
+                  data-testid="butLamMoi"
+                  type="button"
+                  variant="outline"
+                  onClick={handleResetFilters}
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  <span>{UI_STRINGS.common.refresh}</span>
+                </Button>
+                <Button
+                  id="butTimKiem"
+                  data-testid="butTimKiem"
+                  type="submit"
+                  disabled={isQuerying}
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {isQuerying ? UI_STRINGS.common.searching : UI_STRINGS.common.search}
+                  </span>
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        {bannerText && bannerVariant ? (
+          <Alert id="lblThongBao" data-testid="lblThongBao" variant={bannerVariant}>
+            {bannerText}
+          </Alert>
+        ) : null}
+
+        {/* BM3 Results Table */}
+        <Card>
+          <CardContent className="p-0">
+            <Table id="tblDanhSachDocGia" data-testid="tblDanhSachDocGia">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-16 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-28">{r.colReaderId}</TableHead>
+                  <TableHead>{r.colFullName}</TableHead>
+                  <TableHead className="w-32">{r.colReaderType}</TableHead>
+                  <TableHead className="w-40">{r.colExpiryDate}</TableHead>
+                  <TableHead className="w-36 text-right">{r.colTotalDebt}</TableHead>
+                  <TableHead className="w-72 text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {readersQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center text-slate-500">
+                      {UI_STRINGS.app.loading}
+                    </TableCell>
+                  </TableRow>
+                ) : readers.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center text-slate-500">
+                      {r.noMatchMessage}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  readers.map((reader, idx) => {
+                    const isExpired = reader.card_expiry_date < todayIso;
+                    const hasDebt = reader.total_debt > 0;
+                    return (
+                      <TableRow key={reader.id}>
+                        <TableCell className="text-center tabular-nums text-slate-500">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="font-mono tabular-nums font-medium text-slate-800">
+                          {reader.id}
+                        </TableCell>
+                        <TableCell className="font-medium text-slate-900">
+                          {reader.full_name}
+                        </TableCell>
+                        <TableCell>{reader.reader_type_name}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <span className="tabular-nums">
+                              {formatDateVN(reader.card_expiry_date)}
+                            </span>
+                            <Badge variant={isExpired ? "danger" : "available"}>
+                              {isExpired ? r.cardStatusExpired : r.cardStatusValid}
+                            </Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell
+                          className={
+                            hasDebt
+                              ? "text-right tabular-nums font-semibold text-red-700"
+                              : "text-right tabular-nums text-slate-700"
+                          }
+                        >
+                          {formatCurrencyVND(reader.total_debt)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <Button
+                              id={`butSua-${reader.id}`}
+                              data-testid={`butSua-${reader.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => navigate(`/readers/${reader.id}/edit`)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{UI_STRINGS.common.edit}</span>
+                            </Button>
+                            <Button
+                              id={`butXoa-${reader.id}`}
+                              data-testid={`butXoa-${reader.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                              onClick={() => navigate(`/readers/${reader.id}/delete`)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{UI_STRINGS.common.delete}</span>
+                            </Button>
+                            {canRenewReader ? (
+                              <Button
+                                id={`butGiaHan-${reader.id}`}
+                                data-testid={`butGiaHan-${reader.id}`}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  navigate(`/readers/renew?readerId=${reader.id}`)
+                                }
+                              >
+                                <CalendarClock
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>{r.renewButton}</span>
+                              </Button>
+                            ) : null}
+                            {canCollectFines ? (
+                              <Button
+                                id={`butThuPhat-${reader.id}`}
+                                data-testid={`butThuPhat-${reader.id}`}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!hasDebt}
+                                title={!hasDebt ? r.noDebtTooltip : undefined}
+                                onClick={() =>
+                                  navigate(
+                                    `/circulation/fines/new?readerId=${reader.id}`
+                                  )
+                                }
+                              >
+                                <ReceiptText
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>{r.collectFineButton}</span>
+                              </Button>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Browser Print View (BM3 — 6 columns without "Thao tác") */}
+      <ReaderListPrintBM3 readers={readers} />
+    </>
+  );
+}
