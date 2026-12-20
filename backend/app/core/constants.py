@@ -88,6 +88,14 @@ DEFAULT_GENRES: tuple[str, ...] = ("A", "B", "C")
 
 MIN_PASSWORD_LENGTH = 6
 MAX_USERNAME_LENGTH = 50
+MAX_FULL_NAME_LENGTH = 100
+MAX_CATALOG_SHORT_NAME_LENGTH = 50
+MAX_AUTHOR_NAME_LENGTH = 100
+MAX_GROUP_NAME_LENGTH = 50
+MAX_PG_INT32 = 2_147_483_647
+MAX_DAILY_FINE_RATE = 9_999_999_999
+MAX_COMPENSATION_RATE = Decimal("999.99")
+FORBIDDEN_USERNAME_CHARS: frozenset[str] = frozenset({"/", "?", "#", "%"})
 
 
 class Messages:
@@ -100,8 +108,85 @@ class Messages:
     CHANGE_PASSWORD_SUCCESS = "Đổi mật khẩu thành công"
     OLD_PASSWORD_INCORRECT = "Mật khẩu cũ không đúng"
     PASSWORD_TOO_SHORT = "Mật khẩu mới phải có tối thiểu 6 ký tự và không chỉ gồm khoảng trắng"
+    ACCOUNT_PASSWORD_INVALID = "Mật khẩu phải có tối thiểu 6 ký tự và không chỉ gồm khoảng trắng"
     USERNAME_REQUIRED = "Vui lòng nhập tên đăng nhập hợp lệ (tối đa 50 ký tự)"
+    USERNAME_INVALID = (
+        "Tên đăng nhập không được trống, tối đa 50 ký tự và không chứa khoảng trắng "
+        "hay ký tự /, ?, #, %"
+    )
     PASSWORD_REQUIRED = "Vui lòng nhập mật khẩu"
     OLD_PASSWORD_REQUIRED = "Vui lòng nhập mật khẩu cũ"
     VALIDATION_ERROR = "Dữ liệu đầu vào không hợp lệ"
     INTERNAL_SERVER_ERROR = "Đã xảy ra lỗi hệ thống, vui lòng thử lại sau"
+
+    # YC11 — Regulation Parameters (MH19)
+    SETTINGS_NO_CHANGE = "Không có thay đổi"
+    SETTINGS_UPDATE_SUCCESS = "Cập nhật qui định thành công"
+    SETTINGS_INTEGER_REQUIRED = "Giá trị tham số phải là số nguyên hợp lệ"
+    SETTINGS_MIN_AGE_INVALID = "Tuổi tối thiểu phải là số nguyên không âm và nhỏ hơn Tuổi tối đa"
+    SETTINGS_MAX_AGE_INVALID = "Tuổi tối đa phải là số nguyên lớn hơn Tuổi tối thiểu"
+    SETTINGS_CARD_MONTHS_INVALID = "Thời hạn có giá trị của thẻ phải là số nguyên lớn hơn 0"
+    SETTINGS_PUBLISH_GAP_INVALID = "Khoảng cách năm xuất bản tối đa phải là số nguyên không âm"
+    SETTINGS_MAX_BOOKS_INVALID = "Số sách mượn tối đa phải là số nguyên lớn hơn 0"
+    SETTINGS_MAX_DAYS_INVALID = "Số ngày mượn tối đa phải là số nguyên lớn hơn 0"
+    SETTINGS_DAILY_FINE_INVALID = (
+        "Mức phạt trả trễ mỗi ngày phải là số nguyên trong khoảng từ 0 đến 9.999.999.999 đồng"
+    )
+    SETTINGS_COMPENSATION_INVALID = (
+        "Tỉ lệ bồi thường phải là số trong khoảng từ 0 đến 999,99 (tối đa 2 chữ số thập phân)"
+    )
+
+    # YC11 — Master Catalogs (MH20–MH28)
+    READER_TYPE_NOT_FOUND = "Không tìm thấy loại độc giả"
+    READER_TYPE_GONE = "Loại độc giả không còn tồn tại"
+    READER_TYPE_NAME_INVALID = "Tên loại độc giả không được để trống và tối đa 50 ký tự"
+    READER_TYPE_DUPLICATE = "Tên loại độc giả đã tồn tại"
+    READER_TYPE_DELETE_RESTRICTED = "Không thể xóa loại độc giả đang được độc giả tham chiếu"
+    READER_TYPE_DELETE_SUCCESS = "Xóa loại độc giả thành công"
+
+    GENRE_NOT_FOUND = "Không tìm thấy thể loại"
+    GENRE_GONE = "Thể loại không còn tồn tại"
+    GENRE_NAME_INVALID = "Tên thể loại không được để trống và tối đa 50 ký tự"
+    GENRE_DUPLICATE = "Tên thể loại đã tồn tại"
+    GENRE_DELETE_RESTRICTED = "Không thể xóa thể loại đang được đầu sách tham chiếu"
+    GENRE_DELETE_SUCCESS = "Xóa thể loại thành công"
+
+    AUTHOR_NOT_FOUND = "Không tìm thấy tác giả"
+    AUTHOR_GONE = "Tác giả không còn tồn tại"
+    AUTHOR_NAME_INVALID = "Tên tác giả không được để trống và tối đa 100 ký tự"
+    AUTHOR_DUPLICATE = "Tên tác giả đã tồn tại"
+    AUTHOR_DELETE_RESTRICTED = "Không thể xóa tác giả đang được đầu sách tham chiếu"
+    AUTHOR_DELETE_SUCCESS = "Xóa tác giả thành công"
+
+    # YC12 — Accounts & RBAC (MH29–MH36)
+    FULL_NAME_INVALID = "Họ và tên không được để trống và tối đa 100 ký tự"
+    ACCOUNT_NOT_FOUND = "Không tìm thấy tài khoản"
+    ACCOUNT_GONE = "Tài khoản không còn tồn tại"
+    ACCOUNT_DUPLICATE = "Tên đăng nhập đã tồn tại"
+    ACCOUNT_SELF_GROUP_CHANGE = (
+        "Không thể thay đổi nhóm người dùng của chính tài khoản đang đăng nhập"
+    )
+    ACCOUNT_SELF_PASSWORD_RESET = (
+        "Không thể đặt lại mật khẩu tài khoản đang đăng nhập tại đây, "
+        "vui lòng dùng chức năng Đổi mật khẩu"
+    )
+    ACCOUNT_LAST_ADMIN_DEMOTE = "Không thể hạ quyền tài khoản Quản trị viên cuối cùng"
+    ACCOUNT_SELF_DELETE = "Không thể xóa tài khoản đang đăng nhập"
+    ACCOUNT_LAST_ADMIN_DELETE = "Không thể xóa tài khoản Quản trị viên cuối cùng"
+    ACCOUNT_DELETE_SUCCESS = "Xóa tài khoản thành công"
+
+    GROUP_NOT_FOUND = "Không tìm thấy nhóm người dùng"
+    GROUP_GONE = "Nhóm người dùng không còn tồn tại"
+    GROUP_NAME_INVALID = "Tên nhóm người dùng không được để trống và tối đa 50 ký tự"
+    GROUP_DUPLICATE = "Tên nhóm người dùng đã tồn tại"
+    GROUP_FUNCTIONS_INVALID = "Danh sách chức năng phân quyền không hợp lệ"
+    GROUP_ADMIN_YC12_REQUIRED = (
+        "Nhóm Quản trị viên bắt buộc phải giữ quyền Quản lý tài khoản và phân quyền"
+    )
+    GROUP_SELF_YC12_REQUIRED = (
+        "Không thể tự thu hồi quyền Quản lý tài khoản và phân quyền của nhóm hiện tại"
+    )
+    GROUP_PERMISSIONS_UPDATE_SUCCESS = "Cập nhật phân quyền nhóm người dùng thành công"
+    GROUP_DELETE_ADMIN_FORBIDDEN = "Không thể xóa nhóm Quản trị viên"
+    GROUP_DELETE_RESTRICTED = "Không thể xóa nhóm người dùng đang có tài khoản tham chiếu"
+    GROUP_DELETE_SUCCESS = "Xóa nhóm người dùng thành công"
