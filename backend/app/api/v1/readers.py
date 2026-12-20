@@ -1,0 +1,136 @@
+"""Reader Management endpoints (`/api/v1/readers`, MH04–MH08, YC1–YC3)."""
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_any_permission, require_permissions
+from app.core.constants import MAX_PG_INT32, FunctionId
+from app.db.session import get_db
+from app.schemas.auth import MessageResponse
+from app.schemas.readers import (
+    CardStatusFilter,
+    DebtStatusFilter,
+    ReaderCreateRequest,
+    ReaderDetailResponse,
+    ReaderListResponse,
+    ReaderLookupListResponse,
+    ReaderResponse,
+    ReaderUpdateRequest,
+    RenewalContextResponse,
+    RenewalCreateRequest,
+    RenewalResponse,
+)
+from app.services import readers_service
+from app.services.auth_service import CurrentUser
+
+router = APIRouter(prefix="/readers", tags=["Readers"])
+
+
+@router.get("", response_model=ReaderListResponse)
+async def list_readers(
+    reader_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    full_name: str | None = Query(default=None, max_length=100),
+    reader_type_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    card_status: CardStatusFilter | None = Query(default=None),
+    debt_status: DebtStatusFilter | None = Query(default=None),
+    _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
+    db: AsyncSession = Depends(get_db),
+) -> ReaderListResponse:
+    """Search readers with 5 AND filters for MH04 / Form BM3 (YC3)."""
+    return await readers_service.search_readers(
+        db,
+        reader_id=reader_id,
+        full_name=full_name,
+        reader_type_id=reader_type_id,
+        card_status=card_status,
+        debt_status=debt_status,
+    )
+
+
+@router.get("/lookup", response_model=ReaderLookupListResponse)
+async def lookup_readers(
+    q: str = Query(default="", max_length=100),
+    _user: CurrentUser = Depends(
+        require_any_permission(
+            FunctionId.RENEW_READER,
+            FunctionId.MANAGE_READERS,
+            FunctionId.BORROW_BOOKS,
+            FunctionId.RETURN_BOOKS,
+            FunctionId.COLLECT_FINES,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> ReaderLookupListResponse:
+    """Lookup readers by exact `MaDocGia` or substring `HoTen` (MH08/13/14/16)."""
+    return await readers_service.lookup_readers(db, q=q)
+
+
+@router.post(
+    "",
+    response_model=ReaderResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_reader(
+    payload: ReaderCreateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.CREATE_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> ReaderResponse:
+    """Create a new reader card obeying "QĐ1" and Formula (2.1) (MH05, YC1)."""
+    return await readers_service.create_reader(db, payload)
+
+
+@router.get("/{reader_id}", response_model=ReaderDetailResponse)
+async def get_reader(
+    reader_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
+    db: AsyncSession = Depends(get_db),
+) -> ReaderDetailResponse:
+    """Fetch reader details alongside live `can_delete` & transaction counts (MH06/MH07, YC3)."""
+    return await readers_service.get_reader_detail(db, reader_id)
+
+
+@router.put("/{reader_id}", response_model=ReaderResponse)
+async def update_reader(
+    reader_id: int,
+    payload: ReaderUpdateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
+    db: AsyncSession = Depends(get_db),
+) -> ReaderResponse:
+    """Update editable reader fields obeying "QĐ1" while preserving immutable fields (MH06, YC3)."""
+    return await readers_service.update_reader(db, reader_id, payload)
+
+
+@router.delete("/{reader_id}", response_model=MessageResponse)
+async def delete_reader(
+    reader_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Hard-delete a reader without transaction history (`ON DELETE RESTRICT`, MH07, YC3)."""
+    message = await readers_service.delete_reader(db, reader_id)
+    return MessageResponse(message=message)
+
+
+@router.get("/{reader_id}/renewal-context", response_model=RenewalContextResponse)
+async def get_renewal_context(
+    reader_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> RenewalContextResponse:
+    """Load reader renewal metadata, last renewal date, and live "QĐ1"/"QĐ2" params (MH08, YC2)."""
+    return await readers_service.get_renewal_context(db, reader_id)
+
+
+@router.post(
+    "/{reader_id}/renewals",
+    response_model=RenewalResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def renew_reader_card(
+    reader_id: int,
+    payload: RenewalCreateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> RenewalResponse:
+    """Renew reader card with `DOCGIA FOR UPDATE` lock and early-renewal 409 check (MH08, YC2)."""
+    return await readers_service.renew_reader_card(db, reader_id, payload)

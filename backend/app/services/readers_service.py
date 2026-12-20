@@ -1,0 +1,621 @@
+"""Domain service for Reader Management (YC1–YC3, MH04–MH08, `DOCGIA` & `PHIEUGIAHAN`)."""
+
+import re
+from datetime import date
+from decimal import Decimal
+
+from dateutil.relativedelta import relativedelta
+from email_validator import EmailNotValidError, validate_email
+from fastapi import status
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.constants import (
+    MAX_ADDRESS_LENGTH,
+    MAX_EMAIL_LENGTH,
+    MAX_FULL_NAME_LENGTH,
+    MAX_PG_INT32,
+    Messages,
+    ParamKey,
+)
+from app.core.errors import AppError
+from app.core.timezone import get_today
+from app.db.errors import (
+    PG_FOREIGN_KEY_VIOLATION,
+    escape_like_pattern,
+    get_pg_error_code,
+)
+from app.models import (
+    BorrowSlip,
+    CardRenewalSlip,
+    FineReceipt,
+    Reader,
+    ReaderType,
+    ReturnSlip,
+)
+from app.schemas.readers import (
+    CardStatusFilter,
+    DebtStatusFilter,
+    ReaderCreateRequest,
+    ReaderDetailResponse,
+    ReaderListResponse,
+    ReaderLookupItemResponse,
+    ReaderLookupListResponse,
+    ReaderResponse,
+    ReaderSummaryResponse,
+    ReaderTransactionCounts,
+    ReaderUpdateRequest,
+    RenewalContextReader,
+    RenewalContextResponse,
+    RenewalCreateRequest,
+    RenewalPolicyParams,
+    RenewalResponse,
+)
+from app.services.settings_service import get_settings_map
+
+_DIGITS_ONLY_PATTERN = re.compile(r"^\d+$")
+_LOOKUP_LIMIT = 50
+
+
+def calculate_completed_age(birth_date: date, reference_date: date) -> int:
+    """Compute completed-year age ("số năm tròn") from `birth_date` to `reference_date`.
+
+    For leap-day birthdays (Feb 29) in a non-leap year, Feb 28 has `(2, 28) < (2, 29)` so the
+    completed year increments on Mar 1.
+    """
+    before_birthday = (reference_date.month, reference_date.day) < (
+        birth_date.month,
+        birth_date.day,
+    )
+    return reference_date.year - birth_date.year - (1 if before_birthday else 0)
+
+
+def add_months_clamped(base_date: date, months: int) -> date:
+    """Add calendar months with end-of-month clamping (Formulas 2.1 and 2.2)."""
+    return base_date + relativedelta(months=months)
+
+
+def _validate_positive_int32(reader_id: int, not_found_message: str) -> None:
+    if reader_id < 1 or reader_id > MAX_PG_INT32:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=not_found_message,
+        )
+
+
+def _normalize_full_name(raw: str) -> str:
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > MAX_FULL_NAME_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_FULL_NAME",
+            message=Messages.FULL_NAME_INVALID,
+        )
+    return trimmed
+
+
+def _normalize_address(raw: str) -> str:
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > MAX_ADDRESS_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_ADDRESS",
+            message=Messages.READER_ADDRESS_INVALID,
+        )
+    return trimmed
+
+
+def _normalize_email(raw: str) -> str:
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > MAX_EMAIL_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_EMAIL",
+            message=Messages.READER_EMAIL_INVALID,
+        )
+    try:
+        validate_email(trimmed, check_deliverability=False, test_environment=True)
+    except EmailNotValidError as exc:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_EMAIL",
+            message=Messages.READER_EMAIL_INVALID,
+        ) from exc
+    return trimmed
+
+
+def _validate_age_bounds(
+    *,
+    birth_date: date,
+    reference_date: date,
+    min_age: int,
+    max_age: int,
+    for_renewal: bool = False,
+) -> None:
+    age = calculate_completed_age(birth_date, reference_date)
+    if age < min_age or age > max_age:
+        context_label = "ngày gia hạn" if for_renewal else "ngày lập thẻ"
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_READER_AGE",
+            message=(
+                f"Tuổi độc giả tại {context_label} phải từ {min_age} đến {max_age} tuổi "
+                f"(hiện tính: {age} tuổi)"
+            ),
+            details={"age": age, "min_age": min_age, "max_age": max_age},
+        )
+
+
+async def _get_reader_type_or_400(db: AsyncSession, reader_type_id: int) -> ReaderType:
+    if reader_type_id < 1 or reader_type_id > MAX_PG_INT32:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_READER_TYPE",
+            message=Messages.READER_TYPE_INVALID,
+        )
+    reader_type = await db.get(ReaderType, reader_type_id)
+    if reader_type is None:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_READER_TYPE",
+            message=Messages.READER_TYPE_INVALID,
+        )
+    return reader_type
+
+
+async def _get_transaction_counts(db: AsyncSession, reader_id: int) -> ReaderTransactionCounts:
+    renewals = (
+        await db.scalar(
+            select(func.count()).select_from(CardRenewalSlip).where(
+                CardRenewalSlip.reader_id == reader_id
+            )
+        )
+        or 0
+    )
+    borrows = (
+        await db.scalar(
+            select(func.count()).select_from(BorrowSlip).where(BorrowSlip.reader_id == reader_id)
+        )
+        or 0
+    )
+    returns = (
+        await db.scalar(
+            select(func.count()).select_from(ReturnSlip).where(ReturnSlip.reader_id == reader_id)
+        )
+        or 0
+    )
+    fines = (
+        await db.scalar(
+            select(func.count()).select_from(FineReceipt).where(
+                FineReceipt.reader_id == reader_id
+            )
+        )
+        or 0
+    )
+    return ReaderTransactionCounts(
+        renewals=int(renewals),
+        borrows=int(borrows),
+        returns=int(returns),
+        fines=int(fines),
+    )
+
+
+def _to_reader_response(reader: Reader, reader_type_name: str) -> ReaderResponse:
+    return ReaderResponse(
+        id=reader.id,
+        full_name=reader.full_name,
+        reader_type_id=reader.reader_type_id,
+        reader_type_name=reader_type_name,
+        birth_date=reader.birth_date,
+        address=reader.address,
+        email=reader.email,
+        card_created_date=reader.card_created_date,
+        card_expiry_date=reader.card_expiry_date,
+        total_debt=int(reader.total_debt),
+    )
+
+
+async def search_readers(
+    db: AsyncSession,
+    *,
+    reader_id: int | None = None,
+    full_name: str | None = None,
+    reader_type_id: int | None = None,
+    card_status: CardStatusFilter | None = None,
+    debt_status: DebtStatusFilter | None = None,
+) -> ReaderListResponse:
+    """Search readers using 5 AND filters for MH04 / Form BM3."""
+    today = get_today()
+
+    stmt = (
+        select(Reader, ReaderType.name)
+        .join(ReaderType, Reader.reader_type_id == ReaderType.id)
+        .order_by(Reader.id.asc())
+    )
+
+    if reader_id is not None:
+        stmt = stmt.where(Reader.id == reader_id)
+    if full_name is not None:
+        trimmed_name = full_name.strip()
+        if trimmed_name:
+            escaped = escape_like_pattern(trimmed_name)
+            stmt = stmt.where(Reader.full_name.ilike(f"%{escaped}%", escape="\\"))
+    if reader_type_id is not None:
+        stmt = stmt.where(Reader.reader_type_id == reader_type_id)
+    if card_status == "valid":
+        stmt = stmt.where(Reader.card_expiry_date >= today)
+    elif card_status == "expired":
+        stmt = stmt.where(Reader.card_expiry_date < today)
+    if debt_status == "has_debt":
+        stmt = stmt.where(Reader.total_debt > 0)
+    elif debt_status == "no_debt":
+        stmt = stmt.where(Reader.total_debt == 0)
+
+    rows = (await db.execute(stmt)).all()
+    items = [
+        ReaderSummaryResponse(
+            id=reader.id,
+            full_name=reader.full_name,
+            reader_type_id=reader.reader_type_id,
+            reader_type_name=type_name,
+            card_expiry_date=reader.card_expiry_date,
+            total_debt=int(reader.total_debt),
+        )
+        for reader, type_name in rows
+    ]
+    return ReaderListResponse(items=items, total=len(items))
+
+
+async def lookup_readers(db: AsyncSession, *, q: str) -> ReaderLookupListResponse:
+    """Lookup readers by exact `MaDocGia` (if positive int32 digits) or case-insensitive `HoTen`."""
+    trimmed = q.strip()
+    if not trimmed:
+        return ReaderLookupListResponse(items=[])
+
+    stmt = select(Reader).order_by(Reader.id.asc()).limit(_LOOKUP_LIMIT)
+    if _DIGITS_ONLY_PATTERN.match(trimmed):
+        numeric_id = int(trimmed)
+        if numeric_id < 1 or numeric_id > MAX_PG_INT32:
+            return ReaderLookupListResponse(items=[])
+        stmt = stmt.where(Reader.id == numeric_id)
+    else:
+        escaped = escape_like_pattern(trimmed)
+        stmt = stmt.where(Reader.full_name.ilike(f"%{escaped}%", escape="\\"))
+
+    rows = (await db.scalars(stmt)).all()
+    return ReaderLookupListResponse(
+        items=[
+            ReaderLookupItemResponse(
+                id=reader.id,
+                full_name=reader.full_name,
+                birth_date=reader.birth_date,
+                card_created_date=reader.card_created_date,
+                card_expiry_date=reader.card_expiry_date,
+                total_debt=int(reader.total_debt),
+            )
+            for reader in rows
+        ]
+    )
+
+
+async def create_reader(db: AsyncSession, payload: ReaderCreateRequest) -> ReaderResponse:
+    """Create a new reader card (YC1, MH05, BM1, "QĐ1", Formula 2.1)."""
+    full_name = _normalize_full_name(payload.full_name)
+    address = _normalize_address(payload.address)
+    email = _normalize_email(payload.email)
+
+    today = get_today()
+    if payload.card_created_date > today:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="FUTURE_DATE_NOT_ALLOWED",
+            message=Messages.READER_CARD_CREATED_FUTURE,
+        )
+    if payload.birth_date > payload.card_created_date:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BIRTH_DATE_AFTER_CREATED",
+            message=Messages.READER_BIRTH_AFTER_CREATED,
+        )
+
+    reader_type = await _get_reader_type_or_400(db, payload.reader_type_id)
+    params = await get_settings_map(db)
+    min_age = int(params[ParamKey.MIN_AGE])
+    max_age = int(params[ParamKey.MAX_AGE])
+    card_months = int(params[ParamKey.CARD_VALIDITY_MONTHS])
+
+    _validate_age_bounds(
+        birth_date=payload.birth_date,
+        reference_date=payload.card_created_date,
+        min_age=min_age,
+        max_age=max_age,
+        for_renewal=False,
+    )
+
+    expiry_date = add_months_clamped(payload.card_created_date, card_months)
+    reader = Reader(
+        full_name=full_name,
+        reader_type_id=reader_type.id,
+        birth_date=payload.birth_date,
+        address=address,
+        email=email,
+        card_created_date=payload.card_created_date,
+        card_expiry_date=expiry_date,
+        total_debt=Decimal("0"),
+    )
+    db.add(reader)
+    await db.commit()
+    await db.refresh(reader)
+    return _to_reader_response(reader, reader_type.name)
+
+
+async def get_reader_detail(db: AsyncSession, reader_id: int) -> ReaderDetailResponse:
+    """Fetch full reader details plus `can_delete` & transaction counts (MH06/MH07)."""
+    _validate_positive_int32(reader_id, Messages.READER_NOT_FOUND)
+
+    stmt = (
+        select(Reader, ReaderType.name)
+        .join(ReaderType, Reader.reader_type_id == ReaderType.id)
+        .where(Reader.id == reader_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.READER_NOT_FOUND,
+        )
+    reader, type_name = row
+    counts = await _get_transaction_counts(db, reader.id)
+    can_delete = (counts.renewals + counts.borrows + counts.returns + counts.fines) == 0
+
+    return ReaderDetailResponse(
+        id=reader.id,
+        full_name=reader.full_name,
+        reader_type_id=reader.reader_type_id,
+        reader_type_name=type_name,
+        birth_date=reader.birth_date,
+        address=reader.address,
+        email=reader.email,
+        card_created_date=reader.card_created_date,
+        card_expiry_date=reader.card_expiry_date,
+        total_debt=int(reader.total_debt),
+        can_delete=can_delete,
+        transaction_counts=counts,
+    )
+
+
+async def update_reader(
+    db: AsyncSession,
+    reader_id: int,
+    payload: ReaderUpdateRequest,
+) -> ReaderResponse:
+    """Update editable reader fields while enforcing "QĐ1" and preserving immutable columns."""
+    _validate_positive_int32(reader_id, Messages.READER_NOT_FOUND)
+
+    full_name = _normalize_full_name(payload.full_name)
+    address = _normalize_address(payload.address)
+    email = _normalize_email(payload.email)
+
+    stmt = select(Reader).where(Reader.id == reader_id).with_for_update()
+    reader = await db.scalar(stmt)
+    if reader is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.READER_NOT_FOUND,
+        )
+
+    try:
+        if payload.birth_date > reader.card_created_date:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="BIRTH_DATE_AFTER_CREATED",
+                message=Messages.READER_BIRTH_AFTER_CREATED,
+            )
+
+        reader_type = await _get_reader_type_or_400(db, payload.reader_type_id)
+        params = await get_settings_map(db)
+        min_age = int(params[ParamKey.MIN_AGE])
+        max_age = int(params[ParamKey.MAX_AGE])
+
+        _validate_age_bounds(
+            birth_date=payload.birth_date,
+            reference_date=reader.card_created_date,
+            min_age=min_age,
+            max_age=max_age,
+            for_renewal=False,
+        )
+    except AppError:
+        await db.rollback()
+        raise
+
+    reader.full_name = full_name
+    reader.reader_type_id = reader_type.id
+    reader.birth_date = payload.birth_date
+    reader.address = address
+    reader.email = email
+
+    await db.commit()
+    await db.refresh(reader)
+    return _to_reader_response(reader, reader_type.name)
+
+
+async def delete_reader(db: AsyncSession, reader_id: int) -> str:
+    """Hard-delete a reader relying on PostgreSQL `ON DELETE RESTRICT` across slip tables."""
+    _validate_positive_int32(reader_id, Messages.READER_GONE)
+
+    stmt = select(Reader).where(Reader.id == reader_id).with_for_update()
+    reader = await db.scalar(stmt)
+    if reader is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.READER_GONE,
+        )
+
+    try:
+        await db.execute(delete(Reader).where(Reader.id == reader_id))
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_FOREIGN_KEY_VIOLATION:
+            counts = await _get_transaction_counts(db, reader_id)
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="READER_HAS_TRANSACTIONS",
+                message=Messages.READER_DELETE_RESTRICTED,
+                details={"transaction_counts": counts.model_dump()},
+            ) from exc
+        raise
+
+    return Messages.READER_DELETE_SUCCESS
+
+
+async def get_renewal_context(db: AsyncSession, reader_id: int) -> RenewalContextResponse:
+    """Return reader info, latest renewal date, and live "QĐ1"/"QĐ2" params for MH08."""
+    _validate_positive_int32(reader_id, Messages.READER_NOT_FOUND)
+
+    reader = await db.get(Reader, reader_id)
+    if reader is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.READER_NOT_FOUND,
+        )
+
+    last_renewal_date = await db.scalar(
+        select(func.max(CardRenewalSlip.renewal_date)).where(
+            CardRenewalSlip.reader_id == reader.id
+        )
+    )
+    params = await get_settings_map(db)
+
+    return RenewalContextResponse(
+        reader=RenewalContextReader(
+            id=reader.id,
+            full_name=reader.full_name,
+            birth_date=reader.birth_date,
+            card_created_date=reader.card_created_date,
+            card_expiry_date=reader.card_expiry_date,
+        ),
+        last_renewal_date=last_renewal_date,
+        params=RenewalPolicyParams(
+            min_age=int(params[ParamKey.MIN_AGE]),
+            max_age=int(params[ParamKey.MAX_AGE]),
+            card_validity_months=int(params[ParamKey.CARD_VALIDITY_MONTHS]),
+        ),
+    )
+
+
+async def renew_reader_card(
+    db: AsyncSession,
+    reader_id: int,
+    payload: RenewalCreateRequest,
+) -> RenewalResponse:
+    """Renew reader card with `DOCGIA FOR UPDATE` lock and early-renewal confirmation handshake.
+
+    Follows Section 2.2.3 (B4–B8), Section 4.1.2, Formula (2.2), and Table 5.17 (#5).
+    """
+    _validate_positive_int32(reader_id, Messages.READER_NOT_FOUND)
+
+    today = get_today()
+    if payload.renewal_date > today:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="FUTURE_DATE_NOT_ALLOWED",
+            message=Messages.RENEWAL_DATE_FUTURE,
+        )
+
+    params = await get_settings_map(db)
+    min_age = int(params[ParamKey.MIN_AGE])
+    max_age = int(params[ParamKey.MAX_AGE])
+    card_months = int(params[ParamKey.CARD_VALIDITY_MONTHS])
+
+    # Lock `docgia` row BEFORE re-reading authoritative expiry & latest renewal date.
+    stmt = select(Reader).where(Reader.id == reader_id).with_for_update()
+    reader = await db.scalar(stmt)
+    if reader is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.READER_NOT_FOUND,
+        )
+
+    old_expiry_date = reader.card_expiry_date
+    last_renewal_date = await db.scalar(
+        select(func.max(CardRenewalSlip.renewal_date)).where(
+            CardRenewalSlip.reader_id == reader.id
+        )
+    )
+
+    if payload.renewal_date < reader.card_created_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="RENEWAL_BEFORE_CREATED",
+            message=Messages.RENEWAL_DATE_BEFORE_CREATED,
+        )
+
+    if last_renewal_date is not None and payload.renewal_date < last_renewal_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="RENEWAL_BEFORE_LAST",
+            message=Messages.RENEWAL_DATE_BEFORE_LAST,
+        )
+
+    try:
+        _validate_age_bounds(
+            birth_date=reader.birth_date,
+            reference_date=payload.renewal_date,
+            min_age=min_age,
+            max_age=max_age,
+            for_renewal=True,
+        )
+    except AppError:
+        await db.rollback()
+        raise
+
+    new_expiry_date = add_months_clamped(payload.renewal_date, card_months)
+
+    if payload.renewal_date <= old_expiry_date and not payload.confirmed:
+        days_lost = (old_expiry_date - payload.renewal_date).days
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="RENEWAL_CONFIRMATION_REQUIRED",
+            message=Messages.RENEWAL_CONFIRMATION_REQUIRED,
+            details={
+                "old_expiry_date": old_expiry_date.isoformat(),
+                "new_expiry_date": new_expiry_date.isoformat(),
+                "days_lost": days_lost,
+                "last_renewal_date": (
+                    last_renewal_date.isoformat() if last_renewal_date is not None else None
+                ),
+            },
+        )
+
+    slip = CardRenewalSlip(
+        reader_id=reader.id,
+        renewal_date=payload.renewal_date,
+        old_expiry_date=old_expiry_date,
+        new_expiry_date=new_expiry_date,
+    )
+    db.add(slip)
+    reader.card_expiry_date = new_expiry_date
+
+    await db.commit()
+    await db.refresh(slip)
+
+    return RenewalResponse(
+        id=slip.id,
+        reader_id=reader.id,
+        full_name=reader.full_name,
+        renewal_date=slip.renewal_date,
+        old_expiry_date=slip.old_expiry_date,
+        new_expiry_date=slip.new_expiry_date,
+    )

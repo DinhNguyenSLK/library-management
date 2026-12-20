@@ -89,6 +89,8 @@ DEFAULT_GENRES: tuple[str, ...] = ("A", "B", "C")
 MIN_PASSWORD_LENGTH = 6
 MAX_USERNAME_LENGTH = 50
 MAX_FULL_NAME_LENGTH = 100
+MAX_ADDRESS_LENGTH = 200
+MAX_EMAIL_LENGTH = 100
 MAX_CATALOG_SHORT_NAME_LENGTH = 50
 MAX_AUTHOR_NAME_LENGTH = 100
 MAX_GROUP_NAME_LENGTH = 50
@@ -118,6 +120,24 @@ class Messages:
     OLD_PASSWORD_REQUIRED = "Vui lòng nhập mật khẩu cũ"
     VALIDATION_ERROR = "Dữ liệu đầu vào không hợp lệ"
     INTERNAL_SERVER_ERROR = "Đã xảy ra lỗi hệ thống, vui lòng thử lại sau"
+
+    # YC1–YC3 — Reader Management (MH04–MH08)
+    READER_NOT_FOUND = "Không tìm thấy độc giả"
+    READER_GONE = "Độc giả không còn tồn tại"
+    READER_ADDRESS_INVALID = "Địa chỉ không được để trống và tối đa 200 ký tự"
+    READER_EMAIL_INVALID = "Email không được để trống, tối đa 100 ký tự và phải đúng định dạng"
+    READER_TYPE_INVALID = "Loại độc giả không tồn tại trong hệ thống"
+    READER_CARD_CREATED_FUTURE = "Ngày lập thẻ không được sau ngày hiện tại"
+    READER_BIRTH_AFTER_CREATED = "Ngày sinh không được sau ngày lập thẻ"
+    READER_DELETE_RESTRICTED = "Không thể xóa độc giả đã phát sinh giao dịch trong hệ thống"
+    READER_DELETE_SUCCESS = "Xóa độc giả thành công"
+    RENEWAL_DATE_FUTURE = "Ngày gia hạn không được sau ngày hiện tại"
+    RENEWAL_DATE_BEFORE_CREATED = "Ngày gia hạn không được trước ngày lập thẻ"
+    RENEWAL_DATE_BEFORE_LAST = "Ngày gia hạn không được trước ngày gia hạn gần nhất"
+    RENEWAL_CONFIRMATION_REQUIRED = (
+        "Thẻ độc giả vẫn còn hạn sử dụng. Gia hạn sớm sẽ làm mất phần thời hạn còn lại, "
+        "vui lòng xác nhận trước khi lưu phiếu"
+    )
 
     # YC11 — Regulation Parameters (MH19)
     SETTINGS_NO_CHANGE = "Không có thay đổi"
