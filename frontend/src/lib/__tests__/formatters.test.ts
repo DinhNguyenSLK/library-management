@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  addMonthsClamped,
+  calculateCompletedAge,
+  diffDaysIso,
   formatCurrencyVND,
   formatDateVN,
   formatIntegerVN,
   formatPercentVN,
   parseDateVN,
 } from "@/lib/formatters";
+import { isValidEmail } from "@/lib/validation";
 
 describe("Vietnamese formatters", () => {
   it("formats valid ISO dates to dd/MM/yyyy and rejects invalid dates", () => {
@@ -31,5 +35,27 @@ describe("Vietnamese formatters", () => {
     expect(formatCurrencyVND(0)).toBe("0 đồng");
     expect(formatPercentVN(0)).toBe("0,00%");
     expect(formatPercentVN(42.86)).toBe("42,86%");
+  });
+
+  it("computes completed-year age (including Feb 29 leap-day), clamped month addition, and day diffs", () => {
+    // Table 2.3 example & leap-day boundary.
+    expect(calculateCompletedAge("1978-09-27", "2004-10-22")).toBe(26);
+    expect(calculateCompletedAge("2008-02-29", "2026-02-28")).toBe(17);
+    expect(calculateCompletedAge("2008-02-29", "2026-03-01")).toBe(18);
+    expect(calculateCompletedAge("2008-02-29", "2024-02-29")).toBe(16);
+
+    // Formulas (2.1) & (2.2) clamping.
+    expect(addMonthsClamped("2004-10-22", 6)).toBe("2005-04-22");
+    expect(addMonthsClamped("2026-08-31", 6)).toBe("2027-02-28");
+    expect(addMonthsClamped("2023-08-31", 6)).toBe("2024-02-29");
+
+    // Exact day difference.
+    expect(diffDaysIso("2026-02-01", "2026-02-28")).toBe(27);
+    expect(diffDaysIso("2026-02-28", "2026-02-28")).toBe(0);
+
+    // Email validation.
+    expect(isValidEmail("nmkhang@yahoo.com")).toBe(true);
+    expect(isValidEmail("bad-email")).toBe(false);
+    expect(isValidEmail("a..b@example.com")).toBe(false);
   });
 });
