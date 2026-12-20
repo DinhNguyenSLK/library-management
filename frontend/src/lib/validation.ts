@@ -69,3 +69,28 @@ export function isValidNewUsername(username: string): boolean {
     !FORBIDDEN_USERNAME_REGEX.test(username)
   );
 }
+
+const EMAIL_BASIC_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Validate email syntax & `VARCHAR(100)` bound for MH05/MH06 ("QĐ1"). */
+export function isValidEmail(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 100 || !EMAIL_BASIC_REGEX.test(trimmed)) {
+    return false;
+  }
+  const [localPart, domainPart] = trimmed.split("@");
+  if (!localPart || !domainPart) {
+    return false;
+  }
+  if (
+    localPart.startsWith(".") ||
+    localPart.endsWith(".") ||
+    localPart.includes("..") ||
+    domainPart.startsWith(".") ||
+    domainPart.endsWith(".") ||
+    domainPart.includes("..")
+  ) {
+    return false;
+  }
+  return true;
+}
