@@ -1,0 +1,910 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  BookPlus,
+  PackagePlus,
+  Plus,
+  Printer,
+  RotateCcw,
+  Save,
+  Trash2,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DatePickerVN } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { FUNCTION_IDS } from "@/constants/permissions";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import { useAuth } from "@/features/auth/context/use-auth";
+import {
+  BOOK_COPIES_QUERY_KEY,
+  BOOK_TITLES_QUERY_KEY,
+  createBookReceiptApi,
+  listBookTitlesApi,
+  type BookReceiptRecord,
+} from "@/features/books/api/books-api";
+import { BookReceiptPrintBM4 } from "@/features/books/components/BookPrintTemplates";
+import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
+import { ApiError } from "@/lib/api-client";
+import {
+  formatCurrencyVND,
+  formatDateVN,
+  formatIntegerVN,
+  getTodayIsoVN,
+  parseDateVN,
+} from "@/lib/formatters";
+import {
+  normalizeCollapsedWhitespace,
+  parsePositiveIntId,
+  parsePositiveVndInput,
+} from "@/lib/validation";
+
+const RECEIPT_DRAFT_STORAGE_KEY = "library_mh12_receipt_draft";
+
+interface ReceiptDraftLine {
+  key: string;
+  book_title_id: number;
+  title: string;
+  genre_name: string;
+  authors: string[];
+  publisher: string;
+  publish_year: number;
+  price: number;
+  quantity: number;
+  edition_id?: number;
+  copy_ids?: number[];
+}
+
+interface StoredReceiptDraft {
+  receiptDateText: string;
+  lines: ReceiptDraftLine[];
+}
+
+function makeEditionTupleKey(
+  bookTitleId: number,
+  normalizedPublisher: string,
+  publishYear: number,
+  price: number
+): string {
+  return `${bookTitleId}|${normalizedPublisher}|${publishYear}|${price}`;
+}
+
+function getPublishYearViolation(
+  publishYear: number,
+  receiptIso: string | null,
+  maxGap: number | null
+): string | null {
+  if (!receiptIso || maxGap === null) {
+    return null;
+  }
+  const receiptYear = Number(receiptIso.slice(0, 4));
+  if (publishYear > receiptYear) {
+    return UI_STRINGS.books.errors.publishYearAfterReceipt(publishYear, receiptYear);
+  }
+  if (receiptYear - publishYear > maxGap) {
+    return UI_STRINGS.books.errors.publishYearGapExceeded(
+      publishYear,
+      receiptYear,
+      maxGap
+    );
+  }
+  return null;
+}
+
+function readStoredDraft(): StoredReceiptDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(RECEIPT_DRAFT_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredReceiptDraft>;
+    if (typeof parsed.receiptDateText === "string" && Array.isArray(parsed.lines)) {
+      return {
+        receiptDateText: parsed.receiptDateText,
+        lines: parsed.lines,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearStoredDraft() {
+  try {
+    window.sessionStorage.removeItem(RECEIPT_DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in restricted browser environments.
+  }
+}
+
+/**
+ * MH12 — Create Book Receipt ("Màn hình Lập phiếu nhập sách", BM4, "QĐ4", Formula 2.3,
+ * Tables 5.24–5.25).
+ */
+export function CreateBookReceiptPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
+
+  const canSearchBooks = hasPermission(FUNCTION_IDS.SEARCH_BOOKS);
+  const b = UI_STRINGS.books;
+
+  const todayIso = getTodayIsoVN();
+
+  // Restore any draft saved before hopping to MH11 (`butThemDauSachNhanh`).
+  const [initialDraft] = useState<StoredReceiptDraft | null>(() => {
+    const draft = readStoredDraft();
+    clearStoredDraft();
+    return draft;
+  });
+
+  const [receiptDateText, setReceiptDateText] = useState(
+    () => initialDraft?.receiptDateText ?? formatDateVN(todayIso)
+  );
+  const [lines, setLines] = useState<ReceiptDraftLine[]>(
+    () => initialDraft?.lines ?? []
+  );
+
+  // Line-entry inputs.
+  const [selectedTitleId, setSelectedTitleId] = useState("");
+  const [publisherInput, setPublisherInput] = useState("");
+  const [publishYearInput, setPublishYearInput] = useState("");
+  const [priceInput, setPriceInput] = useState("");
+  const [quantityInput, setQuantityInput] = useState("1");
+
+  const [savedReceipt, setSavedReceipt] = useState<BookReceiptRecord | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: "info" | "success" | "warning" | "error";
+    message: string;
+  } | null>(() =>
+    initialDraft && initialDraft.lines.length > 0
+      ? { type: "info", message: b.draftRestoredNotice }
+      : null
+  );
+
+  const settingsQuery = useQuery({
+    queryKey: SETTINGS_QUERY_KEY,
+    queryFn: getSettingsApi,
+    retry: false,
+  });
+
+  const titlesQuery = useQuery({
+    queryKey: BOOK_TITLES_QUERY_KEY,
+    queryFn: () => listBookTitlesApi(),
+    retry: false,
+  });
+
+  const titles = useMemo(() => titlesQuery.data?.items ?? [], [titlesQuery.data?.items]);
+  const maxPublishYearGap = settingsQuery.data?.KhoangCachNamXuatBanToiDa ?? null;
+  const isLocked = savedReceipt !== null;
+
+  // Pre-select `?titleId=:id` once when navigated from MH11 (`butChuyenLapPhieuNhap`, Table 5.25 #1).
+  const initialTitleIdParam = searchParams.get("titleId");
+  const appliedTitleParamRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !initialTitleIdParam ||
+      appliedTitleParamRef.current === initialTitleIdParam ||
+      isLocked ||
+      titles.length === 0
+    ) {
+      return;
+    }
+    const parsedId = parsePositiveIntId(initialTitleIdParam);
+    if (parsedId !== null && titles.some((t) => t.id === parsedId)) {
+      appliedTitleParamRef.current = initialTitleIdParam;
+      setSelectedTitleId(String(parsedId));
+    }
+  }, [initialTitleIdParam, isLocked, titles]);
+
+  const titleOptions = useMemo(
+    () =>
+      titles.map((t) => {
+        const authorNames = t.authors.map((a) => a.name).join(", ");
+        return {
+          value: String(t.id),
+          label: `#${t.id} – ${t.title}`,
+          sublabel: `${t.genre_name} · ${authorNames}`,
+          searchText: `${t.title} ${t.genre_name} ${authorNames}`,
+        };
+      }),
+    [titles]
+  );
+
+  const loadError = settingsQuery.isError
+    ? settingsQuery.error instanceof ApiError
+      ? settingsQuery.error.message
+      : UI_STRINGS.errors.unexpectedError
+    : titlesQuery.isError
+      ? titlesQuery.error instanceof ApiError
+        ? titlesQuery.error.message
+        : UI_STRINGS.errors.unexpectedError
+      : null;
+
+  // Live date validation and per-row Formula (2.3) validation (Table 5.25 #3).
+  const parsedReceiptIso = parseDateVN(receiptDateText);
+  const receiptDateError = useMemo(() => {
+    if (isLocked) {
+      return null;
+    }
+    if (!receiptDateText.trim() || !parsedReceiptIso) {
+      return b.errors.receiptDateInvalid;
+    }
+    if (parsedReceiptIso > getTodayIsoVN()) {
+      return b.errors.receiptDateFuture;
+    }
+    return null;
+  }, [b.errors.receiptDateFuture, b.errors.receiptDateInvalid, isLocked, parsedReceiptIso, receiptDateText]);
+
+  const rowViolations = useMemo(() => {
+    const map = new Map<string, string>();
+    if (isLocked || receiptDateError || !parsedReceiptIso || maxPublishYearGap === null) {
+      return map;
+    }
+    for (const line of lines) {
+      const violation = getPublishYearViolation(
+        line.publish_year,
+        parsedReceiptIso,
+        maxPublishYearGap
+      );
+      if (violation) {
+        map.set(line.key, violation);
+      }
+    }
+    return map;
+  }, [isLocked, lines, maxPublishYearGap, parsedReceiptIso, receiptDateError]);
+
+  const hasViolatingRows = rowViolations.size > 0;
+  const parsedPricePreview = parsePositiveVndInput(priceInput);
+
+  function handleReceiptDateChange(nextText: string) {
+    setReceiptDateText(nextText);
+    if (isLocked) {
+      return;
+    }
+    const nextIso = parseDateVN(nextText);
+    if (!nextText.trim() || !nextIso) {
+      setFeedback({ type: "error", message: b.errors.receiptDateInvalid });
+      return;
+    }
+    if (nextIso > getTodayIsoVN()) {
+      setFeedback({ type: "error", message: b.errors.receiptDateFuture });
+      return;
+    }
+    if (lines.length > 0 && maxPublishYearGap !== null) {
+      const anyInvalid = lines.some(
+        (line) =>
+          getPublishYearViolation(line.publish_year, nextIso, maxPublishYearGap) !== null
+      );
+      if (anyInvalid) {
+        setFeedback({ type: "error", message: b.errors.receiptHasInvalidRows });
+        return;
+      }
+    }
+    setFeedback(null);
+  }
+
+  function handleQuickAddTitle() {
+    if (!isLocked && lines.length > 0) {
+      try {
+        const draft: StoredReceiptDraft = {
+          receiptDateText,
+          lines,
+        };
+        window.sessionStorage.setItem(
+          RECEIPT_DRAFT_STORAGE_KEY,
+          JSON.stringify(draft)
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    navigate("/books/titles/new?from=receipt");
+  }
+
+  function handleAddLine() {
+    if (isLocked || isSubmitting || Boolean(loadError) || maxPublishYearGap === null) {
+      return;
+    }
+
+    if (receiptDateError || !parsedReceiptIso) {
+      setFeedback({
+        type: "error",
+        message: receiptDateError ?? b.errors.receiptDateInvalid,
+      });
+      return;
+    }
+
+    if (!selectedTitleId) {
+      setFeedback({ type: "error", message: b.errors.bookTitleRequired });
+      return;
+    }
+    const chosenTitle = titles.find((t) => String(t.id) === selectedTitleId);
+    if (!chosenTitle) {
+      setFeedback({ type: "error", message: b.errors.bookTitleRequired });
+      return;
+    }
+
+    const normalizedPublisher = normalizeCollapsedWhitespace(publisherInput);
+    if (!normalizedPublisher || normalizedPublisher.length > 100) {
+      setFeedback({ type: "error", message: b.errors.publisherInvalid });
+      return;
+    }
+
+    const publishYear = parsePositiveIntId(publishYearInput);
+    if (publishYear === null) {
+      setFeedback({ type: "error", message: b.errors.publishYearInvalid });
+      return;
+    }
+
+    const yearViolation = getPublishYearViolation(
+      publishYear,
+      parsedReceiptIso,
+      maxPublishYearGap
+    );
+    if (yearViolation) {
+      setFeedback({ type: "error", message: yearViolation });
+      return;
+    }
+
+    const price = parsePositiveVndInput(priceInput);
+    if (price === null) {
+      setFeedback({ type: "error", message: b.errors.priceInvalid });
+      return;
+    }
+
+    const quantity = parsePositiveIntId(quantityInput);
+    if (quantity === null) {
+      setFeedback({ type: "error", message: b.errors.quantityInvalid });
+      return;
+    }
+
+    const tupleKey = makeEditionTupleKey(
+      chosenTitle.id,
+      normalizedPublisher,
+      publishYear,
+      price
+    );
+    if (lines.some((existing) => existing.key === tupleKey)) {
+      setFeedback({ type: "error", message: b.errors.duplicateEditionLine });
+      return;
+    }
+
+    const newLine: ReceiptDraftLine = {
+      key: tupleKey,
+      book_title_id: chosenTitle.id,
+      title: chosenTitle.title,
+      genre_name: chosenTitle.genre_name,
+      authors: chosenTitle.authors.map((a) => a.name),
+      publisher: normalizedPublisher,
+      publish_year: publishYear,
+      price,
+      quantity,
+    };
+
+    setLines((prev) => [...prev, newLine]);
+    setSelectedTitleId("");
+    setPublisherInput("");
+    setPublishYearInput("");
+    setPriceInput("");
+    setQuantityInput("1");
+    setFeedback(null);
+  }
+
+  function handleRemoveLine(lineKey: string) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    const nextLines = lines.filter((item) => item.key !== lineKey);
+    setLines(nextLines);
+    if (
+      !receiptDateError &&
+      parsedReceiptIso &&
+      maxPublishYearGap !== null &&
+      nextLines.every(
+        (l) =>
+          getPublishYearViolation(l.publish_year, parsedReceiptIso, maxPublishYearGap) ===
+          null
+      )
+    ) {
+      setFeedback(null);
+    }
+  }
+
+  async function handleSaveReceipt() {
+    if (isLocked || isSubmitting || Boolean(loadError)) {
+      return;
+    }
+    if (receiptDateError || !parsedReceiptIso) {
+      setFeedback({
+        type: "error",
+        message: receiptDateError ?? b.errors.receiptDateInvalid,
+      });
+      return;
+    }
+    if (lines.length === 0) {
+      setFeedback({ type: "error", message: b.errors.receiptLinesRequired });
+      return;
+    }
+    if (hasViolatingRows) {
+      setFeedback({ type: "error", message: b.errors.receiptHasInvalidRows });
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFeedback(null);
+
+    try {
+      const created = await createBookReceiptApi({
+        receipt_date: parsedReceiptIso,
+        items: lines.map((line) => ({
+          book_title_id: line.book_title_id,
+          publisher: line.publisher,
+          publish_year: line.publish_year,
+          price: line.price,
+          quantity: line.quantity,
+        })),
+      });
+
+      clearStoredDraft();
+      setSavedReceipt(created);
+      setLines(
+        created.items.map((item) => ({
+          key: makeEditionTupleKey(
+            item.book_title_id,
+            item.publisher,
+            item.publish_year,
+            item.price
+          ),
+          book_title_id: item.book_title_id,
+          title: item.title,
+          genre_name: item.genre_name,
+          authors: item.authors,
+          publisher: item.publisher,
+          publish_year: item.publish_year,
+          price: item.price,
+          quantity: item.quantity,
+          edition_id: item.edition_id,
+          copy_ids: item.copy_ids,
+        }))
+      );
+      setFeedback({
+        type: "success",
+        message: b.receiptSuccessMessage(
+          created.receipt_id,
+          formatIntegerVN(created.total_copies_created)
+        ),
+      });
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
+      ]);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handleResetForm() {
+    clearStoredDraft();
+    setSavedReceipt(null);
+    setReceiptDateText(formatDateVN(getTodayIsoVN()));
+    setLines([]);
+    setSelectedTitleId("");
+    setPublisherInput("");
+    setPublishYearInput("");
+    setPriceInput("");
+    setQuantityInput("1");
+    setFeedback(null);
+  }
+
+  function handlePrintReceipt() {
+    if (!savedReceipt) {
+      return;
+    }
+    window.print();
+  }
+
+  function handleGoBack() {
+    navigate(canSearchBooks ? "/books" : "/");
+  }
+
+  const canSaveReceipt =
+    !isLocked &&
+    !isSubmitting &&
+    !loadError &&
+    !receiptDateError &&
+    lines.length > 0 &&
+    !hasViolatingRows &&
+    maxPublishYearGap !== null;
+
+  const activeBanner = loadError
+    ? { type: "error" as const, message: loadError }
+    : feedback;
+
+  return (
+    <>
+      <div className="space-y-6 print:hidden">
+        <PageHeader
+          icon={<PackagePlus className="h-5 w-5" aria-hidden="true" />}
+          title={b.createReceiptPageTitle}
+          subtitle={b.createReceiptPageSubtitle}
+          badge="MH12 · BM4"
+          actions={
+            <Button
+              id="butQuayLai"
+              data-testid="butQuayLai"
+              type="button"
+              variant="outline"
+              onClick={handleGoBack}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{UI_STRINGS.common.back}</span>
+            </Button>
+          }
+        />
+
+        {maxPublishYearGap !== null ? (
+          <Alert variant="info">{b.receiptPolicyHint(maxPublishYearGap)}</Alert>
+        ) : null}
+
+        {activeBanner ? (
+          <Alert
+            id="lblThongBao"
+            data-testid="lblThongBao"
+            variant={activeBanner.type}
+          >
+            {activeBanner.message}
+          </Alert>
+        ) : null}
+
+        {/* Receipt Header & Line Entry Card */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">{b.lineEntrySectionTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {/* Header Row: MaPhieuNhap & NgayNhap */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>{b.receiptIdLabel}</Label>
+                <div
+                  id="lblMaPhieuNhap"
+                  data-testid="lblMaPhieuNhap"
+                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                >
+                  {savedReceipt !== null
+                    ? savedReceipt.receipt_id
+                    : UI_STRINGS.common.autoAssignedPlaceholder}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dtpNgayNhap">{b.receiptDateLabel}</Label>
+                <DatePickerVN
+                  id="dtpNgayNhap"
+                  data-testid="dtpNgayNhap"
+                  disabled={isLocked || isSubmitting}
+                  maxIso={todayIso}
+                  value={receiptDateText}
+                  onChange={handleReceiptDateChange}
+                />
+              </div>
+            </div>
+
+            {/* Book Title Selector + Quick Add Button */}
+            <div className="space-y-1.5">
+              <Label htmlFor="cboDauSach">{b.selectBookTitleLabel}</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <SearchableCombobox
+                  id="cboDauSach"
+                  data-testid="cboDauSach"
+                  className="flex-1"
+                  options={titleOptions}
+                  value={selectedTitleId}
+                  placeholder={b.selectBookTitlePlaceholder}
+                  disabled={isLocked || isSubmitting}
+                  onChange={(nextVal) => {
+                    setSelectedTitleId(nextVal);
+                    if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
+                      setFeedback(null);
+                    }
+                  }}
+                />
+                <Button
+                  id="butThemDauSachNhanh"
+                  data-testid="butThemDauSachNhanh"
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={handleQuickAddTitle}
+                >
+                  <BookPlus className="h-4 w-4" aria-hidden="true" />
+                  <span>{b.quickAddTitleButton}</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Edition Fields Row */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="txtNhaXuatBan">{b.publisherLabel}</Label>
+                <Input
+                  id="txtNhaXuatBan"
+                  data-testid="txtNhaXuatBan"
+                  type="text"
+                  maxLength={100}
+                  placeholder={b.publisherPlaceholder}
+                  disabled={isLocked || isSubmitting}
+                  value={publisherInput}
+                  onChange={(e) => {
+                    setPublisherInput(e.target.value);
+                    if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
+                      setFeedback(null);
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="numNamXuatBan">{b.publishYearLabel}</Label>
+                <Input
+                  id="numNamXuatBan"
+                  data-testid="numNamXuatBan"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder={b.publishYearPlaceholder}
+                  className="tabular-nums"
+                  disabled={isLocked || isSubmitting}
+                  value={publishYearInput}
+                  onChange={(e) => {
+                    setPublishYearInput(e.target.value);
+                    if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
+                      setFeedback(null);
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="numTriGia">{b.priceLabel}</Label>
+                <Input
+                  id="numTriGia"
+                  data-testid="numTriGia"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={15}
+                  placeholder={b.pricePlaceholder}
+                  className="tabular-nums"
+                  disabled={isLocked || isSubmitting}
+                  value={priceInput}
+                  onChange={(e) => {
+                    setPriceInput(e.target.value);
+                    if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
+                      setFeedback(null);
+                    }
+                  }}
+                />
+                {parsedPricePreview !== null ? (
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    {formatCurrencyVND(parsedPricePreview)}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="numSoLuongNhap">{b.quantityLabel}</Label>
+                <Input
+                  id="numSoLuongNhap"
+                  data-testid="numSoLuongNhap"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={7}
+                  className="tabular-nums"
+                  disabled={isLocked || isSubmitting}
+                  value={quantityInput}
+                  onChange={(e) => {
+                    setQuantityInput(e.target.value);
+                    if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
+                      setFeedback(null);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                id="butThemDongNhap"
+                data-testid="butThemDongNhap"
+                type="button"
+                variant="secondary"
+                disabled={
+                  isLocked ||
+                  isSubmitting ||
+                  Boolean(loadError) ||
+                  settingsQuery.isLoading ||
+                  titlesQuery.isLoading
+                }
+                onClick={handleAddLine}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{b.addLineButton}</span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Receipt Detail Table (`tblChiTietNhap`) */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">{b.receiptLinesSectionTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 p-0">
+            <Table id="tblChiTietNhap" data-testid="tblChiTietNhap">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-14 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead>{b.colBookTitleMeta}</TableHead>
+                  <TableHead className="w-36">{b.colPublisher}</TableHead>
+                  <TableHead className="w-24 text-center">{b.colPublishYear}</TableHead>
+                  <TableHead className="w-32 text-right">{b.colPrice}</TableHead>
+                  <TableHead className="w-28 text-right">{b.colQuantity}</TableHead>
+                  <TableHead className="w-52">{b.colEditionAndCopies}</TableHead>
+                  <TableHead className="w-28 text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {lines.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-slate-500">
+                      {b.receiptLinesEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  lines.map((line, idx) => {
+                    const rowError = rowViolations.get(line.key) ?? null;
+                    return (
+                      <TableRow
+                        key={line.key}
+                        data-testid={`rowChiTietNhap-${idx + 1}`}
+                        className={rowError ? "bg-red-50/70" : undefined}
+                      >
+                        <TableCell className="text-center tabular-nums text-slate-500">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium text-slate-900">
+                            {line.title}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {line.genre_name} · {line.authors.join(", ")}
+                          </div>
+                          {rowError ? (
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <Badge variant="danger">{b.violatingRowBadge}</Badge>
+                              <span className="text-xs text-red-700">{rowError}</span>
+                            </div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>{line.publisher}</TableCell>
+                        <TableCell className="text-center tabular-nums">
+                          {line.publish_year}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatCurrencyVND(line.price)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums font-medium">
+                          {formatIntegerVN(line.quantity)}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums text-slate-700">
+                          {line.edition_id !== undefined && line.copy_ids ? (
+                            <div>
+                              <div className="font-semibold text-[#1E3A5F]">
+                                {b.editionIdPrefix}: #{line.edition_id}
+                              </div>
+                              <div className="text-slate-600">
+                                {b.copyIdsPrefix}: {line.copy_ids.join(", ")}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            id={`butXoaDongNhap-${idx + 1}`}
+                            data-testid={`butXoaDongNhap-${idx + 1}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isLocked || isSubmitting}
+                            className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                            onClick={() => handleRemoveLine(line.key)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{b.removeRowButton}</span>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+
+            {/* Bottom Slip Actions */}
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-6 py-4">
+              <Button
+                id="butLamMoi"
+                data-testid="butLamMoi"
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={handleResetForm}
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                <span>{UI_STRINGS.common.refresh}</span>
+              </Button>
+              <Button
+                id="butInPhieuNhap"
+                data-testid="butInPhieuNhap"
+                type="button"
+                variant="outline"
+                disabled={!savedReceipt}
+                onClick={handlePrintReceipt}
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>{b.printReceiptButton}</span>
+              </Button>
+              <Button
+                id="butLuuPhieuNhap"
+                data-testid="butLuuPhieuNhap"
+                type="button"
+                disabled={!canSaveReceipt}
+                onClick={() => void handleSaveReceipt()}
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isSubmitting ? b.savingReceiptButton : b.saveReceiptButton}
+                </span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Browser Print View (BM4 — Book Intake Receipt) */}
+      <BookReceiptPrintBM4 receipt={savedReceipt} />
+    </>
+  );
+}

@@ -12,6 +12,10 @@ import { CreateReaderPage } from "@/features/readers/pages/CreateReaderPage";
 import { EditReaderPage } from "@/features/readers/pages/EditReaderPage";
 import { DeleteReaderPage } from "@/features/readers/pages/DeleteReaderPage";
 import { RenewReaderCardPage } from "@/features/readers/pages/RenewReaderCardPage";
+import { BooksPage } from "@/features/books/pages/BooksPage";
+import { RetireBookCopyPage } from "@/features/books/pages/RetireBookCopyPage";
+import { AddBookTitlePage } from "@/features/books/pages/AddBookTitlePage";
+import { CreateBookReceiptPage } from "@/features/books/pages/CreateBookReceiptPage";
 import { ParametersPage } from "@/features/settings/pages/ParametersPage";
 import { ReaderTypesPage } from "@/features/settings/pages/ReaderTypesPage";
 import { EditReaderTypePage } from "@/features/settings/pages/EditReaderTypePage";
@@ -101,7 +105,7 @@ export function AppRouter() {
           path="/books"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.SEARCH_BOOKS]}>
-              <PlaceholderScreenPage screenCode="MH09" title={UI_STRINGS.screens.MH09} />
+              <BooksPage />
             </ProtectedRoute>
           }
         />
@@ -109,7 +113,7 @@ export function AppRouter() {
           path="/books/:copyId/retire"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.HANDLE_LOST_DAMAGED]}>
-              <PlaceholderScreenPage screenCode="MH10" title={UI_STRINGS.screens.MH10} />
+              <RetireBookCopyPage />
             </ProtectedRoute>
           }
         />
@@ -117,7 +121,7 @@ export function AppRouter() {
           path="/books/titles/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.RECEIVE_BOOKS]}>
-              <PlaceholderScreenPage screenCode="MH11" title={UI_STRINGS.screens.MH11} />
+              <AddBookTitlePage />
             </ProtectedRoute>
           }
         />
@@ -125,7 +129,7 @@ export function AppRouter() {
           path="/books/receipts/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.RECEIVE_BOOKS]}>
-              <PlaceholderScreenPage screenCode="MH12" title={UI_STRINGS.screens.MH12} />
+              <CreateBookReceiptPage />
             </ProtectedRoute>
           }
         />
