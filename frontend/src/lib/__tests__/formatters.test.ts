@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDaysIso,
   addMonthsClamped,
   calculateCompletedAge,
+  calculateCompensationVnd,
   diffDaysIso,
+  formatCompensationRatePercent,
   formatCurrencyVND,
   formatDateVN,
   formatIntegerVN,
@@ -70,5 +73,22 @@ describe("Vietnamese formatters", () => {
     expect(parsePositiveVndInput("-5000")).toBeNull();
     expect(parsePositiveVndInput("30,5")).toBeNull();
     expect(parsePositiveVndInput("1.000.000.000.000")).toBeNull();
+
+    // Formula (2.4) due date day addition & Formula (2.11) exact ROUND_HALF_UP compensation.
+    expect(addDaysIso("2006-05-12", 4)).toBe("2006-05-16");
+    expect(addDaysIso("2024-02-27", 4)).toBe("2024-03-02");
+    expect(addDaysIso("2025-12-30", 4)).toBe("2026-01-03");
+    expect(addDaysIso("invalid", 4)).toBeNull();
+
+    expect(calculateCompensationVnd(30000, 1)).toBe(30000);
+    expect(calculateCompensationVnd(33330, 1.25)).toBe(41663);
+    expect(calculateCompensationVnd(33333, 0.5)).toBe(16667);
+    expect(calculateCompensationVnd(33331, 0.5)).toBe(16666);
+    expect(calculateCompensationVnd(30000, 0)).toBe(0);
+
+    expect(formatCompensationRatePercent(1)).toBe("100%");
+    expect(formatCompensationRatePercent(1.25)).toBe("125%");
+    expect(formatCompensationRatePercent(0)).toBe("0%");
+    expect(formatCompensationRatePercent(null)).toBe("—");
   });
 });
