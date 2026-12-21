@@ -87,7 +87,7 @@ export function RenewalSlipPrintBM2({ slip }: { slip: RenewalSlipResponse | null
         <tbody>
           <tr>
             <td className="w-1/2 border border-black px-3 py-2">
-              <span className="font-semibold">{r.fullNameLabel}: </span>
+              <span className="font-semibold">{r.readerFullNameLabel}: </span>
               <span>{slip.full_name}</span>
             </td>
             <td className="w-1/2 border border-black px-3 py-2">

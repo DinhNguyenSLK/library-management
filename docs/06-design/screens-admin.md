@@ -15,7 +15,7 @@ Covers **Module 5: Regulations & Catalogs (MH19–MH28, YC11)** and **Module 6: 
   4. `numKhoangCachNamXB` (int `>= 0` years; default `8`)
   5. `numSoSachMuonToiDa` (int `> 0` books; default `5`)
   6. `numSoNgayMuonToiDa` (int `> 0` days; default `4`)
-  7. `numMucPhatMoiNgay` (int `[0, 999999999]` VND/day; default `1000`)
+  7. `numMucPhatMoiNgay` (int `[0, 9999999999]` VND/day; default `1000`, compatible with `THAMSO.GiaTri NUMERIC(12,2)`)
   8. `numTiLeBoiThuong` (decimal `[0, 999.99]`, max 2 decimals, hint `"1 = 100%"`; default `1`)
   - Buttons: `butLuuThamSo` (updates `GiaTri` only; no add/delete), `butHuyThayDoi` (restores original snapshot), `butQuayLai` (-> MH02); Banner: `lblThongBao` (green success, amber-orange `"Không có thay đổi"`, red error).
 - **Events (Table 5.39):**

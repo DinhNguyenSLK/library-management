@@ -19,21 +19,8 @@ export interface DatePickerVNProps {
   maxYear?: number;
 }
 
-const WEEKDAY_HEADERS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"] as const;
-const MONTH_LABELS = [
-  "Tháng 1",
-  "Tháng 2",
-  "Tháng 3",
-  "Tháng 4",
-  "Tháng 5",
-  "Tháng 6",
-  "Tháng 7",
-  "Tháng 8",
-  "Tháng 9",
-  "Tháng 10",
-  "Tháng 11",
-  "Tháng 12",
-] as const;
+const WEEKDAY_HEADERS = UI_STRINGS.common.weekdayHeaders;
+const MONTH_LABELS = UI_STRINGS.common.monthLabels;
 
 function splitIso(iso: string): { year: number; month: number; day: number } {
   const [y, m, d] = iso.split("-").map(Number);
@@ -208,14 +195,14 @@ export function DatePickerVN({
             <button
               type="button"
               onClick={handlePrevMonth}
-              aria-label="Tháng trước"
+              aria-label={UI_STRINGS.common.prevMonthAria}
               className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <div className="flex items-center gap-1">
               <select
-                aria-label="Chọn tháng"
+                aria-label={UI_STRINGS.common.selectMonthAria}
                 value={viewMonth}
                 onChange={(e) => setViewMonth(Number(e.target.value))}
                 className="h-7 rounded border border-slate-200 bg-white px-1.5 text-xs font-medium text-slate-800"
@@ -227,7 +214,7 @@ export function DatePickerVN({
                 ))}
               </select>
               <select
-                aria-label="Chọn năm"
+                aria-label={UI_STRINGS.common.selectYearAria}
                 value={viewYear}
                 onChange={(e) => setViewYear(Number(e.target.value))}
                 className="h-7 rounded border border-slate-200 bg-white px-1.5 text-xs font-medium text-slate-800 tabular-nums"
@@ -242,7 +229,7 @@ export function DatePickerVN({
             <button
               type="button"
               onClick={handleNextMonth}
-              aria-label="Tháng sau"
+              aria-label={UI_STRINGS.common.nextMonthAria}
               className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" />

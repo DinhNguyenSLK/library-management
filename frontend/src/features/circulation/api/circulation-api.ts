@@ -159,48 +159,44 @@ export interface FineReceiptResponse {
 // --- API Functions ---
 
 export function getBorrowContextApi(readerId: number): Promise<BorrowContextResponse> {
-  return apiRequest<BorrowContextResponse>(
-    `/api/v1/readers/${readerId}/borrow-context`
-  );
+  return apiRequest<BorrowContextResponse>(`/readers/${readerId}/borrow-context`);
 }
 
 export function createBorrowSlipApi(
   payload: BorrowCreatePayload
 ): Promise<BorrowSlipResponse> {
-  return apiRequest<BorrowSlipResponse>("/api/v1/borrows", {
+  return apiRequest<BorrowSlipResponse>("/borrows", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: payload,
   });
 }
 
 export function getReturnContextApi(readerId: number): Promise<ReturnContextResponse> {
-  return apiRequest<ReturnContextResponse>(
-    `/api/v1/readers/${readerId}/return-context`
-  );
+  return apiRequest<ReturnContextResponse>(`/readers/${readerId}/return-context`);
 }
 
 export function createReturnSlipApi(
   payload: ReturnCreatePayload
 ): Promise<ReturnSlipResponse> {
-  return apiRequest<ReturnSlipResponse>("/api/v1/returns", {
+  return apiRequest<ReturnSlipResponse>("/returns", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: payload,
   });
 }
 
 export function getLossRecordApi(recordId: number): Promise<LossRecordResponse> {
-  return apiRequest<LossRecordResponse>(`/api/v1/loss-records/${recordId}`);
+  return apiRequest<LossRecordResponse>(`/loss-records/${recordId}`);
 }
 
 export function getFineContextApi(readerId: number): Promise<FineContextResponse> {
-  return apiRequest<FineContextResponse>(`/api/v1/readers/${readerId}/fine-context`);
+  return apiRequest<FineContextResponse>(`/readers/${readerId}/fine-context`);
 }
 
 export function createFineReceiptApi(
   payload: FineCreatePayload
 ): Promise<FineReceiptResponse> {
-  return apiRequest<FineReceiptResponse>("/api/v1/fines", {
+  return apiRequest<FineReceiptResponse>("/fines", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: payload,
   });
 }

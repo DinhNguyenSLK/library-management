@@ -142,6 +142,7 @@ async def change_password(
     stmt = select(UserAccount).where(UserAccount.username == username).with_for_update()
     account = await db.scalar(stmt)
     if account is None:
+        await db.rollback()
         raise AppError(
             status_code=status.HTTP_401_UNAUTHORIZED,
             code="UNAUTHORIZED",
@@ -150,6 +151,7 @@ async def change_password(
         )
 
     if not verify_password(old_password, account.password_hash):
+        await db.rollback()
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="INVALID_OLD_PASSWORD",

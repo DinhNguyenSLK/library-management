@@ -149,11 +149,15 @@ export function CreateBookReceiptPage() {
   const todayIso = getTodayIsoVN();
 
   // Restore any draft saved before hopping to MH11 (`butThemDauSachNhanh`).
-  const [initialDraft] = useState<StoredReceiptDraft | null>(() => {
-    const draft = readStoredDraft();
-    clearStoredDraft();
-    return draft;
-  });
+  // Keep `useState` initializer pure so React 19 `<StrictMode>` double-invocation preserves it;
+  // clear storage in `useEffect` once mounted.
+  const [initialDraft] = useState<StoredReceiptDraft | null>(() => readStoredDraft());
+
+  useEffect(() => {
+    if (initialDraft !== null) {
+      clearStoredDraft();
+    }
+  }, [initialDraft]);
 
   const [receiptDateText, setReceiptDateText] = useState(
     () => initialDraft?.receiptDateText ?? formatDateVN(todayIso)
@@ -641,6 +645,7 @@ export function CreateBookReceiptPage() {
                   type="button"
                   variant="outline"
                   className="shrink-0"
+                  disabled={isLocked || isSubmitting}
                   onClick={handleQuickAddTitle}
                 >
                   <BookPlus className="h-4 w-4" aria-hidden="true" />

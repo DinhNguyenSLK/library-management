@@ -212,7 +212,7 @@ Restricted to groups with YC11 permission (Admin by default).
   4. `KhoangCachNamXuatBanToiDa`: integer `>= 0` years (default `8`)
   5. `SoSachMuonToiDa`: integer `> 0` books (default `5`)
   6. `SoNgayMuonToiDa`: integer `> 0` days (default `4`)
-  7. `MucPhatMoiNgay`: integer in `[0, 999999999]` VND/day (default `1000`)
+  7. `MucPhatMoiNgay`: integer in `[0, 9999999999]` VND/day (default `1000`, compatible with `THAMSO.GiaTri NUMERIC(12,2)`)
   8. `TiLeBoiThuong`: decimal in `[0, 999.99]`, max 2 decimal places (`1` = 100%, default `1`)
   - If all submitted values match current DB values: return `changed: false` and message `"Không có thay đổi"`.
 - **Master Catalog CRUD (`loaidocgia` MH20–MH22, `theloai` MH23–MH25, `tacgia` MH26–MH28):**

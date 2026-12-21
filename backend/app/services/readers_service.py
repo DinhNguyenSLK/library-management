@@ -346,7 +346,17 @@ async def create_reader(db: AsyncSession, payload: ReaderCreateRequest) -> Reade
         total_debt=Decimal("0"),
     )
     db.add(reader)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_FOREIGN_KEY_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_READER_TYPE",
+                message=Messages.READER_TYPE_INVALID,
+            ) from exc
+        raise
     await db.refresh(reader)
     return _to_reader_response(reader, reader_type.name)
 
@@ -438,7 +448,17 @@ async def update_reader(
     reader.address = address
     reader.email = email
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_FOREIGN_KEY_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_READER_TYPE",
+                message=Messages.READER_TYPE_INVALID,
+            ) from exc
+        raise
     await db.refresh(reader)
     return _to_reader_response(reader, reader_type.name)
 

@@ -241,7 +241,7 @@ export function AppShell() {
 
           {/* Primary Permission-Driven Navigation */}
           <nav
-            aria-label="Primary Navigation"
+            aria-label={UI_STRINGS.nav.primaryNavAria}
             className="flex flex-1 items-center gap-1 overflow-x-auto py-1"
           >
             <button

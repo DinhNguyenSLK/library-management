@@ -10,6 +10,7 @@ import {
   formatCompensationRatePercent,
   formatCurrencyVND,
   formatDateVN,
+  formatIntegerVN,
 } from "@/lib/formatters";
 
 /**
@@ -33,7 +34,7 @@ export function BorrowSlipPrintBM6({ slip }: { slip: BorrowSlipResponse | null }
         <tbody>
           <tr>
             <td className="w-1/2 border border-black px-3 py-2">
-              <span className="font-semibold">{r.fullNameLabel}: </span>
+              <span className="font-semibold">{r.readerFullNameLabel}: </span>
               <span>{slip.full_name}</span>
             </td>
             <td className="w-1/4 border border-black px-3 py-2">
@@ -114,7 +115,7 @@ export function ReturnSlipPrintBM7({ slip }: { slip: ReturnSlipResponse | null }
         <tbody>
           <tr>
             <td className="w-1/2 border border-black px-3 py-2">
-              <span className="font-semibold">{r.fullNameLabel}: </span>
+              <span className="font-semibold">{r.readerFullNameLabel}: </span>
               <span>{slip.full_name}</span>
             </td>
             <td className="w-1/2 border border-black px-3 py-2">
@@ -178,7 +179,7 @@ export function ReturnSlipPrintBM7({ slip }: { slip: ReturnSlipResponse | null }
                 {formatDateVN(item.borrow_date)}
               </td>
               <td className="border border-black px-2 py-1.5 text-right tabular-nums">
-                {item.borrow_days}
+                {formatIntegerVN(item.borrow_days)}
               </td>
               <td className="border border-black px-2 py-1.5">{item.return_condition}</td>
               <td className="border border-black px-2 py-1.5 text-right tabular-nums">
@@ -235,7 +236,7 @@ export function LossRecordPrintBM9({ record }: { record: LossRecordResponse | nu
               <span>{record.book_condition}</span>
             </td>
             <td className="border border-black px-3 py-2">
-              <span className="font-semibold">{r.fullNameLabel}: </span>
+              <span className="font-semibold">{r.readerFullNameLabel}: </span>
               <span>{record.reader_full_name}</span>
             </td>
             <td className="border border-black px-3 py-2">
@@ -291,7 +292,7 @@ export function FineReceiptPrintBM8({ receipt }: { receipt: FineReceiptResponse 
         <tbody>
           <tr>
             <td className="w-1/3 border border-black px-3 py-2 font-semibold">
-              {r.fullNameLabel}
+              {r.readerFullNameLabel}
             </td>
             <td className="border border-black px-3 py-2">
               {receipt.full_name} ({r.readerIdLabel}: {receipt.reader_id})
@@ -307,7 +308,7 @@ export function FineReceiptPrintBM8({ receipt }: { receipt: FineReceiptResponse 
           </tr>
           <tr>
             <td className="border border-black px-3 py-2 font-semibold">
-              {c.fineAmountLabel}
+              {c.fineAmountPrintLabel}
             </td>
             <td className="border border-black px-3 py-2 tabular-nums font-semibold">
               {formatCurrencyVND(receipt.amount_collected)}

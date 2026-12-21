@@ -8,6 +8,7 @@ from decimal import Decimal
 from fastapi import status
 from sqlalchemy import exists, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import (
@@ -21,7 +22,7 @@ from app.core.constants import (
 )
 from app.core.errors import AppError
 from app.core.timezone import get_today
-from app.db.errors import escape_like_pattern
+from app.db.errors import PG_FOREIGN_KEY_VIOLATION, escape_like_pattern, get_pg_error_code
 from app.models import (
     Author,
     BookCopy,
@@ -483,12 +484,22 @@ async def create_book_title(
 
     book_title = BookTitle(title=normalized_title, genre_id=genre.id)
     db.add(book_title)
-    await db.flush()
+    try:
+        await db.flush()
 
-    for author in authors:
-        db.add(BookTitleAuthor(book_title_id=book_title.id, author_id=author.id))
+        for author in authors:
+            db.add(BookTitleAuthor(book_title_id=book_title.id, author_id=author.id))
 
-    await db.commit()
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_FOREIGN_KEY_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_CATALOG_REFERENCE",
+                message=Messages.BOOK_TITLE_AUTHOR_INVALID,
+            ) from exc
+        raise
     await db.refresh(book_title)
 
     return BookTitleResponse(

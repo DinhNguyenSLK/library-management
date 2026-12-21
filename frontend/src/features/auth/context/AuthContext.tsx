@@ -78,7 +78,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       },
       onForbidden: (message) => {
-        void refreshUser();
         navigate("/", {
           replace: true,
           state: {
@@ -91,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       },
     });
-  }, [navigate, queryClient, refreshUser]);
+  }, [navigate, queryClient]);
 
   const login = useCallback(
     async (payload: LoginPayload): Promise<AuthUser> => {

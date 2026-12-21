@@ -25,9 +25,12 @@ export function useRouteFlash(): [
   useEffect(() => {
     if (locationState?.flash) {
       setFlash(locationState.flash);
-      navigate(location.pathname, { replace: true, state: null });
+      navigate(`${location.pathname}${location.search}`, {
+        replace: true,
+        state: null,
+      });
     }
-  }, [location.pathname, locationState, navigate]);
+  }, [location.pathname, location.search, locationState, navigate]);
 
   return [flash, setFlash];
 }

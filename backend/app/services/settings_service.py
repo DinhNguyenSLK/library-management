@@ -299,7 +299,11 @@ async def update_settings(
     merged_values = dict(current_values)
     merged_values.update(parsed_updates)
 
-    validate_merged_settings(merged_values)
+    try:
+        validate_merged_settings(merged_values)
+    except AppError:
+        await db.rollback()
+        raise
 
     changed_keys = [
         key

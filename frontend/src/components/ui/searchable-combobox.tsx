@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { UI_STRINGS } from "@/constants/ui-strings";
 import { cn } from "@/lib/utils";
 
 export interface SearchableComboboxOption {
@@ -33,9 +34,9 @@ export function SearchableCombobox({
   options,
   value,
   onChange,
-  placeholder = "Gõ để tìm...",
+  placeholder = UI_STRINGS.common.comboboxPlaceholder,
   allOptionLabel,
-  emptyMessage = "Không tìm thấy kết quả phù hợp",
+  emptyMessage = UI_STRINGS.common.comboboxEmptyMessage,
   disabled = false,
   className,
 }: SearchableComboboxProps) {
@@ -147,7 +148,7 @@ export function SearchableCombobox({
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Xóa lựa chọn"
+              aria-label={UI_STRINGS.common.comboboxClearAria}
               data-testid={`${id}-clear`}
               onClick={() => selectValue("")}
               className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
@@ -159,7 +160,7 @@ export function SearchableCombobox({
             type="button"
             tabIndex={-1}
             disabled={disabled}
-            aria-label="Mở danh sách chọn"
+            aria-label={UI_STRINGS.common.comboboxToggleAria}
             onClick={() => {
               if (!disabled) {
                 setOpen((prev) => !prev);

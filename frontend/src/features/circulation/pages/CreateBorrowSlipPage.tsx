@@ -107,6 +107,7 @@ export function CreateBorrowSlipPage() {
   const [isLookingUpReader, setIsLookingUpReader] = useState(false);
 
   const [context, setContext] = useState<BorrowContextResponse | null>(null);
+  const lastLoadedReaderIdRef = useRef<number | null>(null);
   const [borrowDateText, setBorrowDateText] = useState(() => formatDateVN(todayIso));
   const [copyIdInput, setCopyIdInput] = useState("");
   const [isLookingUpCopy, setIsLookingUpCopy] = useState(false);
@@ -336,11 +337,14 @@ export function CreateBorrowSlipPage() {
       setIsLookingUpReader(true);
       try {
         const fetched = await getBorrowContextApi(readerId);
-        const switchingReader = context !== null && context.reader.id !== fetched.reader.id;
+        const switchingReader =
+          lastLoadedReaderIdRef.current !== null &&
+          lastLoadedReaderIdRef.current !== fetched.reader.id;
         const nextRows = switchingReader ? [] : rows;
         if (switchingReader) {
           setRows([]);
         }
+        lastLoadedReaderIdRef.current = fetched.reader.id;
         setContext(fetched);
         setSuggestions([]);
         setSearchInput(`${fetched.reader.id} – ${fetched.reader.full_name}`);
@@ -355,6 +359,7 @@ export function CreateBorrowSlipPage() {
           setTimeout(() => copyInputRef.current?.focus(), 0);
         }
       } catch (err) {
+        lastLoadedReaderIdRef.current = null;
         setContext(null);
         setSuggestions([]);
         setRows([]);
@@ -367,7 +372,7 @@ export function CreateBorrowSlipPage() {
         setIsLookingUpReader(false);
       }
     },
-    [borrowDateText, context, evaluateContextMessage, rows]
+    [borrowDateText, evaluateContextMessage, rows]
   );
 
   async function handleLookupReader() {
@@ -376,6 +381,7 @@ export function CreateBorrowSlipPage() {
     }
     const trimmed = searchInput.trim();
     if (!trimmed) {
+      lastLoadedReaderIdRef.current = null;
       setContext(null);
       setSuggestions([]);
       setRows([]);
@@ -389,6 +395,7 @@ export function CreateBorrowSlipPage() {
     try {
       const res = await lookupReadersApi(trimmed);
       if (res.items.length === 0) {
+        lastLoadedReaderIdRef.current = null;
         setContext(null);
         setSuggestions([]);
         setRows([]);
@@ -580,6 +587,7 @@ export function CreateBorrowSlipPage() {
 
   function handleResetForm() {
     const freshToday = formatDateVN(getTodayIsoVN());
+    lastLoadedReaderIdRef.current = null;
     setSearchInput("");
     setSuggestions([]);
     setContext(null);
