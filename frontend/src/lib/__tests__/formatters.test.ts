@@ -9,7 +9,11 @@ import {
   formatPercentVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { isValidEmail } from "@/lib/validation";
+import {
+  isValidEmail,
+  normalizeCollapsedWhitespace,
+  parsePositiveVndInput,
+} from "@/lib/validation";
 
 describe("Vietnamese formatters", () => {
   it("formats valid ISO dates to dd/MM/yyyy and rejects invalid dates", () => {
@@ -57,5 +61,14 @@ describe("Vietnamese formatters", () => {
     expect(isValidEmail("nmkhang@yahoo.com")).toBe(true);
     expect(isValidEmail("bad-email")).toBe(false);
     expect(isValidEmail("a..b@example.com")).toBe(false);
+
+    // Book title/publisher normalization & positive VND parsing.
+    expect(normalizeCollapsedWhitespace("  NXB   Trẻ\t")).toBe("NXB Trẻ");
+    expect(parsePositiveVndInput("30000")).toBe(30000);
+    expect(parsePositiveVndInput("30.000")).toBe(30000);
+    expect(parsePositiveVndInput("0")).toBeNull();
+    expect(parsePositiveVndInput("-5000")).toBeNull();
+    expect(parsePositiveVndInput("30,5")).toBeNull();
+    expect(parsePositiveVndInput("1.000.000.000.000")).toBeNull();
   });
 });
