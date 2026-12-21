@@ -94,7 +94,10 @@ MAX_EMAIL_LENGTH = 100
 MAX_CATALOG_SHORT_NAME_LENGTH = 50
 MAX_AUTHOR_NAME_LENGTH = 100
 MAX_GROUP_NAME_LENGTH = 50
+MAX_BOOK_TITLE_LENGTH = 200
+MAX_PUBLISHER_LENGTH = 100
 MAX_PG_INT32 = 2_147_483_647
+MAX_BOOK_PRICE = 999_999_999_999
 MAX_DAILY_FINE_RATE = 9_999_999_999
 MAX_COMPENSATION_RATE = Decimal("999.99")
 FORBIDDEN_USERNAME_CHARS: frozenset[str] = frozenset({"/", "?", "#", "%"})
@@ -137,6 +140,37 @@ class Messages:
     RENEWAL_CONFIRMATION_REQUIRED = (
         "Thẻ độc giả vẫn còn hạn sử dụng. Gia hạn sớm sẽ làm mất phần thời hạn còn lại, "
         "vui lòng xác nhận trước khi lưu phiếu"
+    )
+
+    # YC4, YC5 & YC9-Stock — Book Management & Stock Retirement (MH09–MH12)
+    BOOK_COPY_NOT_FOUND = "Không tìm thấy cuốn sách"
+    BOOK_COPY_GONE = "Cuốn sách không còn tồn tại"
+    BOOK_COPY_RETIRE_SUCCESS = "Đã chuyển cuốn sách sang trạng thái Ngừng lưu hành"
+    BOOK_COPY_RETIRE_BORROWED = (
+        "Cuốn sách hiện đang được mượn, vui lòng xử lý mất hoặc hư hỏng qua màn hình "
+        "Lập phiếu trả sách (MH14)"
+    )
+    BOOK_COPY_RETIRE_ALREADY = "Cuốn sách đã ở trạng thái Ngừng lưu hành"
+    BOOK_TITLE_NAME_INVALID = "Tên đầu sách không được để trống và tối đa 200 ký tự"
+    BOOK_TITLE_GENRE_INVALID = "Thể loại không tồn tại trong hệ thống"
+    BOOK_TITLE_AUTHORS_REQUIRED = "Đầu sách phải có ít nhất một tác giả"
+    BOOK_TITLE_AUTHORS_DUPLICATE = "Danh sách tác giả không được chứa tác giả trùng lặp"
+    BOOK_TITLE_AUTHOR_INVALID = "Tác giả không tồn tại trong hệ thống"
+    BOOK_TITLE_DUPLICATE = (
+        "Đầu sách đã tồn tại (trùng tên đầu sách, thể loại và tập tác giả)"
+    )
+    BOOK_RECEIPT_DATE_FUTURE = "Ngày nhập không được sau ngày hiện tại"
+    BOOK_RECEIPT_ITEMS_REQUIRED = "Phiếu nhập sách phải có ít nhất một dòng ấn bản"
+    BOOK_RECEIPT_TITLE_INVALID = "Đầu sách không tồn tại trong hệ thống"
+    BOOK_RECEIPT_PUBLISHER_INVALID = "Nhà xuất bản không được để trống và tối đa 100 ký tự"
+    BOOK_RECEIPT_PUBLISH_YEAR_INVALID = "Năm xuất bản phải là số nguyên dương"
+    BOOK_RECEIPT_PRICE_INVALID = (
+        "Trị giá sách phải là số nguyên dương hợp lệ (tối đa 999.999.999.999 đồng)"
+    )
+    BOOK_RECEIPT_QUANTITY_INVALID = "Số lượng nhập phải là số nguyên dương"
+    BOOK_RECEIPT_DUPLICATE_EDITION = (
+        "Không được trùng lặp tổ hợp ấn bản (đầu sách, nhà xuất bản, năm xuất bản, trị giá) "
+        "trên cùng một phiếu nhập"
     )
 
     # YC11 — Regulation Parameters (MH19)
