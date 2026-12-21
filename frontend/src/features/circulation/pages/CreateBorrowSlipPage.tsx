@@ -1,0 +1,987 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  BookOpenCheck,
+  Plus,
+  Printer,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DatePickerVN } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import {
+  BOOK_COPIES_QUERY_KEY,
+  getBookCopyDetailApi,
+} from "@/features/books/api/books-api";
+import {
+  createBorrowSlipApi,
+  getBorrowContextApi,
+  type BorrowContextResponse,
+  type BorrowSlipResponse,
+} from "@/features/circulation/api/circulation-api";
+import { BorrowSlipPrintBM6 } from "@/features/circulation/components/CirculationPrintTemplates";
+import {
+  lookupReadersApi,
+  READERS_QUERY_KEY,
+  type ReaderLookupItem,
+} from "@/features/readers/api/readers-api";
+import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
+import { ApiError } from "@/lib/api-client";
+import {
+  addDaysIso,
+  formatDateVN,
+  getTodayIsoVN,
+  parseDateVN,
+} from "@/lib/formatters";
+import { parsePositiveIntId } from "@/lib/validation";
+
+interface BorrowDraftRow {
+  copy_id: number;
+  title: string;
+  genre_name: string;
+  authors: string[];
+  receipt_date: string;
+  last_return_date: string | null;
+}
+
+function getCopyBorrowDateViolation(
+  row: BorrowDraftRow,
+  borrowIso: string | null
+): string | null {
+  if (!borrowIso) {
+    return null;
+  }
+  const err = UI_STRINGS.circulation.errors;
+  if (borrowIso < row.receipt_date) {
+    return err.borrowDateBeforeReceipt(row.copy_id, formatDateVN(row.receipt_date));
+  }
+  if (row.last_return_date && borrowIso < row.last_return_date) {
+    return err.borrowDateBeforeLastReturn(
+      row.copy_id,
+      formatDateVN(row.last_return_date)
+    );
+  }
+  return null;
+}
+
+/**
+ * MH13 — Create Borrow Slip ("Màn hình Lập phiếu mượn sách", BM6, "QĐ6", Formula 2.4,
+ * Tables 5.26–5.27).
+ */
+export function CreateBorrowSlipPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const c = UI_STRINGS.circulation;
+  const b = UI_STRINGS.books;
+  const r = UI_STRINGS.readers;
+
+  const settingsQuery = useQuery({
+    queryKey: SETTINGS_QUERY_KEY,
+    queryFn: getSettingsApi,
+    retry: false,
+  });
+
+  const todayIso = getTodayIsoVN();
+  const [searchInput, setSearchInput] = useState("");
+  const [suggestions, setSuggestions] = useState<ReaderLookupItem[]>([]);
+  const [isLookingUpReader, setIsLookingUpReader] = useState(false);
+
+  const [context, setContext] = useState<BorrowContextResponse | null>(null);
+  const [borrowDateText, setBorrowDateText] = useState(() => formatDateVN(todayIso));
+  const [copyIdInput, setCopyIdInput] = useState("");
+  const [isLookingUpCopy, setIsLookingUpCopy] = useState(false);
+  const [rows, setRows] = useState<BorrowDraftRow[]>([]);
+
+  const [savedSlip, setSavedSlip] = useState<BorrowSlipResponse | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: "info" | "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
+
+  const lookupInputRef = useRef<HTMLInputElement>(null);
+  const copyInputRef = useRef<HTMLInputElement>(null);
+
+  const isLocked = savedSlip !== null;
+  const settings = settingsQuery.data;
+
+  const activeParams = useMemo(() => {
+    if (context) {
+      return context.params;
+    }
+    if (settings) {
+      return {
+        max_borrow_books: settings.SoSachMuonToiDa,
+        max_borrow_days: settings.SoNgayMuonToiDa,
+      };
+    }
+    return null;
+  }, [context, settings]);
+
+  const settingsError = settingsQuery.isError
+    ? settingsQuery.error instanceof ApiError
+      ? settingsQuery.error.message
+      : UI_STRINGS.errors.unexpectedError
+    : null;
+
+  const parsedBorrowIso = parseDateVN(borrowDateText);
+  const borrowDateError = useMemo(() => {
+    if (isLocked) {
+      return null;
+    }
+    if (!borrowDateText.trim() || !parsedBorrowIso) {
+      return c.errors.borrowDateInvalid;
+    }
+    if (parsedBorrowIso > getTodayIsoVN()) {
+      return c.errors.borrowDateFuture;
+    }
+    return null;
+  }, [borrowDateText, c.errors.borrowDateFuture, c.errors.borrowDateInvalid, isLocked, parsedBorrowIso]);
+
+  // Formula (2.4): live `HanTra = NgayMuon + SoNgayMuonToiDa`.
+  const dueDateDisplay = useMemo(() => {
+    if (savedSlip) {
+      return formatDateVN(savedSlip.due_date);
+    }
+    if (!activeParams || borrowDateError || !parsedBorrowIso) {
+      return "—";
+    }
+    const dueIso = addDaysIso(parsedBorrowIso, activeParams.max_borrow_days);
+    return dueIso ? formatDateVN(dueIso) : "—";
+  }, [activeParams, borrowDateError, parsedBorrowIso, savedSlip]);
+
+  // Evaluate reader eligibility under "QĐ6" at `parsedBorrowIso`.
+  const readerEligibility = useMemo(() => {
+    if (!context || !activeParams) {
+      return {
+        eligible: false,
+        reason: null as string | null,
+        expired: false,
+        overdueCount: 0,
+        quotaFull: false,
+      };
+    }
+    if (isLocked) {
+      return {
+        eligible: true,
+        reason: null as string | null,
+        expired: false,
+        overdueCount: 0,
+        quotaFull: false,
+      };
+    }
+    if (borrowDateError || !parsedBorrowIso) {
+      return {
+        eligible: false,
+        reason: borrowDateError,
+        expired: false,
+        overdueCount: 0,
+        quotaFull: false,
+      };
+    }
+    if (parsedBorrowIso < context.reader.card_created_date) {
+      return {
+        eligible: false,
+        reason: c.errors.borrowDateBeforeCreated(
+          formatDateVN(context.reader.card_created_date)
+        ),
+        expired: false,
+        overdueCount: 0,
+        quotaFull: false,
+      };
+    }
+    if (parsedBorrowIso > context.reader.card_expiry_date) {
+      return {
+        eligible: false,
+        reason: c.errors.borrowCardExpired(
+          formatDateVN(context.reader.card_expiry_date)
+        ),
+        expired: true,
+        overdueCount: 0,
+        quotaFull: false,
+      };
+    }
+    const overdueCount = context.active_loans.filter(
+      (loan) => loan.due_date < parsedBorrowIso
+    ).length;
+    if (overdueCount > 0) {
+      return {
+        eligible: false,
+        reason: c.errors.borrowReaderOverdue(overdueCount),
+        expired: false,
+        overdueCount,
+        quotaFull: false,
+      };
+    }
+    if (context.active_loans.length >= activeParams.max_borrow_books) {
+      return {
+        eligible: false,
+        reason: c.errors.borrowQuotaReached(activeParams.max_borrow_books),
+        expired: false,
+        overdueCount: 0,
+        quotaFull: true,
+      };
+    }
+    return {
+      eligible: true,
+      reason: null as string | null,
+      expired: false,
+      overdueCount: 0,
+      quotaFull: false,
+    };
+  }, [activeParams, borrowDateError, c.errors, context, isLocked, parsedBorrowIso]);
+
+  // Per-row date violations when `dtpNgayMuon` changes (Table 5.27 #3).
+  const rowViolations = useMemo(() => {
+    const map = new Map<number, string>();
+    if (isLocked || borrowDateError || !parsedBorrowIso) {
+      return map;
+    }
+    for (const row of rows) {
+      const violation = getCopyBorrowDateViolation(row, parsedBorrowIso);
+      if (violation) {
+        map.set(row.copy_id, violation);
+      }
+    }
+    return map;
+  }, [borrowDateError, isLocked, parsedBorrowIso, rows]);
+
+  const activeLoanCount = context?.active_loans.length ?? 0;
+  const maxBooks = activeParams?.max_borrow_books ?? 0;
+  const totalCountOnSlip = isLocked
+    ? activeLoanCount
+    : activeLoanCount + rows.length;
+  const isQuotaReachedWithSlip =
+    activeParams !== null && activeLoanCount + rows.length >= activeParams.max_borrow_books;
+
+  const canEnterCopy =
+    !isLocked &&
+    !isSubmitting &&
+    !settingsError &&
+    context !== null &&
+    readerEligibility.eligible &&
+    !isQuotaReachedWithSlip;
+
+  const canSubmitBorrow =
+    !isLocked &&
+    !isSubmitting &&
+    !settingsError &&
+    context !== null &&
+    readerEligibility.eligible &&
+    borrowDateError === null &&
+    rows.length > 0 &&
+    rowViolations.size === 0;
+
+  const evaluateContextMessage = useCallback(
+    (
+      nextContext: BorrowContextResponse,
+      nextBorrowIso: string | null,
+      nextRows: BorrowDraftRow[]
+    ): string | null => {
+      if (!nextBorrowIso) {
+        return c.errors.borrowDateInvalid;
+      }
+      if (nextBorrowIso > getTodayIsoVN()) {
+        return c.errors.borrowDateFuture;
+      }
+      if (nextBorrowIso < nextContext.reader.card_created_date) {
+        return c.errors.borrowDateBeforeCreated(
+          formatDateVN(nextContext.reader.card_created_date)
+        );
+      }
+      if (nextBorrowIso > nextContext.reader.card_expiry_date) {
+        return c.errors.borrowCardExpired(
+          formatDateVN(nextContext.reader.card_expiry_date)
+        );
+      }
+      const overdue = nextContext.active_loans.filter(
+        (loan) => loan.due_date < nextBorrowIso
+      ).length;
+      if (overdue > 0) {
+        return c.errors.borrowReaderOverdue(overdue);
+      }
+      if (nextContext.active_loans.length >= nextContext.params.max_borrow_books) {
+        return c.errors.borrowQuotaReached(nextContext.params.max_borrow_books);
+      }
+      if (nextRows.some((row) => getCopyBorrowDateViolation(row, nextBorrowIso) !== null)) {
+        return c.errors.borrowHasViolatingRows;
+      }
+      return null;
+    },
+    [c.errors]
+  );
+
+  const loadReaderContext = useCallback(
+    async (readerId: number) => {
+      setIsLookingUpReader(true);
+      try {
+        const fetched = await getBorrowContextApi(readerId);
+        const switchingReader = context !== null && context.reader.id !== fetched.reader.id;
+        const nextRows = switchingReader ? [] : rows;
+        if (switchingReader) {
+          setRows([]);
+        }
+        setContext(fetched);
+        setSuggestions([]);
+        setSearchInput(`${fetched.reader.id} – ${fetched.reader.full_name}`);
+        setSavedSlip(null);
+
+        const currentBorrowIso = parseDateVN(borrowDateText);
+        const errMsg = evaluateContextMessage(fetched, currentBorrowIso, nextRows);
+        if (errMsg) {
+          setFeedback({ type: "error", message: errMsg });
+        } else {
+          setFeedback(null);
+          setTimeout(() => copyInputRef.current?.focus(), 0);
+        }
+      } catch (err) {
+        setContext(null);
+        setSuggestions([]);
+        setRows([]);
+        setFeedback({
+          type: "error",
+          message:
+            err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+        });
+      } finally {
+        setIsLookingUpReader(false);
+      }
+    },
+    [borrowDateText, context, evaluateContextMessage, rows]
+  );
+
+  async function handleLookupReader() {
+    if (isLocked || isLookingUpReader || isSubmitting) {
+      return;
+    }
+    const trimmed = searchInput.trim();
+    if (!trimmed) {
+      setContext(null);
+      setSuggestions([]);
+      setRows([]);
+      setFeedback({ type: "error", message: c.readerNoMatch });
+      return;
+    }
+
+    setIsLookingUpReader(true);
+    setFeedback(null);
+
+    try {
+      const res = await lookupReadersApi(trimmed);
+      if (res.items.length === 0) {
+        setContext(null);
+        setSuggestions([]);
+        setRows([]);
+        setFeedback({ type: "error", message: c.readerNoMatch });
+        return;
+      }
+      if (res.items.length === 1) {
+        await loadReaderContext(res.items[0].id);
+        return;
+      }
+      setContext(null);
+      setSuggestions(res.items);
+      setFeedback({ type: "info", message: c.lookupDisambiguateHint });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsLookingUpReader(false);
+    }
+  }
+
+  function handleBorrowDateChange(nextText: string) {
+    setBorrowDateText(nextText);
+    if (isLocked) {
+      return;
+    }
+    const nextIso = parseDateVN(nextText);
+    if (!nextText.trim() || !nextIso) {
+      setFeedback({ type: "error", message: c.errors.borrowDateInvalid });
+      return;
+    }
+    if (nextIso > getTodayIsoVN()) {
+      setFeedback({ type: "error", message: c.errors.borrowDateFuture });
+      return;
+    }
+    if (context) {
+      const errMsg = evaluateContextMessage(context, nextIso, rows);
+      setFeedback(errMsg ? { type: "error", message: errMsg } : null);
+    } else {
+      setFeedback(null);
+    }
+  }
+
+  async function handleAddBook() {
+    if (!canEnterCopy || isLookingUpCopy || !context || !activeParams || !parsedBorrowIso) {
+      return;
+    }
+
+    const parsedCopyId = parsePositiveIntId(copyIdInput);
+    if (parsedCopyId === null) {
+      setFeedback({ type: "error", message: c.errors.borrowCopyIdInvalid });
+      return;
+    }
+
+    if (rows.some((row) => row.copy_id === parsedCopyId)) {
+      setFeedback({ type: "error", message: c.errors.borrowCopyDuplicate });
+      return;
+    }
+
+    if (context.active_loans.length + rows.length + 1 > activeParams.max_borrow_books) {
+      setFeedback({
+        type: "error",
+        message: c.errors.borrowQuotaReached(activeParams.max_borrow_books),
+      });
+      return;
+    }
+
+    setIsLookingUpCopy(true);
+    setFeedback(null);
+
+    try {
+      const detail = await getBookCopyDetailApi(parsedCopyId);
+      if (detail.status !== UI_STRINGS.bookCopyStatus.available) {
+        setFeedback({
+          type: "error",
+          message: c.errors.borrowCopyUnavailable(detail.copy_id, detail.status),
+        });
+        return;
+      }
+
+      const candidateRow: BorrowDraftRow = {
+        copy_id: detail.copy_id,
+        title: detail.title,
+        genre_name: detail.genre_name,
+        authors: detail.authors,
+        receipt_date: detail.receipt_date,
+        last_return_date: detail.last_return_date,
+      };
+      const dateViolation = getCopyBorrowDateViolation(candidateRow, parsedBorrowIso);
+      if (dateViolation) {
+        setFeedback({ type: "error", message: dateViolation });
+        return;
+      }
+
+      const nextRows = [...rows, candidateRow];
+      setRows(nextRows);
+      setCopyIdInput("");
+
+      const anyRemainingViolation = nextRows.some(
+        (row) => getCopyBorrowDateViolation(row, parsedBorrowIso) !== null
+      );
+      if (!anyRemainingViolation) {
+        setFeedback(null);
+      }
+      if (context.active_loans.length + nextRows.length < activeParams.max_borrow_books) {
+        setTimeout(() => copyInputRef.current?.focus(), 0);
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsLookingUpCopy(false);
+    }
+  }
+
+  function handleRemoveRow(copyId: number) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    const nextRows = rows.filter((row) => row.copy_id !== copyId);
+    setRows(nextRows);
+    if (context && parsedBorrowIso && !borrowDateError) {
+      const errMsg = evaluateContextMessage(context, parsedBorrowIso, nextRows);
+      setFeedback(errMsg ? { type: "error", message: errMsg } : null);
+    }
+  }
+
+  async function handleSubmitBorrow() {
+    if (!canSubmitBorrow || !context || !parsedBorrowIso) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFeedback(null);
+
+    try {
+      const created = await createBorrowSlipApi({
+        reader_id: context.reader.id,
+        borrow_date: parsedBorrowIso,
+        copy_ids: rows.map((row) => row.copy_id),
+      });
+      setSavedSlip(created);
+      setContext((prev) =>
+        prev
+          ? {
+              ...prev,
+              active_loans: [
+                ...prev.active_loans,
+                ...created.items.map((item, idx) => ({
+                  borrow_detail_id: -(idx + 1),
+                  copy_id: item.copy_id,
+                  title: item.title,
+                  borrow_date: created.borrow_date,
+                  due_date: created.due_date,
+                })),
+              ],
+            }
+          : prev
+      );
+      setFeedback({
+        type: "success",
+        message: c.borrowSuccessMessage(
+          created.borrow_slip_id,
+          formatDateVN(created.due_date)
+        ),
+      });
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
+        queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+      ]);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handleResetForm() {
+    const freshToday = formatDateVN(getTodayIsoVN());
+    setSearchInput("");
+    setSuggestions([]);
+    setContext(null);
+    setBorrowDateText(freshToday);
+    setCopyIdInput("");
+    setRows([]);
+    setSavedSlip(null);
+    setFeedback(null);
+    setTimeout(() => lookupInputRef.current?.focus(), 0);
+  }
+
+  function handlePrintSlip() {
+    if (!savedSlip) {
+      return;
+    }
+    window.print();
+  }
+
+  const activeBanner = settingsError
+    ? { type: "error" as const, message: settingsError }
+    : feedback;
+
+  return (
+    <>
+      <div className="space-y-6 print:hidden">
+        <PageHeader
+          icon={<BookOpenCheck className="h-5 w-5" aria-hidden="true" />}
+          title={c.borrowTitle}
+          subtitle={c.borrowSubtitle}
+          badge="MH13 · BM6"
+          actions={
+            <Button
+              id="butQuayLai"
+              data-testid="butQuayLai"
+              type="button"
+              variant="outline"
+              onClick={() => navigate("/")}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{UI_STRINGS.common.back}</span>
+            </Button>
+          }
+        />
+
+        {activeParams ? (
+          <Alert variant="info">
+            {c.borrowPolicyHint(
+              activeParams.max_borrow_books,
+              activeParams.max_borrow_days
+            )}
+          </Alert>
+        ) : null}
+
+        {activeBanner ? (
+          <Alert
+            id="lblThongBao"
+            data-testid="lblThongBao"
+            variant={activeBanner.type}
+          >
+            {activeBanner.message}
+          </Alert>
+        ) : null}
+
+        {/* Borrow Header & Reader Lookup Card */}
+        <Card>
+          <CardContent className="space-y-5 pt-6">
+            {/* Row 1: Slip ID, Borrow Date, Due Date */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label>{c.borrowSlipIdLabel}</Label>
+                <div
+                  id="lblMaPhieuMuon"
+                  data-testid="lblMaPhieuMuon"
+                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                >
+                  {savedSlip !== null
+                    ? savedSlip.borrow_slip_id
+                    : UI_STRINGS.common.autoAssignedPlaceholder}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dtpNgayMuon">{c.borrowDateLabel}</Label>
+                <DatePickerVN
+                  id="dtpNgayMuon"
+                  data-testid="dtpNgayMuon"
+                  disabled={isLocked || isSubmitting}
+                  maxIso={todayIso}
+                  value={borrowDateText}
+                  onChange={handleBorrowDateChange}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>{c.dueDateLabel}</Label>
+                <div
+                  id="lblHanTra"
+                  data-testid="lblHanTra"
+                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-[#1E3A5F] tabular-nums"
+                >
+                  {dueDateDisplay}
+                </div>
+              </div>
+            </div>
+
+            {/* Row 2: Reader Searchable Lookup (`cboTimDocGia` + `butTimDocGia`) */}
+            <div className="space-y-2">
+              <Label htmlFor="cboTimDocGia">{c.lookupLabel}</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  ref={lookupInputRef}
+                  id="cboTimDocGia"
+                  data-testid="cboTimDocGia"
+                  type="text"
+                  maxLength={100}
+                  placeholder={c.lookupPlaceholder}
+                  disabled={isLocked || isSubmitting}
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    if (context) {
+                      setContext(null);
+                    }
+                    setSuggestions([]);
+                    if (feedback?.type === "error" || feedback?.type === "info") {
+                      setFeedback(null);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleLookupReader();
+                    }
+                  }}
+                />
+                <Button
+                  id="butTimDocGia"
+                  data-testid="butTimDocGia"
+                  type="button"
+                  variant="secondary"
+                  className="shrink-0"
+                  disabled={isLocked || isLookingUpReader || isSubmitting}
+                  onClick={() => void handleLookupReader()}
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  <span>{isLookingUpReader ? c.lookupLoading : c.lookupButton}</span>
+                </Button>
+              </div>
+
+              {suggestions.length > 1 && !isLocked ? (
+                <ul
+                  role="listbox"
+                  data-testid="lstGoiYDocGia"
+                  className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-md"
+                >
+                  {suggestions.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        data-testid={`optDocGia-${item.id}`}
+                        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-blue-50 cursor-pointer"
+                        onClick={() => void loadReaderContext(item.id)}
+                      >
+                        <span className="font-medium text-slate-900">
+                          <span className="font-mono text-[#1E3A5F] tabular-nums">
+                            #{item.id}
+                          </span>{" "}
+                          – {item.full_name}
+                        </span>
+                        <span className="text-xs text-slate-600 tabular-nums">
+                          {r.cardExpiryDateLabel}: {formatDateVN(item.card_expiry_date)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+
+            {/* Reader Status Summary (`lblMaDocGia`, `lblHoTenDocGia`, `lblTinhTrangDocGia`) */}
+            <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">
+              <div>
+                <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+                <dd
+                  id="lblMaDocGia"
+                  data-testid="lblMaDocGia"
+                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                >
+                  {context ? context.reader.id : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">{r.fullNameLabel}</dt>
+                <dd
+                  id="lblHoTenDocGia"
+                  data-testid="lblHoTenDocGia"
+                  className="mt-1 text-sm font-semibold text-slate-900"
+                >
+                  {context ? context.reader.full_name : "—"}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-medium text-slate-500">
+                  {c.readerStatusLabel}
+                </dt>
+                <dd
+                  id="lblTinhTrangDocGia"
+                  data-testid="lblTinhTrangDocGia"
+                  className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-900 tabular-nums"
+                >
+                  {context ? (
+                    <>
+                      <span>
+                        {c.readerExpiryShort}:{" "}
+                        <strong>{formatDateVN(context.reader.card_expiry_date)}</strong>
+                      </span>
+                      <span className="text-slate-300">|</span>
+                      <span>
+                        {c.readerQuotaShort}:{" "}
+                        <strong>
+                          {totalCountOnSlip} / {maxBooks}
+                        </strong>
+                      </span>
+                      {readerEligibility.expired ? (
+                        <Badge variant="danger">{c.readerExpiredBadge}</Badge>
+                      ) : readerEligibility.overdueCount > 0 ? (
+                        <Badge variant="danger">{c.readerOverdueBadge}</Badge>
+                      ) : isQuotaReachedWithSlip && !isLocked ? (
+                        <Badge variant="warning">{c.readerQuotaFullBadge}</Badge>
+                      ) : readerEligibility.eligible ? (
+                        <Badge variant="available">{c.readerEligibleBadge}</Badge>
+                      ) : null}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </dd>
+              </div>
+            </dl>
+
+            {/* Book Copy Entry (`txtMaCuonSach` + `butThemSach`) */}
+            <div className="space-y-1.5">
+              <Label htmlFor="txtMaCuonSach">{c.copyCodeInputLabel}</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  ref={copyInputRef}
+                  id="txtMaCuonSach"
+                  data-testid="txtMaCuonSach"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder={c.copyCodeInputPlaceholder}
+                  disabled={!canEnterCopy || isLookingUpCopy}
+                  value={copyIdInput}
+                  onChange={(e) => {
+                    setCopyIdInput(e.target.value);
+                    if (feedback?.type === "error" && rowViolations.size === 0 && readerEligibility.eligible) {
+                      setFeedback(null);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleAddBook();
+                    }
+                  }}
+                />
+                <Button
+                  id="butThemSach"
+                  data-testid="butThemSach"
+                  type="button"
+                  variant="secondary"
+                  className="shrink-0"
+                  disabled={!canEnterCopy || isLookingUpCopy}
+                  onClick={() => void handleAddBook()}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>{isLookingUpCopy ? c.addingBookButton : c.addBookButton}</span>
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Borrowed Books Table (`tblSachMuon`, BM6) */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">{c.borrowTableTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <Table id="tblSachMuon" data-testid="tblSachMuon">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-16 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-32">{b.colCopyId}</TableHead>
+                  <TableHead>{b.colBookTitle}</TableHead>
+                  <TableHead className="w-32">{b.colGenre}</TableHead>
+                  <TableHead className="w-56">{b.colAuthors}</TableHead>
+                  <TableHead className="w-28 text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="py-8 text-center text-slate-500">
+                      {c.borrowTableEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  rows.map((row, idx) => {
+                    const violation = rowViolations.get(row.copy_id) ?? null;
+                    return (
+                      <TableRow
+                        key={row.copy_id}
+                        data-testid={`rowSachMuon-${row.copy_id}`}
+                        className={violation ? "bg-red-50/70" : undefined}
+                      >
+                        <TableCell className="text-center tabular-nums text-slate-500">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="font-mono font-medium text-slate-900 tabular-nums">
+                          {row.copy_id}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium text-slate-900">{row.title}</div>
+                          {violation ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <Badge variant="danger">{c.borrowViolatingRowBadge}</Badge>
+                              <span className="text-xs text-red-700">{violation}</span>
+                            </div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>{row.genre_name}</TableCell>
+                        <TableCell>{row.authors.join(", ")}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            id={`butXoaSachMuon-${row.copy_id}`}
+                            data-testid={`butXoaSachMuon-${row.copy_id}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                            disabled={isLocked || isSubmitting}
+                            onClick={() => handleRemoveRow(row.copy_id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{c.removeBorrowRowButton}</span>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+
+            {/* Footer Actions */}
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-6 py-4">
+              <Button
+                id="butLamMoi"
+                data-testid="butLamMoi"
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={handleResetForm}
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                <span>{UI_STRINGS.common.refresh}</span>
+              </Button>
+              <Button
+                id="butInPhieuMuon"
+                data-testid="butInPhieuMuon"
+                type="button"
+                variant="outline"
+                disabled={!savedSlip}
+                onClick={handlePrintSlip}
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>{c.printBorrowButton}</span>
+              </Button>
+              <Button
+                id="butLapPhieuMuon"
+                data-testid="butLapPhieuMuon"
+                type="button"
+                disabled={!canSubmitBorrow}
+                onClick={() => void handleSubmitBorrow()}
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isSubmitting ? c.submittingBorrowButton : c.submitBorrowButton}
+                </span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Browser Print View (BM6 — Book Borrow Slip) */}
+      <BorrowSlipPrintBM6 slip={savedSlip} />
+    </>
+  );
+}

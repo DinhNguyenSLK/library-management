@@ -1,0 +1,1013 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  BookDown,
+  FileWarning,
+  Printer,
+  ReceiptText,
+  RotateCcw,
+  Save,
+  Search,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DatePickerVN } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { FUNCTION_IDS } from "@/constants/permissions";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import { useAuth } from "@/features/auth/context/use-auth";
+import { BOOK_COPIES_QUERY_KEY } from "@/features/books/api/books-api";
+import {
+  createReturnSlipApi,
+  getReturnContextApi,
+  type ReturnCondition,
+  type ReturnContextActiveLoan,
+  type ReturnContextResponse,
+  type ReturnSlipResponse,
+} from "@/features/circulation/api/circulation-api";
+import { ReturnSlipPrintBM7 } from "@/features/circulation/components/CirculationPrintTemplates";
+import {
+  clearReturnFlowState,
+  readReturnFlowState,
+  saveReturnFlowState,
+  type ReturnRowSelection,
+  type StoredReturnFlowState,
+} from "@/features/circulation/lib/return-draft";
+import {
+  lookupReadersApi,
+  READERS_QUERY_KEY,
+  type ReaderLookupItem,
+} from "@/features/readers/api/readers-api";
+import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
+import { ApiError } from "@/lib/api-client";
+import {
+  calculateCompensationVnd,
+  diffDaysIso,
+  formatCompensationRatePercent,
+  formatCurrencyVND,
+  formatDateVN,
+  getTodayIsoVN,
+  parseDateVN,
+} from "@/lib/formatters";
+
+interface ComputedRowMetrics {
+  borrowDays: number | null;
+  lateDays: number;
+  lateFine: number;
+  compensationAmount: number;
+  lossRecordId: number | null;
+}
+
+function buildDefaultSelections(
+  loans: ReturnContextActiveLoan[]
+): Record<number, ReturnRowSelection> {
+  const selections: Record<number, ReturnRowSelection> = {};
+  for (const loan of loans) {
+    selections[loan.copy_id] = {
+      checked: false,
+      condition: UI_STRINGS.returnCondition.normal,
+    };
+  }
+  return selections;
+}
+
+/**
+ * MH14 — Create Return Slip ("Màn hình Lập phiếu trả sách", BM7, "QĐ7", "QĐ9",
+ * Formulas 2.5–2.9 & 2.11, Tables 5.28–5.29).
+ */
+export function CreateReturnSlipPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
+
+  const canCollectFines = hasPermission(FUNCTION_IDS.COLLECT_FINES);
+  const canHandleLostDamaged = hasPermission(FUNCTION_IDS.HANDLE_LOST_DAMAGED);
+
+  const c = UI_STRINGS.circulation;
+  const b = UI_STRINGS.books;
+  const r = UI_STRINGS.readers;
+  const cond = UI_STRINGS.returnCondition;
+
+  const settingsQuery = useQuery({
+    queryKey: SETTINGS_QUERY_KEY,
+    queryFn: getSettingsApi,
+    retry: false,
+  });
+
+  // Restore MH14 context when returning from MH15 (Table 5.29 #1).
+  const [restoredFlow] = useState<StoredReturnFlowState | null>(() => {
+    const stored = readReturnFlowState();
+    if (stored && stored.pendingRestore) {
+      return stored;
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    if (restoredFlow) {
+      saveReturnFlowState({ ...restoredFlow, pendingRestore: false, activeLossCopyId: null });
+    }
+  }, [restoredFlow]);
+
+  const todayIso = getTodayIsoVN();
+  const [searchInput, setSearchInput] = useState(() => restoredFlow?.searchInput ?? "");
+  const [suggestions, setSuggestions] = useState<ReaderLookupItem[]>([]);
+  const [isLookingUp, setIsLookingUp] = useState(false);
+
+  const [context, setContext] = useState<ReturnContextResponse | null>(
+    () => restoredFlow?.context ?? null
+  );
+  const [returnDateText, setReturnDateText] = useState(
+    () => restoredFlow?.returnDateText ?? formatDateVN(todayIso)
+  );
+  const [rowSelections, setRowSelections] = useState<Record<number, ReturnRowSelection>>(
+    () => restoredFlow?.rowSelections ?? {}
+  );
+  const [savedSlip, setSavedSlip] = useState<ReturnSlipResponse | null>(
+    () => restoredFlow?.savedSlip ?? null
+  );
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: "info" | "success" | "warning" | "error";
+    message: string;
+  } | null>(() => {
+    if (restoredFlow?.savedSlip) {
+      const lossIds = restoredFlow.savedSlip.items
+        .map((item) => item.loss_record_id)
+        .filter((id): id is number => id !== null);
+      return {
+        type: "success",
+        message: c.returnSuccessMessage(restoredFlow.savedSlip.return_slip_id, lossIds),
+      };
+    }
+    return null;
+  });
+
+  const lookupInputRef = useRef<HTMLInputElement>(null);
+
+  const isLocked = savedSlip !== null;
+  const settings = settingsQuery.data;
+
+  const activeParams = useMemo(() => {
+    if (context) {
+      return context.params;
+    }
+    if (settings) {
+      return {
+        daily_fine_rate: settings.MucPhatMoiNgay,
+        compensation_rate: settings.TiLeBoiThuong,
+      };
+    }
+    return null;
+  }, [context, settings]);
+
+  const settingsError = settingsQuery.isError
+    ? settingsQuery.error instanceof ApiError
+      ? settingsQuery.error.message
+      : UI_STRINGS.errors.unexpectedError
+    : null;
+
+  const activeLoans = useMemo(() => context?.active_loans ?? [], [context?.active_loans]);
+  const parsedReturnIso = parseDateVN(returnDateText);
+
+  const checkedLoans = useMemo(
+    () =>
+      activeLoans.filter((loan) => Boolean(rowSelections[loan.copy_id]?.checked)),
+    [activeLoans, rowSelections]
+  );
+
+  // Validate `dtpNgayTra <= today` and `>= NgayMuon` of every checked loan (Table 5.29 #3.2).
+  const returnDateError = useMemo(() => {
+    if (isLocked) {
+      return null;
+    }
+    if (!returnDateText.trim() || !parsedReturnIso) {
+      return c.errors.returnDateInvalid;
+    }
+    if (parsedReturnIso > getTodayIsoVN()) {
+      return c.errors.returnDateFuture;
+    }
+    for (const loan of checkedLoans) {
+      if (parsedReturnIso < loan.borrow_date) {
+        return c.errors.returnDateBeforeBorrow(
+          loan.copy_id,
+          formatDateVN(loan.borrow_date)
+        );
+      }
+    }
+    return null;
+  }, [
+    c.errors,
+    checkedLoans,
+    isLocked,
+    parsedReturnIso,
+    returnDateText,
+  ]);
+
+  // Compute live per-row Formulas (2.5)–(2.7), (2.11) or read persisted values after save.
+  const rowMetrics = useMemo(() => {
+    const map = new Map<number, ComputedRowMetrics>();
+
+    if (savedSlip) {
+      const savedByCopy = new Map(savedSlip.items.map((item) => [item.copy_id, item]));
+      for (const loan of activeLoans) {
+        const savedItem = savedByCopy.get(loan.copy_id);
+        if (savedItem) {
+          map.set(loan.copy_id, {
+            borrowDays: savedItem.borrow_days,
+            lateDays: savedItem.late_days,
+            lateFine: savedItem.late_fine,
+            compensationAmount: savedItem.compensation_amount,
+            lossRecordId: savedItem.loss_record_id,
+          });
+        } else {
+          map.set(loan.copy_id, {
+            borrowDays: null,
+            lateDays: 0,
+            lateFine: 0,
+            compensationAmount: 0,
+            lossRecordId: null,
+          });
+        }
+      }
+      return map;
+    }
+
+    const dailyFineRate = activeParams?.daily_fine_rate ?? 0;
+    const compRate = activeParams?.compensation_rate ?? 0;
+
+    for (const loan of activeLoans) {
+      const selection = rowSelections[loan.copy_id];
+      if (!selection?.checked || returnDateError !== null || !parsedReturnIso) {
+        map.set(loan.copy_id, {
+          borrowDays: null,
+          lateDays: 0,
+          lateFine: 0,
+          compensationAmount: 0,
+          lossRecordId: null,
+        });
+        continue;
+      }
+
+      const borrowDays = diffDaysIso(loan.borrow_date, parsedReturnIso);
+      const rawLateDays = diffDaysIso(loan.due_date, parsedReturnIso);
+      const lateDays = rawLateDays !== null ? Math.max(0, rawLateDays) : 0;
+      const lateFine = lateDays * dailyFineRate;
+      const isLossOrDamaged =
+        selection.condition === cond.lost || selection.condition === cond.damaged;
+      const compensationAmount = isLossOrDamaged
+        ? calculateCompensationVnd(loan.price, compRate)
+        : 0;
+
+      map.set(loan.copy_id, {
+        borrowDays: borrowDays !== null && borrowDays >= 0 ? borrowDays : null,
+        lateDays,
+        lateFine,
+        compensationAmount,
+        lossRecordId: null,
+      });
+    }
+    return map;
+  }, [
+    activeLoans,
+    activeParams,
+    cond.damaged,
+    cond.lost,
+    parsedReturnIso,
+    returnDateError,
+    rowSelections,
+    savedSlip,
+  ]);
+
+  // Formula (2.8) & (2.9) totals.
+  const currentDebt = context?.reader.total_debt ?? 0;
+  const periodFineTotal = useMemo(() => {
+    if (savedSlip) {
+      return savedSlip.period_fine_total;
+    }
+    if (returnDateError !== null) {
+      return 0;
+    }
+    let sum = 0;
+    for (const metrics of rowMetrics.values()) {
+      sum += metrics.lateFine + metrics.compensationAmount;
+    }
+    return sum;
+  }, [returnDateError, rowMetrics, savedSlip]);
+
+  const newTotalDebt = savedSlip
+    ? savedSlip.new_total_debt
+    : currentDebt + periodFineTotal;
+
+  const canSubmitReturn =
+    !isLocked &&
+    !isSubmitting &&
+    !settingsError &&
+    context !== null &&
+    checkedLoans.length > 0 &&
+    returnDateError === null;
+
+  const canGoToFine =
+    savedSlip !== null && savedSlip.new_total_debt > 0 && canCollectFines;
+
+  const loadReaderContext = useCallback(
+    async (readerId: number) => {
+      setIsLookingUp(true);
+      try {
+        clearReturnFlowState();
+        const fetched = await getReturnContextApi(readerId);
+        setContext(fetched);
+        setSuggestions([]);
+        setSearchInput(`${fetched.reader.id} – ${fetched.reader.full_name}`);
+        setRowSelections(buildDefaultSelections(fetched.active_loans));
+        setSavedSlip(null);
+
+        if (fetched.active_loans.length === 0) {
+          setFeedback({ type: "info", message: c.readerNoActiveLoans });
+        } else {
+          setFeedback(null);
+        }
+      } catch (err) {
+        setContext(null);
+        setSuggestions([]);
+        setRowSelections({});
+        setSavedSlip(null);
+        setFeedback({
+          type: "error",
+          message:
+            err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+        });
+      } finally {
+        setIsLookingUp(false);
+      }
+    },
+    [c.readerNoActiveLoans]
+  );
+
+  async function handleLookupReader() {
+    if (isLocked || isLookingUp || isSubmitting) {
+      return;
+    }
+    const trimmed = searchInput.trim();
+    if (!trimmed) {
+      clearReturnFlowState();
+      setContext(null);
+      setSuggestions([]);
+      setRowSelections({});
+      setFeedback({ type: "error", message: c.readerNoMatch });
+      return;
+    }
+
+    setIsLookingUp(true);
+    setFeedback(null);
+
+    try {
+      const res = await lookupReadersApi(trimmed);
+      if (res.items.length === 0) {
+        clearReturnFlowState();
+        setContext(null);
+        setSuggestions([]);
+        setRowSelections({});
+        setFeedback({ type: "error", message: c.readerNoMatch });
+        return;
+      }
+      if (res.items.length === 1) {
+        await loadReaderContext(res.items[0].id);
+        return;
+      }
+      setContext(null);
+      setRowSelections({});
+      setSuggestions(res.items);
+      setFeedback({ type: "info", message: c.lookupDisambiguateHint });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsLookingUp(false);
+    }
+  }
+
+  function validateDateAgainstSelections(
+    nextDateText: string,
+    nextSelections: Record<number, ReturnRowSelection>
+  ): string | null {
+    const nextIso = parseDateVN(nextDateText);
+    if (!nextDateText.trim() || !nextIso) {
+      return c.errors.returnDateInvalid;
+    }
+    if (nextIso > getTodayIsoVN()) {
+      return c.errors.returnDateFuture;
+    }
+    for (const loan of activeLoans) {
+      if (nextSelections[loan.copy_id]?.checked && nextIso < loan.borrow_date) {
+        return c.errors.returnDateBeforeBorrow(
+          loan.copy_id,
+          formatDateVN(loan.borrow_date)
+        );
+      }
+    }
+    return null;
+  }
+
+  function handleReturnDateChange(nextText: string) {
+    setReturnDateText(nextText);
+    if (isLocked) {
+      return;
+    }
+    const errMsg = validateDateAgainstSelections(nextText, rowSelections);
+    setFeedback(errMsg ? { type: "error", message: errMsg } : null);
+  }
+
+  function handleToggleCheck(copyId: number, checked: boolean) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    const nextSelections: Record<number, ReturnRowSelection> = {
+      ...rowSelections,
+      [copyId]: checked
+        ? {
+            checked: true,
+            condition: rowSelections[copyId]?.condition ?? cond.normal,
+          }
+        : {
+            checked: false,
+            condition: cond.normal,
+          },
+    };
+    setRowSelections(nextSelections);
+    const errMsg = validateDateAgainstSelections(returnDateText, nextSelections);
+    setFeedback(errMsg ? { type: "error", message: errMsg } : null);
+  }
+
+  function handleConditionChange(copyId: number, nextCondition: ReturnCondition) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    if (
+      !canHandleLostDamaged &&
+      (nextCondition === cond.lost || nextCondition === cond.damaged)
+    ) {
+      return;
+    }
+    const current = rowSelections[copyId];
+    if (!current?.checked) {
+      return;
+    }
+    const nextSelections: Record<number, ReturnRowSelection> = {
+      ...rowSelections,
+      [copyId]: {
+        checked: true,
+        condition: nextCondition,
+      },
+    };
+    setRowSelections(nextSelections);
+    const errMsg = validateDateAgainstSelections(returnDateText, nextSelections);
+    setFeedback(errMsg ? { type: "error", message: errMsg } : null);
+  }
+
+  function handleOpenBM9(copyId: number) {
+    if (!context) {
+      return;
+    }
+    if (!savedSlip && returnDateError !== null) {
+      return;
+    }
+
+    saveReturnFlowState({
+      searchInput,
+      context,
+      returnDateText,
+      rowSelections,
+      savedSlip,
+      activeLossCopyId: copyId,
+      pendingRestore: true,
+    });
+
+    if (savedSlip) {
+      const savedItem = savedSlip.items.find((item) => item.copy_id === copyId);
+      if (savedItem?.loss_record_id) {
+        navigate(`/circulation/loss-records/${savedItem.loss_record_id}`);
+      }
+      return;
+    }
+
+    navigate("/circulation/returns/loss-form");
+  }
+
+  async function handleSubmitReturn() {
+    if (!canSubmitReturn || !context || !parsedReturnIso) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFeedback(null);
+
+    try {
+      const created = await createReturnSlipApi({
+        reader_id: context.reader.id,
+        return_date: parsedReturnIso,
+        items: checkedLoans.map((loan) => ({
+          copy_id: loan.copy_id,
+          return_condition:
+            rowSelections[loan.copy_id]?.condition ?? cond.normal,
+        })),
+      });
+
+      setSavedSlip(created);
+      const lossIds = created.items
+        .map((item) => item.loss_record_id)
+        .filter((id): id is number => id !== null);
+      setFeedback({
+        type: "success",
+        message: c.returnSuccessMessage(created.return_slip_id, lossIds),
+      });
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
+        queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+      ]);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handlePrintSlip() {
+    if (!savedSlip) {
+      return;
+    }
+    window.print();
+  }
+
+  function handleGoToFine() {
+    if (!canGoToFine || !savedSlip) {
+      return;
+    }
+    clearReturnFlowState();
+    navigate(`/circulation/fines/new?readerId=${savedSlip.reader_id}&from=returns`);
+  }
+
+  function handleResetForm() {
+    clearReturnFlowState();
+    const freshToday = formatDateVN(getTodayIsoVN());
+    setSearchInput("");
+    setSuggestions([]);
+    setContext(null);
+    setReturnDateText(freshToday);
+    setRowSelections({});
+    setSavedSlip(null);
+    setFeedback(null);
+    setTimeout(() => lookupInputRef.current?.focus(), 0);
+  }
+
+  function handleGoBack() {
+    clearReturnFlowState();
+    navigate("/");
+  }
+
+  const activeBanner = settingsError
+    ? { type: "error" as const, message: settingsError }
+    : feedback;
+
+  return (
+    <>
+      <div className="space-y-6 print:hidden">
+        <PageHeader
+          icon={<BookDown className="h-5 w-5" aria-hidden="true" />}
+          title={c.returnTitle}
+          subtitle={c.returnSubtitle}
+          badge="MH14 · BM7"
+          actions={
+            <Button
+              id="butQuayLai"
+              data-testid="butQuayLai"
+              type="button"
+              variant="outline"
+              onClick={handleGoBack}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{UI_STRINGS.common.back}</span>
+            </Button>
+          }
+        />
+
+        {activeParams ? (
+          <Alert variant="info">
+            {c.returnPolicyHint(
+              formatCurrencyVND(activeParams.daily_fine_rate),
+              formatCompensationRatePercent(activeParams.compensation_rate)
+            )}
+          </Alert>
+        ) : null}
+
+        {activeBanner ? (
+          <Alert
+            id="lblThongBao"
+            data-testid="lblThongBao"
+            variant={activeBanner.type}
+          >
+            {activeBanner.message}
+          </Alert>
+        ) : null}
+
+        {/* Return Header & Reader Summary Card */}
+        <Card>
+          <CardContent className="space-y-5 pt-6">
+            {/* Row 1: MaPhieuTra & NgayTra */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>{c.returnSlipIdLabel}</Label>
+                <div
+                  id="lblMaPhieuTra"
+                  data-testid="lblMaPhieuTra"
+                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                >
+                  {savedSlip !== null
+                    ? savedSlip.return_slip_id
+                    : UI_STRINGS.common.autoAssignedPlaceholder}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dtpNgayTra">{c.returnDateLabel}</Label>
+                <DatePickerVN
+                  id="dtpNgayTra"
+                  data-testid="dtpNgayTra"
+                  disabled={isLocked || isSubmitting}
+                  maxIso={todayIso}
+                  value={returnDateText}
+                  onChange={handleReturnDateChange}
+                />
+              </div>
+            </div>
+
+            {/* Row 2: Reader Searchable Lookup (`cboTimDocGia` + `butTimDocGia`) */}
+            <div className="space-y-2">
+              <Label htmlFor="cboTimDocGia">{c.lookupLabel}</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  ref={lookupInputRef}
+                  id="cboTimDocGia"
+                  data-testid="cboTimDocGia"
+                  type="text"
+                  maxLength={100}
+                  placeholder={c.lookupPlaceholder}
+                  disabled={isLocked || isSubmitting}
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    if (context) {
+                      setContext(null);
+                      setRowSelections({});
+                    }
+                    setSuggestions([]);
+                    if (feedback?.type === "error" || feedback?.type === "info") {
+                      setFeedback(null);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleLookupReader();
+                    }
+                  }}
+                />
+                <Button
+                  id="butTimDocGia"
+                  data-testid="butTimDocGia"
+                  type="button"
+                  variant="secondary"
+                  className="shrink-0"
+                  disabled={isLocked || isLookingUp || isSubmitting}
+                  onClick={() => void handleLookupReader()}
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  <span>{isLookingUp ? c.lookupLoading : c.lookupButton}</span>
+                </Button>
+              </div>
+
+              {suggestions.length > 1 && !isLocked ? (
+                <ul
+                  role="listbox"
+                  data-testid="lstGoiYDocGia"
+                  className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-md"
+                >
+                  {suggestions.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        data-testid={`optDocGia-${item.id}`}
+                        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-blue-50 cursor-pointer"
+                        onClick={() => void loadReaderContext(item.id)}
+                      >
+                        <span className="font-medium text-slate-900">
+                          <span className="font-mono text-[#1E3A5F] tabular-nums">
+                            #{item.id}
+                          </span>{" "}
+                          – {item.full_name}
+                        </span>
+                        <span className="text-xs text-slate-600 tabular-nums">
+                          {r.totalDebtLabel}: {formatCurrencyVND(item.total_debt)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+
+            {/* Reader Debt & Period Fine Summary (BM7 fields) */}
+            <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div>
+                <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+                <dd
+                  id="lblMaDocGia"
+                  data-testid="lblMaDocGia"
+                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                >
+                  {context ? context.reader.id : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">{r.fullNameLabel}</dt>
+                <dd
+                  id="lblHoTenDocGia"
+                  data-testid="lblHoTenDocGia"
+                  className="mt-1 text-sm font-semibold text-slate-900"
+                >
+                  {context ? context.reader.full_name : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">
+                  {c.currentDebtLabel}
+                </dt>
+                <dd
+                  id="lblTongNoHienTai"
+                  data-testid="lblTongNoHienTai"
+                  className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
+                >
+                  {context ? formatCurrencyVND(currentDebt) : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">
+                  {c.periodFineLabel}
+                </dt>
+                <dd
+                  id="lblTienPhatKyNay"
+                  data-testid="lblTienPhatKyNay"
+                  className="mt-1 text-sm font-semibold text-amber-800 tabular-nums"
+                >
+                  {formatCurrencyVND(periodFineTotal)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">
+                  {c.newTotalDebtLabel}
+                </dt>
+                <dd
+                  id="lblTongNoMoi"
+                  data-testid="lblTongNoMoi"
+                  className="mt-1 text-sm font-bold text-[#1E3A5F] tabular-nums"
+                >
+                  {context ? formatCurrencyVND(newTotalDebt) : "—"}
+                </dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+
+        {/* Active Loans Table (`tblSachDangMuon`, BM7) */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">{c.returnTableTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <Table id="tblSachDangMuon" data-testid="tblSachDangMuon">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-20 text-center">
+                    {c.colSelectReturn}
+                  </TableHead>
+                  <TableHead className="w-12 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-24">{b.colCopyId}</TableHead>
+                  <TableHead>{b.colBookTitle}</TableHead>
+                  <TableHead className="w-28 text-center">{c.colBorrowDate}</TableHead>
+                  <TableHead className="w-28 text-center">{c.colDueDate}</TableHead>
+                  <TableHead className="w-24 text-right">{c.colBorrowDays}</TableHead>
+                  <TableHead className="w-36">{c.colReturnCondition}</TableHead>
+                  <TableHead className="w-28 text-right">{c.colLateFine}</TableHead>
+                  <TableHead className="w-32 text-right">{c.colCompensation}</TableHead>
+                  <TableHead className="w-32 text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {activeLoans.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={11} className="py-8 text-center text-slate-500">
+                      {c.returnTableEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  activeLoans.map((loan, idx) => {
+                    const sel = rowSelections[loan.copy_id] ?? {
+                      checked: false,
+                      condition: cond.normal,
+                    };
+                    const metrics = rowMetrics.get(loan.copy_id) ?? {
+                      borrowDays: null,
+                      lateDays: 0,
+                      lateFine: 0,
+                      compensationAmount: 0,
+                      lossRecordId: null,
+                    };
+                    const isLossOrDamaged =
+                      sel.checked &&
+                      (sel.condition === cond.lost || sel.condition === cond.damaged);
+                    const bm9Disabled = isLocked
+                      ? metrics.lossRecordId === null
+                      : returnDateError !== null || isSubmitting;
+
+                    return (
+                      <TableRow
+                        key={loan.copy_id}
+                        data-testid={`rowSachDangMuon-${loan.copy_id}`}
+                        className={sel.checked ? "bg-blue-50/40" : undefined}
+                      >
+                        <TableCell className="text-center">
+                          <div className="flex justify-center">
+                            <Checkbox
+                              id={`chkChonTra-${loan.copy_id}`}
+                              data-testid={`chkChonTra-${loan.copy_id}`}
+                              checked={sel.checked}
+                              disabled={isLocked || isSubmitting}
+                              aria-label={`${c.colSelectReturn} ${loan.copy_id}`}
+                              onChange={(e) =>
+                                handleToggleCheck(loan.copy_id, e.target.checked)
+                              }
+                            />
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-center tabular-nums text-slate-500">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="font-mono font-medium text-slate-900 tabular-nums">
+                          {loan.copy_id}
+                        </TableCell>
+                        <TableCell className="font-medium text-slate-900">
+                          {loan.title}
+                        </TableCell>
+                        <TableCell className="text-center tabular-nums">
+                          {formatDateVN(loan.borrow_date)}
+                        </TableCell>
+                        <TableCell className="text-center tabular-nums">
+                          {formatDateVN(loan.due_date)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {metrics.borrowDays !== null ? metrics.borrowDays : "—"}
+                        </TableCell>
+                        <TableCell>
+                          <Select
+                            id={`cboTinhTrangTra-${loan.copy_id}`}
+                            data-testid={`cboTinhTrangTra-${loan.copy_id}`}
+                            className="h-8 text-xs"
+                            disabled={!sel.checked || isLocked || isSubmitting}
+                            title={
+                              !canHandleLostDamaged ? c.yc9RequiredTooltip : undefined
+                            }
+                            value={sel.condition}
+                            onChange={(e) =>
+                              handleConditionChange(
+                                loan.copy_id,
+                                e.target.value as ReturnCondition
+                              )
+                            }
+                          >
+                            <option value={cond.normal}>{cond.normal}</option>
+                            <option value={cond.lost} disabled={!canHandleLostDamaged}>
+                              {cond.lost}
+                            </option>
+                            <option
+                              value={cond.damaged}
+                              disabled={!canHandleLostDamaged}
+                            >
+                              {cond.damaged}
+                            </option>
+                          </Select>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatCurrencyVND(metrics.lateFine)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatCurrencyVND(metrics.compensationAmount)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {isLossOrDamaged ? (
+                            <Button
+                              id={`butChiTietBM9-${loan.copy_id}`}
+                              data-testid={`butChiTietBM9-${loan.copy_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={bm9Disabled}
+                              onClick={() => handleOpenBM9(loan.copy_id)}
+                            >
+                              <FileWarning className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{c.bm9DetailButton}</span>
+                            </Button>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+
+            {/* Footer Actions */}
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-6 py-4">
+              <Button
+                id="butLamMoi"
+                data-testid="butLamMoi"
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={handleResetForm}
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                <span>{UI_STRINGS.common.refresh}</span>
+              </Button>
+              <Button
+                id="butInPhieuTra"
+                data-testid="butInPhieuTra"
+                type="button"
+                variant="outline"
+                disabled={!savedSlip}
+                onClick={handlePrintSlip}
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>{c.printReturnButton}</span>
+              </Button>
+              <Button
+                id="butChuyenThuPhat"
+                data-testid="butChuyenThuPhat"
+                type="button"
+                variant="secondary"
+                disabled={!canGoToFine}
+                onClick={handleGoToFine}
+              >
+                <ReceiptText className="h-4 w-4" aria-hidden="true" />
+                <span>{c.goToFineButton}</span>
+              </Button>
+              <Button
+                id="butLapPhieuTra"
+                data-testid="butLapPhieuTra"
+                type="button"
+                disabled={!canSubmitReturn}
+                onClick={() => void handleSubmitReturn()}
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isSubmitting ? c.submittingReturnButton : c.submitReturnButton}
+                </span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Browser Print View (BM7 — Book Return Slip) */}
+      <ReturnSlipPrintBM7 slip={savedSlip} />
+    </>
+  );
+}

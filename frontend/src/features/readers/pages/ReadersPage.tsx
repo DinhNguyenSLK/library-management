@@ -503,7 +503,7 @@ export function ReadersPage() {
                                 title={!hasDebt ? r.noDebtTooltip : undefined}
                                 onClick={() =>
                                   navigate(
-                                    `/circulation/fines/new?readerId=${reader.id}`
+                                    `/circulation/fines/new?readerId=${reader.id}&from=readers`
                                   )
                                 }
                               >

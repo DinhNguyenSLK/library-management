@@ -16,6 +16,10 @@ import { BooksPage } from "@/features/books/pages/BooksPage";
 import { RetireBookCopyPage } from "@/features/books/pages/RetireBookCopyPage";
 import { AddBookTitlePage } from "@/features/books/pages/AddBookTitlePage";
 import { CreateBookReceiptPage } from "@/features/books/pages/CreateBookReceiptPage";
+import { CreateBorrowSlipPage } from "@/features/circulation/pages/CreateBorrowSlipPage";
+import { CreateReturnSlipPage } from "@/features/circulation/pages/CreateReturnSlipPage";
+import { LossDamageFormPage } from "@/features/circulation/pages/LossDamageFormPage";
+import { CreateFineReceiptPage } from "@/features/circulation/pages/CreateFineReceiptPage";
 import { ParametersPage } from "@/features/settings/pages/ParametersPage";
 import { ReaderTypesPage } from "@/features/settings/pages/ReaderTypesPage";
 import { EditReaderTypePage } from "@/features/settings/pages/EditReaderTypePage";
@@ -139,7 +143,7 @@ export function AppRouter() {
           path="/circulation/borrows/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.BORROW_BOOKS]}>
-              <PlaceholderScreenPage screenCode="MH13" title={UI_STRINGS.screens.MH13} />
+              <CreateBorrowSlipPage />
             </ProtectedRoute>
           }
         />
@@ -147,7 +151,7 @@ export function AppRouter() {
           path="/circulation/returns/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.RETURN_BOOKS]}>
-              <PlaceholderScreenPage screenCode="MH14" title={UI_STRINGS.screens.MH14} />
+              <CreateReturnSlipPage />
             </ProtectedRoute>
           }
         />
@@ -160,7 +164,7 @@ export function AppRouter() {
                 FUNCTION_IDS.HANDLE_LOST_DAMAGED,
               ]}
             >
-              <PlaceholderScreenPage screenCode="MH15" title={UI_STRINGS.screens.MH15} />
+              <LossDamageFormPage />
             </ProtectedRoute>
           }
         />
@@ -173,7 +177,7 @@ export function AppRouter() {
                 FUNCTION_IDS.HANDLE_LOST_DAMAGED,
               ]}
             >
-              <PlaceholderScreenPage screenCode="MH15" title={UI_STRINGS.screens.MH15} />
+              <LossDamageFormPage />
             </ProtectedRoute>
           }
         />
@@ -181,7 +185,7 @@ export function AppRouter() {
           path="/circulation/fines/new"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.COLLECT_FINES]}>
-              <PlaceholderScreenPage screenCode="MH16" title={UI_STRINGS.screens.MH16} />
+              <CreateFineReceiptPage />
             </ProtectedRoute>
           }
         />

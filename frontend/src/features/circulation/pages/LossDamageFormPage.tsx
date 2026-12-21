@@ -1,0 +1,425 @@
+import { useEffect, useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, CheckCircle2, FileWarning, Printer } from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import {
+  getLossRecordApi,
+  type LossBookCondition,
+} from "@/features/circulation/api/circulation-api";
+import { LossRecordPrintBM9 } from "@/features/circulation/components/CirculationPrintTemplates";
+import {
+  readReturnFlowState,
+  saveReturnFlowState,
+  updateDraftLossCondition,
+} from "@/features/circulation/lib/return-draft";
+import { ApiError } from "@/lib/api-client";
+import {
+  calculateCompensationVnd,
+  diffDaysIso,
+  formatCompensationRatePercent,
+  formatCurrencyVND,
+  formatDateVN,
+  parseDateVN,
+} from "@/lib/formatters";
+import { parsePositiveIntId } from "@/lib/validation";
+
+/**
+ * MH15 — Lost / Damaged Book Record Form ("Màn hình Phiếu ghi nhận sách mất, hư hỏng",
+ * BM9 exact 9 fields, "QĐ9", Formula 2.11, Tables 5.30–5.31).
+ *
+ * Dual-mode route:
+ * - Pre-save mode: `/circulation/returns/loss-form` (from MH14 draft context)
+ * - Post-save mode: `/circulation/loss-records/:recordId` (persisted `PHIEUXULY` & `PHIEUTRA`)
+ */
+export function LossDamageFormPage() {
+  const navigate = useNavigate();
+  const { recordId: rawRecordId } = useParams<{ recordId?: string }>();
+
+  const isPostSaveMode = rawRecordId !== undefined;
+  const parsedRecordId = isPostSaveMode ? parsePositiveIntId(rawRecordId) : null;
+
+  const c = UI_STRINGS.circulation;
+  const b = UI_STRINGS.books;
+  const r = UI_STRINGS.readers;
+  const cond = UI_STRINGS.returnCondition;
+
+  // Read pre-save draft context synchronously (null in post-save mode or direct URL access).
+  const [draftFlow] = useState(() => (isPostSaveMode ? null : readReturnFlowState()));
+
+  const draftTargetLoan = useMemo(() => {
+    if (!draftFlow || draftFlow.savedSlip !== null || draftFlow.activeLossCopyId === null) {
+      return null;
+    }
+    const loan = draftFlow.context.active_loans.find(
+      (item) => item.copy_id === draftFlow.activeLossCopyId
+    );
+    const sel = draftFlow.rowSelections[draftFlow.activeLossCopyId];
+    if (!loan || !sel?.checked) {
+      return null;
+    }
+    if (sel.condition !== cond.lost && sel.condition !== cond.damaged) {
+      return null;
+    }
+    const returnIso = parseDateVN(draftFlow.returnDateText);
+    if (!returnIso || returnIso < loan.borrow_date) {
+      return null;
+    }
+    return { loan, returnIso, initialCondition: sel.condition as LossBookCondition };
+  }, [cond.damaged, cond.lost, draftFlow]);
+
+  const [selectedCondition, setSelectedCondition] = useState<LossBookCondition>(
+    () => draftTargetLoan?.initialCondition ?? cond.lost
+  );
+
+  const savedRecordQuery = useQuery({
+    queryKey: ["loss-records", parsedRecordId],
+    queryFn: () => getLossRecordApi(parsedRecordId!),
+    enabled: isPostSaveMode && parsedRecordId !== null,
+    retry: false,
+  });
+
+  // Redirect to MH14 when post-save `:recordId` does not exist (HTTP 404, Table 5.31 #1).
+  useEffect(() => {
+    if (
+      isPostSaveMode &&
+      savedRecordQuery.isError &&
+      savedRecordQuery.error instanceof ApiError &&
+      savedRecordQuery.error.status === 404
+    ) {
+      navigate("/circulation/returns/new", { replace: true });
+    }
+  }, [isPostSaveMode, navigate, savedRecordQuery.error, savedRecordQuery.isError]);
+
+  // Compute projected BM9 values in pre-save mode across the whole MH14 draft.
+  const preSaveComputed = useMemo(() => {
+    if (!draftFlow || !draftTargetLoan) {
+      return null;
+    }
+    const { daily_fine_rate, compensation_rate } = draftFlow.context.params;
+    const compAmount = calculateCompensationVnd(
+      draftTargetLoan.loan.price,
+      compensation_rate
+    );
+
+    let totalPeriodFine = 0;
+    for (const loan of draftFlow.context.active_loans) {
+      const sel = draftFlow.rowSelections[loan.copy_id];
+      if (!sel?.checked) {
+        continue;
+      }
+      const rawLate = diffDaysIso(loan.due_date, draftTargetLoan.returnIso);
+      const lateDays = rawLate !== null ? Math.max(0, rawLate) : 0;
+      totalPeriodFine += lateDays * daily_fine_rate;
+
+      const rowCond =
+        loan.copy_id === draftTargetLoan.loan.copy_id
+          ? selectedCondition
+          : sel.condition;
+      if (rowCond === cond.lost || rowCond === cond.damaged) {
+        totalPeriodFine += calculateCompensationVnd(loan.price, compensation_rate);
+      }
+    }
+
+    return {
+      copyId: draftTargetLoan.loan.copy_id,
+      title: draftTargetLoan.loan.title,
+      returnDateIso: draftTargetLoan.returnIso,
+      readerFullName: draftFlow.context.reader.full_name,
+      price: draftTargetLoan.loan.price,
+      compRate: compensation_rate,
+      compAmount,
+      projectedNewDebt: draftFlow.context.reader.total_debt + totalPeriodFine,
+    };
+  }, [cond.damaged, cond.lost, draftFlow, draftTargetLoan, selectedCondition]);
+
+  // Missing pre-save draft or invalid `:recordId` -> auto-redirect to MH14 (Table 5.31 #1).
+  if (isPostSaveMode && parsedRecordId === null) {
+    return <Navigate to="/circulation/returns/new" replace />;
+  }
+  if (!isPostSaveMode && !draftTargetLoan) {
+    return <Navigate to="/circulation/returns/new" replace />;
+  }
+
+  const savedRecord = savedRecordQuery.data ?? null;
+
+  const displayData = isPostSaveMode
+    ? savedRecord
+      ? {
+          recordIdText: String(savedRecord.loss_record_id),
+          copyId: savedRecord.copy_id,
+          title: savedRecord.title,
+          returnDateIso: savedRecord.return_date,
+          bookCondition: savedRecord.book_condition,
+          readerFullName: savedRecord.reader_full_name,
+          appliedPrice: savedRecord.applied_price,
+          appliedCompRate: savedRecord.applied_comp_rate,
+          compensationAmount: savedRecord.compensation_amount,
+          newTotalDebt: savedRecord.new_total_debt,
+        }
+      : null
+    : preSaveComputed
+      ? {
+          recordIdText: c.lossRecordPendingLabel,
+          copyId: preSaveComputed.copyId,
+          title: preSaveComputed.title,
+          returnDateIso: preSaveComputed.returnDateIso,
+          bookCondition: selectedCondition,
+          readerFullName: preSaveComputed.readerFullName,
+          appliedPrice: preSaveComputed.price,
+          appliedCompRate: preSaveComputed.compRate,
+          compensationAmount: preSaveComputed.compAmount,
+          newTotalDebt: preSaveComputed.projectedNewDebt,
+        }
+      : null;
+
+  function handleConfirmPreSave() {
+    if (isPostSaveMode || !draftTargetLoan) {
+      return;
+    }
+    updateDraftLossCondition(draftTargetLoan.loan.copy_id, selectedCondition);
+    navigate("/circulation/returns/new");
+  }
+
+  function handleGoBack() {
+    // Preserve original MH14 state without applying unconfirmed pre-save edits (Table 5.31 #5).
+    const stored = readReturnFlowState();
+    if (stored) {
+      saveReturnFlowState({ ...stored, activeLossCopyId: null, pendingRestore: true });
+    }
+    navigate("/circulation/returns/new");
+  }
+
+  function handlePrintBM9() {
+    if (!isPostSaveMode || !savedRecord) {
+      return;
+    }
+    window.print();
+  }
+
+  const loadError =
+    isPostSaveMode && savedRecordQuery.isError
+      ? savedRecordQuery.error instanceof ApiError
+        ? savedRecordQuery.error.message
+        : UI_STRINGS.errors.unexpectedError
+      : null;
+
+  return (
+    <>
+      <div className="mx-auto max-w-3xl space-y-6 print:hidden">
+        <PageHeader
+          icon={<FileWarning className="h-5 w-5" aria-hidden="true" />}
+          title={c.lossFormTitle}
+          subtitle={c.lossFormSubtitle}
+          badge="MH15 · BM9"
+          actions={
+            <Button
+              id="butQuayLai"
+              data-testid="butQuayLai"
+              type="button"
+              variant="outline"
+              onClick={handleGoBack}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{UI_STRINGS.common.back}</span>
+            </Button>
+          }
+        />
+
+        {loadError ? (
+          <Alert id="lblThongBao" data-testid="lblThongBao" variant="error">
+            {loadError}
+          </Alert>
+        ) : (
+          <Alert variant={isPostSaveMode ? "success" : "warning"}>
+            {isPostSaveMode ? c.lossSavedNotice : c.lossDraftNotice}
+          </Alert>
+        )}
+
+        <Card>
+          <CardContent className="space-y-5 pt-6">
+            {isPostSaveMode && savedRecordQuery.isLoading ? (
+              <p className="py-8 text-center text-sm text-slate-500">
+                {UI_STRINGS.app.loading}
+              </p>
+            ) : displayData ? (
+              <>
+                {/* Header Row: MaPhieuXuLy & Mode Badge */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+                  <div>
+                    <span className="text-xs font-medium text-slate-500">
+                      {c.lossRecordIdLabel}
+                    </span>
+                    <div
+                      id="lblMaPhieuXuLy"
+                      data-testid="lblMaPhieuXuLy"
+                      className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                    >
+                      {displayData.recordIdText}
+                    </div>
+                  </div>
+                  <Badge variant={isPostSaveMode ? "available" : "warning"}>
+                    {isPostSaveMode ? c.lossModeSavedBadge : c.lossModeDraftBadge}
+                  </Badge>
+                </div>
+
+                {/* Exact 9 BM9 Fields Grid (Table 2.13 & Table 5.30) */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">{b.copyIdLabel}</Label>
+                    <div
+                      id="lblMaCuonSach"
+                      data-testid="lblMaCuonSach"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                    >
+                      {displayData.copyId}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">{b.colBookTitle}</Label>
+                    <div
+                      id="lblTenSach"
+                      data-testid="lblTenSach"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900"
+                    >
+                      {displayData.title}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">{c.returnDateLabel}</Label>
+                    <div
+                      id="lblNgayTra"
+                      data-testid="lblNgayTra"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums"
+                    >
+                      {formatDateVN(displayData.returnDateIso)}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="cboTinhTrangSach" className="text-xs text-slate-500">
+                      {c.lossBookConditionLabel}
+                    </Label>
+                    <Select
+                      id="cboTinhTrangSach"
+                      data-testid="cboTinhTrangSach"
+                      disabled={isPostSaveMode}
+                      value={displayData.bookCondition}
+                      onChange={(e) =>
+                        setSelectedCondition(e.target.value as LossBookCondition)
+                      }
+                    >
+                      <option value={cond.lost}>{cond.lost}</option>
+                      <option value={cond.damaged}>{cond.damaged}</option>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">{r.fullNameLabel}</Label>
+                    <div
+                      id="lblHoTenDocGia"
+                      data-testid="lblHoTenDocGia"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900"
+                    >
+                      {displayData.readerFullName}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">
+                      {c.lossBookPriceLabel}
+                    </Label>
+                    <div
+                      id="lblTriGia"
+                      data-testid="lblTriGia"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums"
+                    >
+                      {formatCurrencyVND(displayData.appliedPrice)}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">
+                      {c.lossCompRateLabel}
+                    </Label>
+                    <div
+                      id="lblTiLeBoiThuong"
+                      data-testid="lblTiLeBoiThuong"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums"
+                    >
+                      {formatCompensationRatePercent(displayData.appliedCompRate)}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">
+                      {c.lossCompAmountLabel}
+                    </Label>
+                    <div
+                      id="lblTienBoiThuong"
+                      data-testid="lblTienBoiThuong"
+                      className="rounded-md border border-slate-200 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 tabular-nums"
+                    >
+                      {formatCurrencyVND(displayData.compensationAmount)}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-slate-500">
+                      {c.lossNewDebtLabel}
+                    </Label>
+                    <div
+                      id="lblTongNoMoi"
+                      data-testid="lblTongNoMoi"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-[#1E3A5F] tabular-nums"
+                    >
+                      {formatCurrencyVND(displayData.newTotalDebt)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
+                  <Button
+                    id="butInBM9"
+                    data-testid="butInBM9"
+                    type="button"
+                    variant="outline"
+                    disabled={!isPostSaveMode || !savedRecord}
+                    onClick={handlePrintBM9}
+                  >
+                    <Printer className="h-4 w-4" aria-hidden="true" />
+                    <span>{c.lossPrintButton}</span>
+                  </Button>
+                  {!isPostSaveMode ? (
+                    <Button
+                      id="butXacNhanBM9"
+                      data-testid="butXacNhanBM9"
+                      type="button"
+                      onClick={handleConfirmPreSave}
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span>{c.lossConfirmButton}</span>
+                    </Button>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Browser Print View (BM9 — Lost / Damaged Book Record) */}
+      <LossRecordPrintBM9 record={savedRecord} />
+    </>
+  );
+}
