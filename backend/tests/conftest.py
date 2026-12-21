@@ -138,3 +138,34 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         base_url="http://testserver",
     ) as async_client:
         yield async_client
+
+
+@pytest_asyncio.fixture
+async def concurrent_app(
+    migrate_test_database: str,
+    db_session: AsyncSession,  # noqa: ARG001 — ensures clean truncated + seeded DB per test
+) -> AsyncGenerator[tuple[object, async_sessionmaker[AsyncSession]], None]:
+    """Provide a FastAPI app where EVERY HTTP request opens its own independent PG session.
+
+    Unlike `client` (which reuses a single `db_session`), this fixture enables genuine concurrent
+    HTTP transactions (`asyncio.gather` across separate `AsyncClient` instances) that contend on
+    real PostgreSQL row locks (`FOR UPDATE`, conditional `UPDATE`, `ON CONFLICT`, partial indexes).
+    """
+    concurrent_engine = create_async_engine(migrate_test_database, poolclass=NullPool)
+    session_factory = async_sessionmaker(
+        bind=concurrent_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+    app = create_app()
+
+    async def override_get_db_per_request() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db_per_request
+    try:
+        yield app, session_factory
+    finally:
+        await concurrent_engine.dispose()
