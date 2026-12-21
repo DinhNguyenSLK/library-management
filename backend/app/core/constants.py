@@ -19,6 +19,14 @@ class LossBookCondition(StrEnum):
     DAMAGED = "Hư hỏng"
 
 
+class ReturnCondition(StrEnum):
+    """Allowed book return conditions on Form BM7 (MH14, Section 2.2.8)."""
+
+    NORMAL = "Bình thường"
+    LOST = "Mất"
+    DAMAGED = "Hư hỏng"
+
+
 class SystemGroupName(StrEnum):
     """Default system user group names (`nhomnguoidung`, Table 4.19)."""
 
@@ -172,6 +180,32 @@ class Messages:
         "Không được trùng lặp tổ hợp ấn bản (đầu sách, nhà xuất bản, năm xuất bản, trị giá) "
         "trên cùng một phiếu nhập"
     )
+
+    # YC6–YC9 — Circulation, Loss/Damage Handling & Fine Collection (MH13–MH16)
+    BORROW_DATE_FUTURE = "Ngày mượn không được sau ngày hiện tại"
+    BORROW_DATE_BEFORE_CREATED = "Ngày mượn không được trước ngày lập thẻ của độc giả"
+    BORROW_CARD_EXPIRED = "Thẻ độc giả đã hết hạn tại ngày mượn"
+    BORROW_READER_OVERDUE = "Độc giả đang có sách mượn quá hạn nên không thể mượn thêm"
+    BORROW_COPIES_REQUIRED = "Phiếu mượn phải có ít nhất một cuốn sách"
+    BORROW_COPIES_DUPLICATE = "Danh sách sách mượn không được chứa mã cuốn sách trùng lặp"
+    BORROW_COPY_NOT_FOUND = "Không tìm thấy cuốn sách trong hệ thống"
+    BORROW_COPY_UNAVAILABLE = "Có cuốn sách không ở trạng thái Có thể mượn"
+    BORROW_DATE_BEFORE_RECEIPT = "Ngày mượn không được trước ngày nhập của cuốn sách"
+    BORROW_DATE_BEFORE_LAST_RETURN = "Ngày mượn không được trước ngày trả gần nhất của cuốn sách"
+
+    RETURN_DATE_FUTURE = "Ngày trả không được sau ngày hiện tại"
+    RETURN_ITEMS_REQUIRED = "Phiếu trả phải có ít nhất một cuốn sách được chọn trả"
+    RETURN_COPIES_DUPLICATE = "Danh sách sách trả không được chứa mã cuốn sách trùng lặp"
+    RETURN_CONDITION_INVALID = "Tình trạng sách khi trả phải là Bình thường, Mất hoặc Hư hỏng"
+    RETURN_COPY_NOT_BORROWED = (
+        "Cuốn sách đã được trả hoặc không nằm trong danh sách đang mượn của độc giả"
+    )
+    RETURN_DATE_BEFORE_BORROW = "Ngày trả không được trước ngày mượn của cuốn sách"
+    LOSS_RECORD_NOT_FOUND = "Không tìm thấy phiếu ghi nhận sách mất, hư hỏng"
+
+    FINE_AMOUNT_INVALID = "Số tiền thu phải là số nguyên dương lớn hơn 0"
+    FINE_NO_DEBT = "Độc giả hiện không có nợ tiền phạt"
+    FINE_EXCEEDS_DEBT = "Số tiền thu không được vượt quá tổng nợ hiện tại của độc giả"
 
     # YC11 — Regulation Parameters (MH19)
     SETTINGS_NO_CHANGE = "Không có thay đổi"
