@@ -178,3 +178,41 @@ export function diffDaysIso(startIso: string, endIso: string): number | null {
   const endMs = Date.UTC(end.year, end.month - 1, end.day);
   return Math.round((endMs - startMs) / 86_400_000);
 }
+
+/**
+ * Add calendar days to an ISO `YYYY-MM-DD` date using UTC arithmetic (Formula 2.4).
+ */
+export function addDaysIso(baseIso: string, days: number): string | null {
+  const base = parseIsoParts(baseIso);
+  if (!base || !Number.isInteger(days)) {
+    return null;
+  }
+  const target = new Date(Date.UTC(base.year, base.month - 1, base.day + days));
+  const y = String(target.getUTCFullYear()).padStart(4, "0");
+  const m = String(target.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(target.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Compute Formula (2.11) compensation fee `ROUND_HALF_UP(TriGia * TiLeBoiThuong)`
+ * using exact integer/BigInt math matching backend `Decimal.quantize(ROUND_HALF_UP)`.
+ */
+export function calculateCompensationVnd(price: number, compRate: number): number {
+  if (!Number.isFinite(price) || !Number.isFinite(compRate) || price <= 0 || compRate <= 0) {
+    return 0;
+  }
+  const priceInt = BigInt(Math.trunc(price));
+  const rateCents = BigInt(Math.round(compRate * 100));
+  return Number((priceInt * rateCents + 50n) / 100n);
+}
+
+/**
+ * Format decimal compensation rate (`NUMERIC(5,2)`, e.g. `1 -> "100%"`, `1.25 -> "125%"`).
+ */
+export function formatCompensationRatePercent(compRate: number | null | undefined): string {
+  if (compRate === null || compRate === undefined || !Number.isFinite(compRate)) {
+    return "—";
+  }
+  return `${formatIntegerVN(Math.round(compRate * 100))}%`;
+}

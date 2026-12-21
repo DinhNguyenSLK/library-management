@@ -24,6 +24,11 @@ export const UI_STRINGS = {
     borrowed: "Đang được mượn",
     retired: "Ngừng lưu hành",
   },
+  returnCondition: {
+    normal: "Bình thường",
+    lost: "Mất",
+    damaged: "Hư hỏng",
+  },
   login: {
     subtitle: "Đăng nhập hệ thống",
     usernameLabel: "Tên đăng nhập",
@@ -423,6 +428,159 @@ export const UI_STRINGS = {
       receiptLinesRequired: "Phiếu nhập phải có ít nhất một dòng ấn bản",
       receiptHasInvalidRows:
         "Ngày nhập vừa thay đổi khiến một số dòng trong bảng vi phạm qui định năm xuất bản (QĐ4). Vui lòng xóa dòng vi phạm hoặc điều chỉnh lại ngày nhập.",
+    },
+  },
+  circulation: {
+    // Shared Reader Lookup Labels
+    lookupLabel: "Tìm độc giả (Mã độc giả hoặc Họ tên)",
+    lookupPlaceholder: "Nhập mã độc giả hoặc họ tên rồi bấm Tìm...",
+    lookupButton: "Tìm độc giả",
+    lookupLoading: "Đang tìm...",
+    lookupDisambiguateHint:
+      "Tìm thấy nhiều độc giả phù hợp, vui lòng chọn đúng 1 độc giả từ danh sách gợi ý bên dưới.",
+    readerNoMatch: "Không tìm thấy độc giả phù hợp",
+
+    // MH13 — Create Borrow Slip (BM6, "QĐ6")
+    borrowTitle: "Lập phiếu mượn sách",
+    borrowSubtitle:
+      "Lập phiếu mượn sách theo biểu mẫu BM6, tự động kiểm tra đủ 4 điều kiện QĐ6 và tính hạn trả",
+    borrowPolicyHint: (maxBooks: number, maxDays: number) =>
+      `Qui định QĐ6 hiện hành: Thẻ còn hạn, không có sách quá hạn, sách ở trạng thái "Có thể mượn"; mỗi độc giả mượn tối đa ${maxBooks} quyển trong ${maxDays} ngày.`,
+    borrowSlipIdLabel: "Mã phiếu mượn",
+    borrowDateLabel: "Ngày mượn",
+    dueDateLabel: "Hạn trả",
+    readerStatusLabel: "Tình trạng mượn của độc giả",
+    readerExpiryShort: "Hạn thẻ",
+    readerQuotaShort: "Sách mượn",
+    readerEligibleBadge: "Đủ điều kiện QĐ6",
+    readerExpiredBadge: "Thẻ hết hạn",
+    readerOverdueBadge: "Có sách quá hạn",
+    readerQuotaFullBadge: "Đã đủ hạn mức",
+    copyCodeInputLabel: "Mã cuốn sách cần mượn",
+    copyCodeInputPlaceholder: "Nhập mã cuốn sách rồi bấm Thêm sách hoặc nhấn Enter...",
+    addBookButton: "Thêm sách",
+    addingBookButton: "Đang tra cứu...",
+    borrowTableTitle: "Danh sách sách mượn trên phiếu (BM6)",
+    borrowTableEmpty:
+      "Chưa có cuốn sách nào trên phiếu. Nhập mã cuốn sách ở trên để thêm vào phiếu mượn.",
+    removeBorrowRowButton: "Xóa",
+    submitBorrowButton: "Lập phiếu mượn",
+    submittingBorrowButton: "Đang lập phiếu...",
+    printBorrowButton: "In phiếu mượn",
+    borrowSuccessMessage: (slipId: number, dueVN: string) =>
+      `Lập phiếu mượn sách thành công (Mã phiếu mượn: ${slipId}, Hạn trả: ${dueVN})`,
+    borrowViolatingRowBadge: "Vi phạm ngày mượn",
+    bm6PrintTitle: "Phiếu Mượn Sách",
+
+    // MH14 — Create Return Slip (BM7, "QĐ7", "QĐ9")
+    returnTitle: "Lập phiếu trả sách",
+    returnSubtitle:
+      "Nhận trả sách theo biểu mẫu BM7, tự động tính tiền phạt trả trễ (QĐ7) và bồi thường mất/hư hỏng (QĐ9)",
+    returnPolicyHint: (dailyFineVN: string, compRatePercent: string) =>
+      `Qui định QĐ7 & QĐ9 hiện hành: Mức phạt trả trễ ${dailyFineVN}/ngày; tỉ lệ bồi thường sách mất/hư hỏng ${compRatePercent} trị giá sách.`,
+    returnSlipIdLabel: "Mã phiếu trả",
+    returnDateLabel: "Ngày trả",
+    currentDebtLabel: "Tổng nợ hiện tại",
+    periodFineLabel: "Tiền phạt kỳ này",
+    newTotalDebtLabel: "Tổng nợ mới",
+    returnTableTitle: "Danh sách sách độc giả đang mượn",
+    returnTableEmpty: "Chưa chọn độc giả hoặc độc giả hiện không có sách đang mượn.",
+    readerNoActiveLoans: "Độc giả hiện không có cuốn sách nào đang mượn.",
+    colSelectReturn: "Chọn trả",
+    colBorrowDate: "Ngày Mượn",
+    colDueDate: "Hạn Trả",
+    colBorrowDays: "Số Ngày Mượn",
+    colReturnCondition: "Tình Trạng",
+    colLateFine: "Tiền Phạt",
+    colCompensation: "Tiền Bồi Thường",
+    bm9DetailButton: "Chi tiết BM9",
+    yc9RequiredTooltip: "Cần quyền Yêu cầu 9 (Xử lý sách mất, hư hỏng) để chọn Mất/Hư hỏng",
+    submitReturnButton: "Lập phiếu trả",
+    submittingReturnButton: "Đang lưu phiếu...",
+    printReturnButton: "In phiếu trả",
+    goToFineButton: "Chuyển thu phạt",
+    returnSuccessMessage: (slipId: number, lossIds: number[]) =>
+      lossIds.length > 0
+        ? `Nhận trả sách thành công (Mã phiếu trả: ${slipId}, đã lập ${lossIds.length} phiếu xử lý BM9: #${lossIds.join(", #")})`
+        : `Nhận trả sách thành công (Mã phiếu trả: ${slipId})`,
+    bm7PrintTitle: "Phiếu Trả Sách",
+    bm7TotalDebtLabel: "Tổng nợ",
+
+    // MH15 — Lost / Damaged Book Record Form (BM9, "QĐ9")
+    lossFormTitle: "Phiếu ghi nhận sách mất, hư hỏng",
+    lossFormSubtitle:
+      "Xem, xác nhận phân loại (Mất / Hư hỏng) và in Phiếu ghi nhận sách mất, hư hỏng đúng 9 trường biểu mẫu BM9",
+    lossRecordIdLabel: "Mã phiếu xử lý",
+    lossRecordPendingLabel: "(Chờ lưu cùng phiếu trả)",
+    lossModeDraftBadge: "Chưa lưu — Chờ lưu cùng BM7",
+    lossModeSavedBadge: "Đã lưu — Chứng từ lịch sử",
+    lossBookConditionLabel: "Tình trạng sách (Mất / Hư hỏng)",
+    lossBookPriceLabel: "Trị giá",
+    lossCompRateLabel: "Tỉ lệ bồi thường",
+    lossCompAmountLabel: "Tiền bồi thường",
+    lossNewDebtLabel: "Tổng nợ mới",
+    lossDraftNotice:
+      "Phiếu xử lý này sẽ được lưu đồng thời với Phiếu trả sách (BM7) trong cùng một giao dịch khi bạn bấm \"Lập phiếu trả\" tại màn hình MH14.",
+    lossSavedNotice:
+      "Chứng từ lịch sử đã lưu (trị giá, tỉ lệ bồi thường và tổng nợ mới được bảo toàn nguyên trạng theo thời điểm lập phiếu).",
+    lossConfirmButton: "Xác nhận BM9",
+    lossPrintButton: "In phiếu BM9",
+    bm9PrintTitle: "Phiếu Ghi Nhận Sách Mất, Hư Hỏng",
+
+    // MH16 — Create Fine Receipt (BM8, "QĐ8")
+    fineTitle: "Lập phiếu thu tiền phạt",
+    fineSubtitle:
+      "Lập phiếu thu tiền phạt theo biểu mẫu BM8 và qui định QĐ8 (0 < Số tiền thu ≤ Tổng nợ)",
+    fineSlipIdLabel: "Mã phiếu thu",
+    fineDateLabel: "Ngày thu",
+    fineDebtBeforeLabel: "Tổng nợ",
+    fineAmountLabel: "Số tiền thu (đồng)",
+    fineAmountPlaceholder: "Nhập số tiền thu (VD: 3000)",
+    fineRemainingLabel: "Còn lại",
+    fineNoDebtMessage: "Độc giả hiện không có nợ tiền phạt",
+    submitFineButton: "Lập phiếu thu",
+    submittingFineButton: "Đang lưu phiếu...",
+    printFineButton: "In phiếu thu",
+    fineSuccessMessage: "Lập phiếu thu tiền phạt thành công",
+    bm8PrintTitle: "Phiếu Thu Tiền Phạt",
+
+    errors: {
+      // MH13
+      borrowDateInvalid: "Vui lòng nhập ngày mượn hợp lệ theo định dạng dd/MM/yyyy",
+      borrowDateFuture: "Ngày mượn không được sau ngày hiện tại",
+      borrowDateBeforeCreated: (createdVN: string) =>
+        `Ngày mượn không được trước ngày lập thẻ của độc giả (${createdVN})`,
+      borrowCardExpired: (expiryVN: string) =>
+        `Thẻ độc giả đã hết hạn tại ngày mượn (ngày hết hạn: ${expiryVN})`,
+      borrowReaderOverdue: (count: number) =>
+        `Độc giả đang có ${count} cuốn sách quá hạn tại ngày mượn nên không thể mượn thêm theo QĐ6`,
+      borrowQuotaReached: (maxBooks: number) =>
+        `Độc giả đã mượn đủ hạn mức tối đa ${maxBooks} quyển theo QĐ6`,
+      borrowCopyIdInvalid:
+        "Mã cuốn sách phải là số nguyên dương trong miền INTEGER (1 đến 2.147.483.647)",
+      borrowCopyDuplicate: "Cuốn sách này đã có trong danh sách phiếu mượn",
+      borrowCopyUnavailable: (copyId: number, statusText: string) =>
+        `Cuốn sách mã ${copyId} hiện đang ở trạng thái "${statusText}", không thể cho mượn theo QĐ6`,
+      borrowDateBeforeReceipt: (copyId: number, receiptVN: string) =>
+        `Ngày mượn không được trước ngày nhập (${receiptVN}) của cuốn sách mã ${copyId}`,
+      borrowDateBeforeLastReturn: (copyId: number, returnVN: string) =>
+        `Ngày mượn không được trước ngày trả gần nhất (${returnVN}) của cuốn sách mã ${copyId}`,
+      borrowHasViolatingRows:
+        "Ngày mượn vừa thay đổi khiến một số cuốn sách trong phiếu vi phạm điều kiện ngày nhập hoặc ngày trả gần nhất. Vui lòng xóa dòng vi phạm hoặc chọn lại ngày mượn.",
+      borrowCopiesRequired: "Phiếu mượn phải có ít nhất một cuốn sách",
+
+      // MH14
+      returnDateInvalid: "Vui lòng nhập ngày trả hợp lệ theo định dạng dd/MM/yyyy",
+      returnDateFuture: "Ngày trả không được sau ngày hiện tại",
+      returnDateBeforeBorrow: (copyId: number, borrowVN: string) =>
+        `Ngày trả không được trước ngày mượn (${borrowVN}) của cuốn sách mã ${copyId}`,
+      returnItemsRequired: "Vui lòng chọn ít nhất một cuốn sách để lập phiếu trả",
+
+      // MH16
+      fineAmountInvalid: "Số tiền thu phải là số nguyên dương lớn hơn 0 (đơn vị đồng)",
+      fineAmountExceedsDebt: (debtVN: string) =>
+        `Vi phạm QĐ8: Số tiền thu không được vượt quá tổng nợ hiện tại (${debtVN})`,
+      fineReaderRequired: "Vui lòng tìm và chọn một độc giả đang có nợ tiền phạt",
     },
   },
   settingsParams: {
