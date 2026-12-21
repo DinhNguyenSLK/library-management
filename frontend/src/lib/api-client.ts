@@ -116,3 +116,105 @@ export async function apiRequest<T>(
 
   return parsedBody as T;
 }
+
+export interface DownloadedBlobResult {
+  blob: Blob;
+  filename: string | null;
+}
+
+function extractFilenameFromDisposition(disposition: string | null): string | null {
+  if (!disposition) {
+    return null;
+  }
+  const utf8Match = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      return utf8Match[1].trim().replace(/^"|"$/g, "");
+    }
+  }
+  const plainMatch = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+  return plainMatch?.[1]?.trim() || null;
+}
+
+/**
+ * Fetch a binary file (e.g., UTF-8 `.xlsx` report export) using the same HttpOnly cookie
+ * credentials and global `401` / `403` interceptors as JSON API calls.
+ */
+export async function apiDownloadBlob(
+  path: string,
+  options: Omit<ApiRequestOptions, "body"> = {}
+): Promise<DownloadedBlobResult> {
+  const {
+    headers,
+    skipAuthRedirect = false,
+    skipForbiddenRedirect = false,
+    ...rest
+  } = options;
+
+  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const requestHeaders = new Headers(headers);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...rest,
+      headers: requestHeaders,
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", UI_STRINGS.errors.networkError);
+  }
+
+  if (!response.ok) {
+    let parsedBody: unknown = null;
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      try {
+        parsedBody = await response.json();
+      } catch {
+        parsedBody = null;
+      }
+    }
+    const envelope = (parsedBody ?? {}) as ErrorEnvelope;
+    const code = envelope.code ?? `HTTP_${response.status}`;
+    const fallbackMessage =
+      response.status === 401
+        ? UI_STRINGS.errors.sessionExpired
+        : response.status === 403
+          ? UI_STRINGS.errors.forbidden
+          : UI_STRINGS.errors.unexpectedError;
+    const message = envelope.message || fallbackMessage;
+    const details = envelope.details ?? {};
+
+    if (response.status === 401 && !skipAuthRedirect) {
+      hooks.onUnauthorized?.(message);
+    } else if (response.status === 403 && !skipForbiddenRedirect) {
+      hooks.onForbidden?.(message);
+    }
+
+    throw new ApiError(response.status, code, message, details);
+  }
+
+  const blob = await response.blob();
+  const filename = extractFilenameFromDisposition(
+    response.headers.get("content-disposition")
+  );
+  return { blob, filename };
+}
+
+/** Trigger a native browser file download for an in-memory `Blob`. */
+export function triggerBrowserDownload(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => {
+    URL.revokeObjectURL(objectUrl);
+  }, 1000);
+}

@@ -1,9 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { FUNCTION_IDS } from "@/constants/permissions";
-import { UI_STRINGS } from "@/constants/ui-strings";
 import { ProtectedRoute } from "@/app/ProtectedRoute";
-import { PlaceholderScreenPage } from "@/app/PlaceholderScreenPage";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { ChangePasswordPage } from "@/features/auth/pages/ChangePasswordPage";
 import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
@@ -20,6 +18,8 @@ import { CreateBorrowSlipPage } from "@/features/circulation/pages/CreateBorrowS
 import { CreateReturnSlipPage } from "@/features/circulation/pages/CreateReturnSlipPage";
 import { LossDamageFormPage } from "@/features/circulation/pages/LossDamageFormPage";
 import { CreateFineReceiptPage } from "@/features/circulation/pages/CreateFineReceiptPage";
+import { BorrowsByGenreReportPage } from "@/features/reports/pages/BorrowsByGenreReportPage";
+import { OverdueBooksReportPage } from "@/features/reports/pages/OverdueBooksReportPage";
 import { ParametersPage } from "@/features/settings/pages/ParametersPage";
 import { ReaderTypesPage } from "@/features/settings/pages/ReaderTypesPage";
 import { EditReaderTypePage } from "@/features/settings/pages/EditReaderTypePage";
@@ -195,7 +195,7 @@ export function AppRouter() {
           path="/reports/borrows-by-genre"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.GENERATE_REPORTS]}>
-              <PlaceholderScreenPage screenCode="MH17" title={UI_STRINGS.screens.MH17} />
+              <BorrowsByGenreReportPage />
             </ProtectedRoute>
           }
         />
@@ -203,7 +203,7 @@ export function AppRouter() {
           path="/reports/overdue-books"
           element={
             <ProtectedRoute requiredPermissions={[FUNCTION_IDS.GENERATE_REPORTS]}>
-              <PlaceholderScreenPage screenCode="MH18" title={UI_STRINGS.screens.MH18} />
+              <OverdueBooksReportPage />
             </ProtectedRoute>
           }
         />

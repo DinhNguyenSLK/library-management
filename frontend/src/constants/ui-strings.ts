@@ -583,6 +583,55 @@ export const UI_STRINGS = {
       fineReaderRequired: "Vui lòng tìm và chọn một độc giả đang có nợ tiền phạt",
     },
   },
+  reports: {
+    // Shared Report Actions & Copy (YC10, MH17–MH18)
+    generateButton: "Lập báo cáo",
+    generatingButton: "Đang tổng hợp...",
+    printReportButton: "In báo cáo",
+    exportExcelButton: "Xuất Excel (.xlsx)",
+    exportingExcelButton: "Đang xuất tệp...",
+    exportSuccessMessage: (filename: string) =>
+      `Xuất tệp Excel thành công (${filename})`,
+    monthOptionLabel: (month: number) => `Tháng ${month}`,
+    noReportDataYet: "Chưa có dữ liệu báo cáo.",
+
+    // MH17 — Borrowing Statistics by Genre (BM10.1, Formula 2.12)
+    genreReportTitle: "Báo cáo thống kê tình hình mượn sách theo thể loại",
+    genreReportSubtitle:
+      "Thống kê số lượt mượn và tỉ lệ phần trăm của tất cả các thể loại trong một Tháng / Năm theo biểu mẫu BM10.1",
+    monthLabel: "Tháng",
+    yearLabel: "Năm",
+    yearPlaceholder: "VD: 2026",
+    reportPeriodLabel: "Tháng / Năm",
+    formatReportPeriod: (month: number, year: number) =>
+      `Tháng ${String(month).padStart(2, "0")} / ${String(year).padStart(4, "0")}`,
+    colGenreName: "Tên Thể Loại",
+    colBorrowCount: "Số Lượt Mượn",
+    colRatio: "Tỉ Lệ",
+    totalBorrowsLabel: "Tổng số lượt mượn",
+    emptyGenresMessage: "Danh mục thể loại hiện chưa có dữ liệu",
+    bm10_1PrintTitle: "Báo Cáo Thống Kê Tình Hình Mượn Sách Theo Thể Loại",
+
+    // MH18 — Overdue Books Report (BM10.2, Formula 2.13)
+    overdueReportTitle: "Báo cáo thống kê sách trả trễ",
+    overdueReportSubtitle:
+      "Thống kê danh sách các cuốn sách quá hạn trả tại một ngày báo cáo bất kỳ theo biểu mẫu BM10.2",
+    reportDateInputLabel: "Ngày báo cáo",
+    reportDateHeaderLabel: "Ngày",
+    colBookTitle: "Tên Sách",
+    colBorrowDate: "Ngày Mượn",
+    colOverdueDays: "Số Ngày Trả Trễ",
+    noOverdueBooksMessage: "Không có sách trả trễ tại ngày báo cáo",
+    overdueCountSummary: (count: string) => `Tổng số sách trả trễ: ${count} cuốn`,
+    bm10_2PrintTitle: "Báo Cáo Thống Kê Sách Trả Trễ",
+    bm10_2PrintDatePrefix: (dateVN: string) => `Ngày: ${dateVN}`,
+
+    errors: {
+      monthInvalid: "Tháng báo cáo phải là số nguyên từ 1 đến 12",
+      yearInvalid: "Năm báo cáo phải là số nguyên dương 4 chữ số trong khoảng từ 1900 đến 2100",
+      reportDateInvalid: "Vui lòng nhập ngày báo cáo hợp lệ theo định dạng dd/MM/yyyy",
+    },
+  },
   settingsParams: {
     pageTitle: "Thay đổi tham số qui định",
     subtitle: "Điều chỉnh 8 tham số qui định (QĐ1, QĐ4, QĐ6, QĐ7, QĐ9) trong bảng THAMSO",
