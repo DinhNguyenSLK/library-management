@@ -108,6 +108,9 @@ MAX_PG_INT32 = 2_147_483_647
 MAX_BOOK_PRICE = 999_999_999_999
 MAX_DAILY_FINE_RATE = 9_999_999_999
 MAX_COMPENSATION_RATE = Decimal("999.99")
+MIN_REPORT_YEAR = 1900
+MAX_REPORT_YEAR = 2100
+XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FORBIDDEN_USERNAME_CHARS: frozenset[str] = frozenset({"/", "?", "#", "%"})
 
 
@@ -206,6 +209,26 @@ class Messages:
     FINE_AMOUNT_INVALID = "Số tiền thu phải là số nguyên dương lớn hơn 0"
     FINE_NO_DEBT = "Độc giả hiện không có nợ tiền phạt"
     FINE_EXCEEDS_DEBT = "Số tiền thu không được vượt quá tổng nợ hiện tại của độc giả"
+
+    # YC10 — Statistical Reports (MH17–MH18, BM10.1–BM10.2)
+    REPORT_MONTH_INVALID = "Tháng báo cáo phải là số nguyên từ 1 đến 12"
+    REPORT_YEAR_INVALID = "Năm báo cáo phải là số nguyên trong khoảng từ 1900 đến 2100"
+    REPORT_LIBRARY_HEADER = "THƯ VIỆN — QUẢN LÝ THƯ VIỆN"
+    REPORT_BM10_1_TITLE = "BÁO CÁO THỐNG KÊ TÌNH HÌNH MƯỢN SÁCH THEO THỂ LOẠI"
+    REPORT_BM10_2_TITLE = "BÁO CÁO THỐNG KÊ SÁCH TRẢ TRỄ"
+    REPORT_BM10_1_SHEET_NAME = "BM10.1 - Mượn theo thể loại"
+    REPORT_BM10_2_SHEET_NAME = "BM10.2 - Sách trả trễ"
+    REPORT_COL_STT = "STT"
+    REPORT_COL_GENRE_NAME = "Tên Thể Loại"
+    REPORT_COL_BORROW_COUNT = "Số Lượt Mượn"
+    REPORT_COL_RATIO = "Tỉ Lệ"
+    REPORT_TOTAL_BORROWS_LABEL = "Tổng số lượt mượn"
+    REPORT_COL_BOOK_TITLE = "Tên Sách"
+    REPORT_COL_BORROW_DATE = "Ngày Mượn"
+    REPORT_COL_OVERDUE_DAYS = "Số Ngày Trả Trễ"
+    REPORT_TOTAL_OVERDUE_LABEL = "Tổng số sách trả trễ"
+    REPORT_NO_OVERDUE_BOOKS = "Không có sách trả trễ tại ngày báo cáo"
+    REPORT_NO_GENRES = "Danh mục thể loại hiện chưa có dữ liệu"
 
     # YC11 — Regulation Parameters (MH19)
     SETTINGS_NO_CHANGE = "Không có thay đổi"
