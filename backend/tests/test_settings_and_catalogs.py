@@ -5,13 +5,10 @@ from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
-from app.core.constants import MAX_DAILY_FINE_RATE, Messages, ParamKey, SystemGroupName
+from app.core.constants import MAX_DAILY_FINE_RATE, Messages, ParamKey
 from app.core.errors import AppError
-from app.core.security import hash_password
 from app.models import (
     Author,
     BookTitle,
@@ -19,49 +16,18 @@ from app.models import (
     Genre,
     Reader,
     ReaderType,
-    UserAccount,
-    UserGroup,
 )
 from app.services.settings_service import (
     parse_compensation_rate,
     parse_strict_integer,
     validate_merged_settings,
 )
-
-
-async def _login_admin(client: AsyncClient) -> None:
-    settings = get_settings()
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={
-            "username": settings.default_admin_username,
-            "password": settings.default_admin_password,
-        },
-    )
-    assert res.status_code == 200
-
-
-async def _create_and_login_librarian(client: AsyncClient, db_session: AsyncSession) -> None:
-    librarian_group = await db_session.scalar(
-        select(UserGroup).where(UserGroup.name == SystemGroupName.LIBRARIAN.value)
-    )
-    assert librarian_group is not None
-    db_session.add(
-        UserAccount(
-            username="thuthu_yc11",
-            group_id=librarian_group.id,
-            full_name="Nguyễn Thị Lan",
-            password_hash=hash_password("lib12345"),
-        )
-    )
-    await db_session.commit()
-
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "thuthu_yc11", "password": "lib12345"},
-    )
-    assert res.status_code == 200
-
+from tests.helpers import (
+    create_and_login_librarian as _create_and_login_librarian,
+)
+from tests.helpers import (
+    login_admin as _login_admin,
+)
 
 # --- Pure Unit Tests for Settings Validation ---
 

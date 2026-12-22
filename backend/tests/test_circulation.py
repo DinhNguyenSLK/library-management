@@ -9,30 +9,21 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
 from app.core.constants import (
     BookCopyStatus,
     FunctionId,
     LossBookCondition,
     Messages,
-    ParamKey,
     ReturnCondition,
 )
 from app.core.errors import AppError
-from app.core.security import hash_password
 from app.core.timezone import get_today
 from app.models import (
     BookCopy,
     BorrowDetail,
-    BorrowSlip,
     FineReceipt,
-    GroupPermission,
-    LossDamageRecord,
     Reader,
     ReturnSlip,
-    SystemParameter,
-    UserAccount,
-    UserGroup,
 )
 from app.schemas.circulation import (
     BorrowCreateRequest,
@@ -48,115 +39,18 @@ from app.services.circulation_service import (
     calculate_late_days,
     calculate_late_fine,
 )
-
-
-async def _login_admin(client: AsyncClient) -> None:
-    settings = get_settings()
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={
-            "username": settings.default_admin_username,
-            "password": settings.default_admin_password,
-        },
-    )
-    assert res.status_code == 200
-
-
-async def _create_and_login_custom_user(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    *,
-    username: str,
-    group_name: str,
-    function_ids: list[FunctionId],
-) -> None:
-    group = UserGroup(name=group_name)
-    db_session.add(group)
-    await db_session.flush()
-    for fid in function_ids:
-        db_session.add(GroupPermission(group_id=group.id, function_id=fid.value))
-    db_session.add(
-        UserAccount(
-            username=username,
-            group_id=group.id,
-            full_name=f"Nhân viên {username}",
-            password_hash=hash_password("pass12345"),
-        )
-    )
-    await db_session.commit()
-
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": "pass12345"},
-    )
-    assert res.status_code == 200
-
-
-async def _seed_reader(
-    client: AsyncClient,
-    *,
-    full_name: str = "Trần Văn A",
-    card_created_date: date | None = None,
-) -> dict:
-    created_date = card_created_date or (get_today() - timedelta(days=30))
-    res = await client.post(
-        "/api/v1/readers",
-        json={
-            "full_name": full_name,
-            "reader_type_id": 1,
-            "birth_date": "1998-05-10",
-            "address": "123 Lý Thường Kiệt",
-            "email": "tranvana@example.com",
-            "card_created_date": created_date.isoformat(),
-        },
-    )
-    assert res.status_code == 201, res.text
-    return res.json()
-
-
-async def _seed_book_copies(
-    client: AsyncClient,
-    *,
-    title: str = "Lập Trình Cơ Bản",
-    genre_id: int = 1,
-    author_ids: list[int] | None = None,
-    publisher: str = "NXB Trẻ",
-    publish_year: int | None = None,
-    price: int = 30000,
-    quantity: int = 6,
-    receipt_date: date | None = None,
-) -> list[int]:
-    rec_date = receipt_date or (get_today() - timedelta(days=20))
-    pub_year = publish_year or rec_date.year
-    title_res = await client.post(
-        "/api/v1/book-titles",
-        json={
-            "title": title,
-            "genre_id": genre_id,
-            "author_ids": author_ids or [1, 2],
-        },
-    )
-    assert title_res.status_code == 201, title_res.text
-    title_id = title_res.json()["id"]
-
-    receipt_res = await client.post(
-        "/api/v1/book-receipts",
-        json={
-            "receipt_date": rec_date.isoformat(),
-            "items": [
-                {
-                    "book_title_id": title_id,
-                    "publisher": publisher,
-                    "publish_year": pub_year,
-                    "price": price,
-                    "quantity": quantity,
-                }
-            ],
-        },
-    )
-    assert receipt_res.status_code == 201, receipt_res.text
-    return receipt_res.json()["items"][0]["copy_ids"]
-
+from tests.helpers import (
+    create_and_login_custom_user as _create_and_login_custom_user,
+)
+from tests.helpers import (
+    create_reader as _seed_reader,
+)
+from tests.helpers import (
+    login_admin as _login_admin,
+)
+from tests.helpers import (
+    seed_book_copies as _seed_book_copies,
+)
 
 # --- Pure Unit Tests: Formulas (2.4)–(2.11) ---
 
@@ -199,7 +93,12 @@ async def test_borrow_happy_path_and_dashboard_kpis(
     await _login_admin(client)
     today = get_today()
     reader = await _seed_reader(client, card_created_date=today - timedelta(days=30))
-    copy_ids = await _seed_book_copies(client, receipt_date=today - timedelta(days=20), quantity=4)
+    copy_ids = await _seed_book_copies(
+        client,
+        author_ids=[1, 2],
+        receipt_date=today - timedelta(days=20),
+        quantity=4,
+    )
 
     ctx_res = await client.get(f"/api/v1/readers/{reader['id']}/borrow-context")
     assert ctx_res.status_code == 200
@@ -1030,12 +929,5 @@ async def test_concurrent_fine_payments_prevent_negative_debt(
             )
         )
         assert receipt_count == 1
-        # Keep mypy/ruff clean by referencing imported models via sanity query.
-        assert (await verify_session.scalar(select(func.count()).select_from(BorrowSlip))) == 1
-        assert (
-            await verify_session.scalar(select(func.count()).select_from(LossDamageRecord))
-        ) == 0
-        param = await verify_session.get(SystemParameter, ParamKey.DAILY_FINE_RATE.value)
-        assert param is not None
 
     await engine.dispose()

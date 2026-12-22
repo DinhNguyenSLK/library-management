@@ -10,6 +10,7 @@ import {
   formatDateVN,
   formatIntegerVN,
   formatPercentVN,
+  getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
 import {
@@ -19,12 +20,23 @@ import {
 } from "@/lib/validation";
 
 describe("Vietnamese formatters", () => {
-  it("formats valid ISO dates to dd/MM/yyyy and rejects invalid dates", () => {
+  it("formats valid ISO strings and Date objects to dd/MM/yyyy and rejects invalid dates", () => {
     expect(formatDateVN("2026-10-22")).toBe("22/10/2026");
     expect(formatDateVN("2024-02-29")).toBe("29/02/2024");
+    expect(formatDateVN(new Date(2026, 4, 2))).toBe("02/05/2026");
+    expect(formatDateVN(new Date(Number.NaN))).toBe("—");
     expect(formatDateVN("2025-02-29")).toBe("—");
     expect(formatDateVN(null)).toBe("—");
     expect(formatDateVN("invalid")).toBe("—");
+  });
+
+  it("computes getTodayIsoVN anchored to Asia/Ho_Chi_Minh (UTC+7) across UTC midnight crossover", () => {
+    // 2026-05-01T16:59:59Z === 2026-05-01 23:59:59 UTC+7
+    expect(getTodayIsoVN(new Date("2026-05-01T16:59:59Z"))).toBe("2026-05-01");
+    // 2026-05-01T17:00:00Z === 2026-05-02 00:00:00 UTC+7
+    expect(getTodayIsoVN(new Date("2026-05-01T17:00:00Z"))).toBe("2026-05-02");
+    // 2026-05-01T20:00:00Z === 2026-05-02 03:00:00 UTC+7
+    expect(getTodayIsoVN(new Date("2026-05-01T20:00:00Z"))).toBe("2026-05-02");
   });
 
   it("parses strict dd/MM/yyyy strings into ISO YYYY-MM-DD", () => {
@@ -53,6 +65,8 @@ describe("Vietnamese formatters", () => {
 
     // Formulas (2.1) & (2.2) clamping.
     expect(addMonthsClamped("2004-10-22", 6)).toBe("2005-04-22");
+    expect(addMonthsClamped("2026-01-31", 1)).toBe("2026-02-28");
+    expect(addMonthsClamped("2024-01-31", 1)).toBe("2024-02-29");
     expect(addMonthsClamped("2026-08-31", 6)).toBe("2027-02-28");
     expect(addMonthsClamped("2023-08-31", 6)).toBe("2024-02-29");
 
@@ -83,8 +97,10 @@ describe("Vietnamese formatters", () => {
     expect(calculateCompensationVnd(30000, 1)).toBe(30000);
     expect(calculateCompensationVnd(33330, 1.25)).toBe(41663);
     expect(calculateCompensationVnd(33333, 0.5)).toBe(16667);
+    expect(calculateCompensationVnd(30001, 1.5)).toBe(45002);
     expect(calculateCompensationVnd(33331, 0.5)).toBe(16666);
     expect(calculateCompensationVnd(30000, 0)).toBe(0);
+    expect(calculateCompensationVnd(-1000, 1)).toBe(0);
 
     expect(formatCompensationRatePercent(1)).toBe("100%");
     expect(formatCompensationRatePercent(1.25)).toBe("125%");

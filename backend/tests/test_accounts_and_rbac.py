@@ -14,18 +14,7 @@ from app.core.security import hash_password
 from app.models import GroupPermission, UserAccount, UserGroup
 from app.services import admin_service
 from app.services.auth_service import CurrentUser
-
-
-async def _login_admin(client: AsyncClient) -> None:
-    settings = get_settings()
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={
-            "username": settings.default_admin_username,
-            "password": settings.default_admin_password,
-        },
-    )
-    assert res.status_code == 200
+from tests.helpers import login_admin as _login_admin
 
 
 async def test_yc12_endpoints_forbidden_for_librarian(

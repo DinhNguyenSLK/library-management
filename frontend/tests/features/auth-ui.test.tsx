@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "@/features/auth/context/AuthContext";
+import { useAuth } from "@/features/auth/context/use-auth";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { ChangePasswordPage } from "@/features/auth/pages/ChangePasswordPage";
 import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
@@ -15,6 +16,22 @@ import { ApiError } from "@/lib/api-client";
 
 vi.mock("@/features/auth/api/auth-api");
 vi.mock("@/features/dashboard/api/dashboard-api");
+
+function RefreshProbePage() {
+  const { user, refreshUser } = useAuth();
+  return (
+    <div>
+      <span data-testid="probeUsername">{user?.username ?? "none"}</span>
+      <button
+        type="button"
+        data-testid="butTriggerRefresh"
+        onClick={() => void refreshUser()}
+      >
+        Refresh
+      </button>
+    </div>
+  );
+}
 
 function renderAppAt(initialEntry: string) {
   const queryClient = new QueryClient({
@@ -35,6 +52,7 @@ function renderAppAt(initialEntry: string) {
             >
               <Route path="/" element={<DashboardPage />} />
               <Route path="/change-password" element={<ChangePasswordPage />} />
+              <Route path="/refresh-probe" element={<RefreshProbePage />} />
             </Route>
           </Routes>
         </AuthProvider>
@@ -133,7 +151,7 @@ describe("Phase 1 UI screens (MH01–MH03)", () => {
     expect(screen.getByTestId("butLoiTatTraCuuDocGia")).toBeInTheDocument();
   });
 
-  it("MH03 validates password length/mismatch and resets fields on success", async () => {
+  it("MH03 validates password length (>128 & <6), confirmation mismatch, clears stale red error on fix, and preserves padded password", async () => {
     vi.mocked(authApi.getMeApi).mockResolvedValue({
       username: "admin",
       full_name: "Quản trị viên hệ thống",
@@ -154,21 +172,50 @@ describe("Phase 1 UI screens (MH01–MH03)", () => {
     const oldInput = screen.getByTestId("txtMatKhauCu");
     const newInput = screen.getByTestId("txtMatKhauMoi");
     const confirmInput = screen.getByTestId("txtXacNhanMatKhauMoi");
+    const submitBtn = screen.getByTestId("butLuuMatKhau");
 
     fireEvent.change(oldInput, { target: { value: "admin123" } });
+
+    // Too short (< 6 chars).
     fireEvent.change(newInput, { target: { value: "123" } });
     expect(screen.getByTestId("lblThongBao")).toHaveTextContent("tối thiểu 6 ký tự");
 
+    // Too long (> 128 chars) rejected both inline and on submit.
+    const overLong = "a".repeat(129);
+    fireEvent.change(newInput, { target: { value: overLong } });
+    fireEvent.change(confirmInput, { target: { value: overLong } });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "không được vượt quá 128 ký tự"
+    );
+    fireEvent.click(submitBtn);
+    expect(authApi.changePasswordApi).not.toHaveBeenCalled();
+
+    // Explicit password confirmation mismatch -> submit produces red error banner.
+    fireEvent.change(newInput, { target: { value: "newpass1" } });
+    fireEvent.change(confirmInput, { target: { value: "newpass2" } });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Xác nhận mật khẩu mới không khớp"
+    );
+    fireEvent.click(submitBtn);
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Xác nhận mật khẩu mới không khớp"
+    );
+    expect(authApi.changePasswordApi).not.toHaveBeenCalled();
+
+    // LOW MH03: fixing mismatch clears stale red error banner immediately.
+    fireEvent.change(confirmInput, { target: { value: "newpass1" } });
+    expect(screen.queryByTestId("lblThongBao")).not.toBeInTheDocument();
+
+    // Untrimmed padded password transmitted verbatim and fields reset on success.
     fireEvent.change(newInput, { target: { value: "  newpass  " } });
     fireEvent.change(confirmInput, { target: { value: "  newpass  " } });
-    fireEvent.click(screen.getByTestId("butLuuMatKhau"));
+    fireEvent.click(submitBtn);
 
     await waitFor(() => {
       expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
         "Đổi mật khẩu thành công"
       );
     });
-    // Untrimmed password transmitted verbatim.
     expect(authApi.changePasswordApi).toHaveBeenCalledWith({
       old_password: "admin123",
       new_password: "  newpass  ",
@@ -176,5 +223,107 @@ describe("Phase 1 UI screens (MH01–MH03)", () => {
     expect(oldInput).toHaveValue("");
     expect(newInput).toHaveValue("");
     expect(confirmInput).toHaveValue("");
+  });
+
+  it("M7 AuthContext.refreshUser preserves session on transient 5xx/network error and redirects to /login on 401", async () => {
+    vi.mocked(authApi.getMeApi)
+      .mockResolvedValueOnce({
+        username: "admin",
+        full_name: "Quản trị viên hệ thống",
+        group_id: 1,
+        group_name: "Quản trị viên",
+        permissions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      })
+      .mockRejectedValueOnce(new ApiError(500, "INTERNAL_ERROR", "Lỗi máy chủ"))
+      .mockRejectedValueOnce(
+        new ApiError(0, "NETWORK_ERROR", UI_STRINGS.errors.networkError)
+      )
+      .mockRejectedValueOnce(
+        new ApiError(401, "UNAUTHORIZED", UI_STRINGS.errors.sessionExpired)
+      );
+
+    renderAppAt("/refresh-probe");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probeUsername")).toHaveTextContent("admin");
+    });
+
+    // Transient 500 keeps user logged in without redirecting.
+    fireEvent.click(screen.getByTestId("butTriggerRefresh"));
+    await waitFor(() => {
+      expect(authApi.getMeApi).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByTestId("probeUsername")).toHaveTextContent("admin");
+    expect(screen.queryByTestId("txtTenDangNhap")).not.toBeInTheDocument();
+
+    // Transient network failure keeps user logged in without redirecting.
+    fireEvent.click(screen.getByTestId("butTriggerRefresh"));
+    await waitFor(() => {
+      expect(authApi.getMeApi).toHaveBeenCalledTimes(3);
+    });
+    expect(screen.getByTestId("probeUsername")).toHaveTextContent("admin");
+
+    // 401 clears session and redirects to /login with expired-session flash message.
+    fireEvent.click(screen.getByTestId("butTriggerRefresh"));
+    await waitFor(() => {
+      expect(screen.getByTestId("txtTenDangNhap")).toBeInTheDocument();
+      expect(screen.getByTestId("lblThongBaoLoi")).toHaveTextContent(
+        "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại"
+      );
+    });
+  });
+
+  it("MH02 handles logout confirmation modal and renders 0-permission user nav/dashboard cleanly", async () => {
+    vi.mocked(authApi.getMeApi).mockResolvedValue({
+      username: "guest_staff",
+      full_name: "Nhân viên mới",
+      group_id: 4,
+      group_name: "Chưa phân quyền",
+      permissions: [],
+    });
+    vi.mocked(dashboardApi.getDashboardSummaryApi).mockResolvedValue({
+      total_readers: 10,
+      circulating_copies: 20,
+      borrowed_copies: 0,
+      overdue_copies: 0,
+    });
+    vi.mocked(authApi.logoutApi).mockResolvedValue({ message: "Đã đăng xuất" });
+
+    renderAppAt("/");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblNguoiDung")).toHaveTextContent("Nhân viên mới");
+    });
+
+    // 0-permission user sees only Home nav button, zero module nav groups, and zero shortcuts notice.
+    expect(screen.getByTestId("mnuTrangChu")).toBeInTheDocument();
+    expect(screen.queryByTestId("mnuQuanLyDocGia")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mnuQuanLySach")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mnuMuonTraThuPhat")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mnuBaoCao")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mnuQuiDinh")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mnuTaiKhoanPhanQuyen")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("butLoiTatMuonSach")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Tài khoản hiện tại không có lối tắt nghiệp vụ nào được cấp quyền."
+      )
+    ).toBeInTheDocument();
+
+    // Open user menu -> click logout -> confirm modal -> calls logoutApi and redirects to /login.
+    const userMenuTrigger = screen.getByTestId("lblNguoiDung");
+    fireEvent.keyDown(userMenuTrigger, { key: "Enter" });
+    const logoutItem = await screen.findByTestId("butDangXuat");
+    fireEvent.click(logoutItem);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgXacNhanDangXuat")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butXacNhanDangXuat"));
+
+    await waitFor(() => {
+      expect(authApi.logoutApi).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("txtTenDangNhap")).toBeInTheDocument();
+    });
   });
 });

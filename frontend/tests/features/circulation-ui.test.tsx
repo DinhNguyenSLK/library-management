@@ -502,5 +502,476 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
 
     fireEvent.click(screen.getByTestId("butInPhieuThu"));
     expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+  });
+
+  it("MH13 allows reader with TongNo > 0 to borrow when eligible (QĐ6) and blocks expired card or overdue loan", async () => {
+    // 1. Reader with TongNo = 25.000, valid card, no overdue loans -> ALLOWED under "QĐ6".
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 5,
+          full_name: "Nguyễn Có Nợ",
+          birth_date: "1995-01-01",
+          card_created_date: createdIso,
+          card_expiry_date: expiryIso,
+          total_debt: 25000,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getBorrowContextApi).mockResolvedValue({
+      reader: {
+        id: 5,
+        full_name: "Nguyễn Có Nợ",
+        card_created_date: createdIso,
+        card_expiry_date: expiryIso,
+      },
+      active_loans: [],
+      params: { max_borrow_books: 5, max_borrow_days: 4 },
+    });
+    vi.mocked(booksApi.getBookCopyDetailApi).mockImplementation(async (copyId) => ({
+      copy_id: copyId,
+      edition_id: 1,
+      title_id: 1,
+      title: `Sách #${copyId}`,
+      genre_name: "A",
+      authors: ["Tác giả A"],
+      publisher: "NXB Trẻ",
+      publish_year: 2024,
+      price: 30000,
+      receipt_date: receiptIso,
+      last_return_date: null,
+      status: "Có thể mượn",
+    }));
+    vi.mocked(circulationApi.createBorrowSlipApi).mockResolvedValue({
+      borrow_slip_id: 91,
+      reader_id: 5,
+      full_name: "Nguyễn Có Nợ",
+      borrow_date: todayIso,
+      due_date: addDaysIso(todayIso, 4)!,
+      items: [
+        { copy_id: 76, title: "Sách #76", genre_name: "A", authors: ["Tác giả A"] },
+        { copy_id: 91, title: "Sách #91", genre_name: "A", authors: ["Tác giả A"] },
+      ],
+    });
+
+    const first = renderAt("/circulation/borrows/new");
+    const lookupInput = await screen.findByTestId("cboTimDocGia");
+
+    // M6 prefix IDs on MH13: DG005, CS076, MS091.
+    fireEvent.change(lookupInput, { target: { value: "DG005" } });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(readersApi.lookupReadersApi).toHaveBeenCalledWith("5");
+      expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent("Nguyễn Có Nợ");
+      expect(screen.getByTestId("txtMaCuonSach")).not.toBeDisabled();
+    });
+
+    fireEvent.change(screen.getByTestId("txtMaCuonSach"), { target: { value: "CS076" } });
+    fireEvent.click(screen.getByTestId("butThemSach"));
+    await waitFor(() => {
+      expect(booksApi.getBookCopyDetailApi).toHaveBeenCalledWith(76);
+      expect(screen.getByTestId("rowSachMuon-76")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("txtMaCuonSach"), { target: { value: "MS091" } });
+    fireEvent.click(screen.getByTestId("butThemSach"));
+    await waitFor(() => {
+      expect(booksApi.getBookCopyDetailApi).toHaveBeenCalledWith(91);
+      expect(screen.getByTestId("rowSachMuon-91")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("butLapPhieuMuon"));
+    await waitFor(() => {
+      expect(circulationApi.createBorrowSlipApi).toHaveBeenCalledWith({
+        reader_id: 5,
+        borrow_date: todayIso,
+        copy_ids: [76, 91],
+      });
+      expect(screen.getByTestId("lblMaPhieuMuon")).toHaveTextContent("91");
+    });
+    first.unmount();
+
+    // 2. Expired card blocks borrowing.
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 6,
+          full_name: "Độc Giả Hết Hạn",
+          birth_date: "1995-01-01",
+          card_created_date: addDaysIso(todayIso, -200)!,
+          card_expiry_date: addDaysIso(todayIso, -1)!,
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getBorrowContextApi).mockResolvedValue({
+      reader: {
+        id: 6,
+        full_name: "Độc Giả Hết Hạn",
+        card_created_date: addDaysIso(todayIso, -200)!,
+        card_expiry_date: addDaysIso(todayIso, -1)!,
+      },
+      active_loans: [],
+      params: { max_borrow_books: 5, max_borrow_days: 4 },
+    });
+
+    const second = renderAt("/circulation/borrows/new");
+    fireEvent.change(await screen.findByTestId("cboTimDocGia"), {
+      target: { value: "6" },
+    });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("đã hết hạn");
+      expect(screen.getByTestId("txtMaCuonSach")).toBeDisabled();
+      expect(screen.getByTestId("butLapPhieuMuon")).toBeDisabled();
+    });
+    second.unmount();
+
+    // 3. Overdue loan blocks borrowing.
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 7,
+          full_name: "Độc Giả Quá Hạn",
+          birth_date: "1995-01-01",
+          card_created_date: createdIso,
+          card_expiry_date: expiryIso,
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getBorrowContextApi).mockResolvedValue({
+      reader: {
+        id: 7,
+        full_name: "Độc Giả Quá Hạn",
+        card_created_date: createdIso,
+        card_expiry_date: expiryIso,
+      },
+      active_loans: [
+        {
+          borrow_detail_id: 500,
+          copy_id: 88,
+          title: "Sách Quá Hạn",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+        },
+      ],
+      params: { max_borrow_books: 5, max_borrow_days: 4 },
+    });
+
+    renderAt("/circulation/borrows/new");
+    fireEvent.change(await screen.findByTestId("cboTimDocGia"), {
+      target: { value: "7" },
+    });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("quá hạn");
+      expect(screen.getByTestId("txtMaCuonSach")).toBeDisabled();
+      expect(screen.getByTestId("butLapPhieuMuon")).toBeDisabled();
+    });
+  });
+
+  it("MH13 clears tblSachMuon when editing reader input or hitting multi-match disambiguation (LOW)", async () => {
+    vi.mocked(readersApi.lookupReadersApi)
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 1,
+            full_name: "Trần Văn A",
+            birth_date: "1998-05-10",
+            card_created_date: createdIso,
+            card_expiry_date: expiryIso,
+            total_debt: 0,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 1,
+            full_name: "Trần Văn A",
+            birth_date: "1998-05-10",
+            card_created_date: createdIso,
+            card_expiry_date: expiryIso,
+            total_debt: 0,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 1,
+            full_name: "Trần Văn A",
+            birth_date: "1998-05-10",
+            card_created_date: createdIso,
+            card_expiry_date: expiryIso,
+            total_debt: 0,
+          },
+          {
+            id: 2,
+            full_name: "Trần Văn An",
+            birth_date: "1997-01-01",
+            card_created_date: createdIso,
+            card_expiry_date: expiryIso,
+            total_debt: 0,
+          },
+        ],
+      });
+    vi.mocked(circulationApi.getBorrowContextApi).mockResolvedValue({
+      reader: {
+        id: 1,
+        full_name: "Trần Văn A",
+        card_created_date: createdIso,
+        card_expiry_date: expiryIso,
+      },
+      active_loans: [],
+      params: { max_borrow_books: 5, max_borrow_days: 4 },
+    });
+    vi.mocked(booksApi.getBookCopyDetailApi).mockResolvedValue({
+      copy_id: 10,
+      edition_id: 1,
+      title_id: 1,
+      title: "Lập Trình Cơ Bản",
+      genre_name: "A",
+      authors: ["Trần Trung"],
+      publisher: "NXB Trẻ",
+      publish_year: 2024,
+      price: 30000,
+      receipt_date: receiptIso,
+      last_return_date: null,
+      status: "Có thể mượn",
+    });
+
+    renderAt("/circulation/borrows/new");
+
+    const lookupInput = await screen.findByTestId("cboTimDocGia");
+    fireEvent.change(lookupInput, { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("txtMaCuonSach")).not.toBeDisabled();
+    });
+
+    fireEvent.change(screen.getByTestId("txtMaCuonSach"), { target: { value: "10" } });
+    fireEvent.click(screen.getByTestId("butThemSach"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rowSachMuon-10")).toBeInTheDocument();
+    });
+
+    // Editing reader lookup input clears queued borrow rows immediately.
+    fireEvent.change(lookupInput, { target: { value: "Trần" } });
+    expect(screen.queryByTestId("rowSachMuon-10")).not.toBeInTheDocument();
+
+    // Re-load reader 1, re-add book 10, then trigger multi-match lookup -> clears rows & shows dropdown.
+    fireEvent.change(lookupInput, { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+    await waitFor(() => {
+      expect(screen.getByTestId("txtMaCuonSach")).not.toBeDisabled();
+    });
+    fireEvent.change(screen.getByTestId("txtMaCuonSach"), { target: { value: "10" } });
+    fireEvent.click(screen.getByTestId("butThemSach"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rowSachMuon-10")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lstGoiYDocGia")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("rowSachMuon-10")).not.toBeInTheDocument();
+  });
+
+  it("MH14 unwraps DG005 prefix, validates return_date < borrow_date, and submits mixed Normal + Lost return (M6/LOW)", async () => {
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 5,
+          full_name: "Lê Minh Tâm",
+          birth_date: "1996-02-02",
+          card_created_date: createdIso,
+          card_expiry_date: expiryIso,
+          total_debt: 1000,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getReturnContextApi).mockResolvedValue({
+      reader: { id: 5, full_name: "Lê Minh Tâm", total_debt: 1000 },
+      active_loans: [
+        {
+          borrow_detail_id: 301,
+          copy_id: 41,
+          title: "Sách Bình Thường",
+          borrow_date: todayIso,
+          due_date: addDaysIso(todayIso, 4)!,
+          price: 20000,
+        },
+        {
+          borrow_detail_id: 302,
+          copy_id: 42,
+          title: "Sách Bị Mất",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+          price: 50000,
+        },
+      ],
+      params: { daily_fine_rate: 1000, compensation_rate: 1 },
+    });
+    vi.mocked(circulationApi.createReturnSlipApi).mockResolvedValue({
+      return_slip_id: 95,
+      reader_id: 5,
+      full_name: "Lê Minh Tâm",
+      return_date: todayIso,
+      applied_fine_rate: 1000,
+      period_fine_total: 56000,
+      new_total_debt: 57000,
+      items: [
+        {
+          borrow_detail_id: 301,
+          copy_id: 41,
+          title: "Sách Bình Thường",
+          borrow_date: todayIso,
+          due_date: addDaysIso(todayIso, 4)!,
+          borrow_days: 0,
+          late_days: 0,
+          return_condition: "Bình thường",
+          late_fine: 0,
+          compensation_amount: 0,
+          loss_record_id: null,
+        },
+        {
+          borrow_detail_id: 302,
+          copy_id: 42,
+          title: "Sách Bị Mất",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+          borrow_days: 10,
+          late_days: 6,
+          return_condition: "Mất",
+          late_fine: 6000,
+          compensation_amount: 50000,
+          loss_record_id: 31,
+        },
+      ],
+    });
+
+    renderAt("/circulation/returns/new");
+
+    fireEvent.change(await screen.findByTestId("cboTimDocGia"), {
+      target: { value: "DG005" },
+    });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(readersApi.lookupReadersApi).toHaveBeenCalledWith("5");
+      expect(screen.getByTestId("chkChonTra-41")).toBeInTheDocument();
+      expect(screen.getByTestId("chkChonTra-42")).toBeInTheDocument();
+    });
+
+    // Check copy 41 (borrowed today) and backdate dtpNgayTra to yesterday -> return_date < borrow_date error!
+    fireEvent.click(screen.getByTestId("chkChonTra-41"));
+    const yesterdayIso = addDaysIso(todayIso, -1)!;
+    fireEvent.change(screen.getByTestId("dtpNgayTra"), {
+      target: { value: formatDateVN(yesterdayIso) },
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Ngày trả không được trước ngày mượn"
+    );
+    expect(screen.getByTestId("butLapPhieuTra")).toBeDisabled();
+
+    // Restore return date to today, also check copy 42 as "Mất" -> mixed Normal + Lost return!
+    fireEvent.change(screen.getByTestId("dtpNgayTra"), {
+      target: { value: formatDateVN(todayIso) },
+    });
+    fireEvent.click(screen.getByTestId("chkChonTra-42"));
+    fireEvent.change(screen.getByTestId("cboTinhTrangTra-42"), {
+      target: { value: "Mất" },
+    });
+
+    expect(screen.getByTestId("lblTienPhatKyNay")).toHaveTextContent("56.000 đồng");
+    expect(screen.getByTestId("lblTongNoMoi")).toHaveTextContent("57.000 đồng");
+
+    fireEvent.click(screen.getByTestId("butLapPhieuTra"));
+    await waitFor(() => {
+      expect(circulationApi.createReturnSlipApi).toHaveBeenCalledWith({
+        reader_id: 5,
+        return_date: todayIso,
+        items: [
+          { copy_id: 41, return_condition: "Bình thường" },
+          { copy_id: 42, return_condition: "Mất" },
+        ],
+      });
+      expect(screen.getByTestId("lblMaPhieuTra")).toHaveTextContent("95");
+    });
+  });
+
+  it("MH16 unwraps DG005 prefix, locks input when total_debt === 0, and rejects negative/decimal amounts (M6/LOW)", async () => {
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 5,
+          full_name: "Độc Giả Không Nợ",
+          birth_date: "1994-01-01",
+          card_created_date: createdIso,
+          card_expiry_date: expiryIso,
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getFineContextApi).mockResolvedValueOnce({
+      reader_id: 5,
+      full_name: "Độc Giả Không Nợ",
+      total_debt: 0,
+      collection_date: todayIso,
+    });
+
+    const first = renderAt("/circulation/fines/new");
+
+    fireEvent.change(await screen.findByTestId("cboTimDocGia"), {
+      target: { value: "DG005" },
+    });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(readersApi.lookupReadersApi).toHaveBeenCalledWith("5");
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Độc giả hiện không có nợ tiền phạt"
+      );
+    });
+    expect(screen.getByTestId("numSoTienThu")).toBeDisabled();
+    expect(screen.getByTestId("butLapPhieuThu")).toBeDisabled();
+    first.unmount();
+
+    // Negative and decimal inputs rejected on a reader with debt.
+    vi.mocked(circulationApi.getFineContextApi).mockResolvedValueOnce({
+      reader_id: 8,
+      full_name: "Độc Giả Có Nợ",
+      total_debt: 5000,
+      collection_date: todayIso,
+    });
+
+    renderAt("/circulation/fines/new?readerId=8");
+    await waitFor(() => {
+      expect(screen.getByTestId("numSoTienThu")).not.toBeDisabled();
+    });
+
+    fireEvent.change(screen.getByTestId("numSoTienThu"), {
+      target: { value: "-1000" },
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "số nguyên dương lớn hơn 0"
+    );
+    expect(screen.getByTestId("butLapPhieuThu")).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("numSoTienThu"), {
+      target: { value: "1500.5" },
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "số nguyên dương lớn hơn 0"
+    );
+    expect(screen.getByTestId("butLapPhieuThu")).toBeDisabled();
   });
 });

@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
 from app.core.constants import FunctionId, Messages, SystemGroupName
 from app.core.errors import AppError
 from app.core.security import hash_password
@@ -18,7 +17,6 @@ from app.models import (
     BorrowSlip,
     CardRenewalSlip,
     FineReceipt,
-    GroupPermission,
     Reader,
     ReturnSlip,
     UserAccount,
@@ -27,49 +25,12 @@ from app.models import (
 from app.schemas.readers import RenewalCreateRequest
 from app.services import readers_service
 from app.services.readers_service import add_months_clamped, calculate_completed_age
-
-
-async def _login_admin(client: AsyncClient) -> None:
-    settings = get_settings()
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={
-            "username": settings.default_admin_username,
-            "password": settings.default_admin_password,
-        },
-    )
-    assert res.status_code == 200
-
-
-async def _create_and_login_custom_user(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    *,
-    username: str,
-    group_name: str,
-    function_ids: list[FunctionId],
-) -> None:
-    group = UserGroup(name=group_name)
-    db_session.add(group)
-    await db_session.flush()
-    for fid in function_ids:
-        db_session.add(GroupPermission(group_id=group.id, function_id=fid.value))
-    db_session.add(
-        UserAccount(
-            username=username,
-            group_id=group.id,
-            full_name=f"Nhân viên {username}",
-            password_hash=hash_password("pass12345"),
-        )
-    )
-    await db_session.commit()
-
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": "pass12345"},
-    )
-    assert res.status_code == 200
-
+from tests.helpers import (
+    create_and_login_custom_user as _create_and_login_custom_user,
+)
+from tests.helpers import (
+    login_admin as _login_admin,
+)
 
 # --- Pure Unit Tests: Formulas (2.1), (2.2) & Completed-Year Age ---
 
@@ -233,15 +194,16 @@ async def test_create_reader_validation_and_dynamic_thamso(client: AsyncClient) 
     first_reader_id = body["id"]
 
     # Boundary age 17 (day before 18th birthday) rejected; exact 18 accepted; exact 55 accepted;
-    # 56 rejected.
-    base_created = date(2026, 3, 15)
+    # 56 rejected. Use dynamic `ref_year = today.year - 1` so dates are always `<= today`.
+    ref_year = today.year - 1
+    base_created = date(ref_year, 3, 15)
     assert (
         await client.post(
             "/api/v1/readers",
             json={
                 "full_name": "Chưa đủ tuổi",
                 "reader_type_id": 1,
-                "birth_date": "2008-03-16",
+                "birth_date": date(ref_year - 18, 3, 16).isoformat(),
                 "address": "123 Lê Lợi",
                 "email": "young@example.com",
                 "card_created_date": base_created.isoformat(),
@@ -254,7 +216,7 @@ async def test_create_reader_validation_and_dynamic_thamso(client: AsyncClient) 
         json={
             "full_name": "Đủ 18 tuổi",
             "reader_type_id": 2,
-            "birth_date": "2008-03-15",
+            "birth_date": date(ref_year - 18, 3, 15).isoformat(),
             "address": "123 Lê Lợi",
             "email": "age18@example.com",
             "card_created_date": base_created.isoformat(),
@@ -267,7 +229,7 @@ async def test_create_reader_validation_and_dynamic_thamso(client: AsyncClient) 
         json={
             "full_name": "Đủ 55 tuổi",
             "reader_type_id": 1,
-            "birth_date": "1971-03-15",
+            "birth_date": date(ref_year - 55, 3, 15).isoformat(),
             "address": "123 Lê Lợi",
             "email": "age55@example.com",
             "card_created_date": base_created.isoformat(),
@@ -281,7 +243,7 @@ async def test_create_reader_validation_and_dynamic_thamso(client: AsyncClient) 
             json={
                 "full_name": "Quá 55 tuổi",
                 "reader_type_id": 1,
-                "birth_date": "1970-03-15",
+                "birth_date": date(ref_year - 56, 3, 15).isoformat(),
                 "address": "123 Lê Lợi",
                 "email": "age56@example.com",
                 "card_created_date": base_created.isoformat(),
@@ -295,7 +257,7 @@ async def test_create_reader_validation_and_dynamic_thamso(client: AsyncClient) 
         {
             "full_name": "Ngày tương lai",
             "reader_type_id": 1,
-            "birth_date": "2000-01-01",
+            "birth_date": date(ref_year - 25, 1, 1).isoformat(),
             "address": "TP.HCM",
             "email": "future@example.com",
             "card_created_date": tomorrow,
@@ -303,34 +265,34 @@ async def test_create_reader_validation_and_dynamic_thamso(client: AsyncClient) 
         {
             "full_name": "Sinh sau lập thẻ",
             "reader_type_id": 1,
-            "birth_date": "2026-03-20",
+            "birth_date": date(ref_year, 3, 20).isoformat(),
             "address": "TP.HCM",
             "email": "after@example.com",
-            "card_created_date": "2026-03-15",
+            "card_created_date": base_created.isoformat(),
         },
         {
             "full_name": "Email sai",
             "reader_type_id": 1,
-            "birth_date": "2000-01-01",
+            "birth_date": date(ref_year - 25, 1, 1).isoformat(),
             "address": "TP.HCM",
             "email": "not-an-email",
-            "card_created_date": "2026-03-15",
+            "card_created_date": base_created.isoformat(),
         },
         {
             "full_name": "Loại không tồn tại",
             "reader_type_id": 9999,
-            "birth_date": "2000-01-01",
+            "birth_date": date(ref_year - 25, 1, 1).isoformat(),
             "address": "TP.HCM",
             "email": "type@example.com",
-            "card_created_date": "2026-03-15",
+            "card_created_date": base_created.isoformat(),
         },
         {
             "full_name": "   ",
             "reader_type_id": 1,
-            "birth_date": "2000-01-01",
+            "birth_date": date(ref_year - 25, 1, 1).isoformat(),
             "address": "TP.HCM",
             "email": "blank@example.com",
-            "card_created_date": "2026-03-15",
+            "card_created_date": base_created.isoformat(),
         },
     ):
         assert (await client.post("/api/v1/readers", json=bad_payload)).status_code == 400
@@ -343,19 +305,20 @@ async def test_create_reader_validation_and_dynamic_thamso(client: AsyncClient) 
         )
     ).status_code == 200
 
+    age_16_created = date(ref_year, 1, 15)
     age_16_res = await client.post(
         "/api/v1/readers",
         json={
             "full_name": "Học sinh 16 tuổi",
             "reader_type_id": 1,
-            "birth_date": "2010-01-01",
+            "birth_date": date(ref_year - 16, 1, 1).isoformat(),
             "address": "TP.HCM",
             "email": "hs16@example.com",
-            "card_created_date": "2026-01-15",
+            "card_created_date": age_16_created.isoformat(),
         },
     )
     assert age_16_res.status_code == 201
-    assert age_16_res.json()["card_expiry_date"] == "2027-01-15"
+    assert age_16_res.json()["card_expiry_date"] == date(ref_year + 1, 1, 15).isoformat()
 
     # Historical card expiry remains untouched (2005-04-22).
     old_detail = await client.get(f"/api/v1/readers/{first_reader_id}")
@@ -612,16 +575,26 @@ async def test_renew_reader_card_flows_and_validations(client: AsyncClient) -> N
     await _login_admin(client)
     today = get_today()
 
-    # Create a reader born 1971-02-01 with card created 2025-01-15 (expired 2025-07-15).
+    # Anchor all test dates dynamically to `base_year = today.year - 2` so every date including
+    # `date(base_year + 1, 6, 1)` is strictly `<= today` regardless of machine clock.
+    base_year = today.year - 2
+    birth_date = date(base_year - 54, 2, 1)  # Age 53 on base_year-01-15; age 55 on (base+1)-06-01
+    created_date = date(base_year, 1, 15)
+    initial_expiry = date(base_year, 7, 15)
+    aug_31 = date(base_year, 8, 31)
+    clamped_feb_expiry = add_months_clamped(aug_31, 6)
+    dec_1 = date(base_year, 12, 1)
+    june_1_next = date(base_year + 1, 6, 1)
+
     created = await client.post(
         "/api/v1/readers",
         json={
             "full_name": "Phạm Văn Cường",
             "reader_type_id": 1,
-            "birth_date": "1971-02-01",
+            "birth_date": birth_date.isoformat(),
             "address": "45 Pasteur",
             "email": "cuong@example.com",
-            "card_created_date": "2025-01-15",
+            "card_created_date": created_date.isoformat(),
         },
     )
     assert created.status_code == 201
@@ -629,7 +602,7 @@ async def test_renew_reader_card_flows_and_validations(client: AsyncClient) -> N
 
     ctx = await client.get(f"/api/v1/readers/{rid}/renewal-context")
     assert ctx.status_code == 200
-    assert ctx.json()["reader"]["card_expiry_date"] == "2025-07-15"
+    assert ctx.json()["reader"]["card_expiry_date"] == initial_expiry.isoformat()
     assert ctx.json()["last_renewal_date"] is None
     assert ctx.json()["params"] == {
         "min_age": 18,
@@ -641,7 +614,10 @@ async def test_renew_reader_card_flows_and_validations(client: AsyncClient) -> N
     assert (
         await client.post(
             f"/api/v1/readers/{rid}/renewals",
-            json={"renewal_date": "2025-01-14", "confirmed": False},
+            json={
+                "renewal_date": (created_date - timedelta(days=1)).isoformat(),
+                "confirmed": False,
+            },
         )
     ).status_code == 400
     assert (
@@ -651,81 +627,88 @@ async def test_renew_reader_card_flows_and_validations(client: AsyncClient) -> N
         )
     ).status_code == 400
 
-    # Expired card renewal (2025-08-31 > 2025-07-15) succeeds without confirmation + clamps to Feb!
+    # Expired card renewal (Aug 31 > Jul 15) succeeds without confirmation + clamps to Feb!
     r1 = await client.post(
         f"/api/v1/readers/{rid}/renewals",
-        json={"renewal_date": "2025-08-31", "confirmed": False},
+        json={"renewal_date": aug_31.isoformat(), "confirmed": False},
     )
     assert r1.status_code == 201
-    assert r1.json()["old_expiry_date"] == "2025-07-15"
-    assert r1.json()["new_expiry_date"] == "2026-02-28"
+    assert r1.json()["old_expiry_date"] == initial_expiry.isoformat()
+    assert r1.json()["new_expiry_date"] == clamped_feb_expiry.isoformat()
 
-    # Cannot renew with a date earlier than last_renewal_date (2025-08-31).
+    # Cannot renew with a date earlier than last_renewal_date (Aug 31).
     assert (
         await client.post(
             f"/api/v1/readers/{rid}/renewals",
-            json={"renewal_date": "2025-08-30", "confirmed": True},
+            json={"renewal_date": (aug_31 - timedelta(days=1)).isoformat(), "confirmed": True},
         )
     ).status_code == 400
 
-    # Early renewal (2025-12-01 <= 2026-02-28) without confirmed=True returns 409 + days_lost!
+    # Early renewal (Dec 1 <= Feb end) without confirmed=True returns 409 + days_lost!
     early_unconfirmed = await client.post(
         f"/api/v1/readers/{rid}/renewals",
-        json={"renewal_date": "2025-12-01", "confirmed": False},
+        json={"renewal_date": dec_1.isoformat(), "confirmed": False},
     )
     assert early_unconfirmed.status_code == 409
     assert early_unconfirmed.json()["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
-    assert early_unconfirmed.json()["details"]["old_expiry_date"] == "2026-02-28"
-    assert early_unconfirmed.json()["details"]["new_expiry_date"] == "2026-06-01"
-    assert early_unconfirmed.json()["details"]["days_lost"] == (
-        date(2026, 2, 28) - date(2025, 12, 1)
-    ).days
+    assert early_unconfirmed.json()["details"]["old_expiry_date"] == clamped_feb_expiry.isoformat()
+    assert early_unconfirmed.json()["details"]["new_expiry_date"] == june_1_next.isoformat()
+    assert early_unconfirmed.json()["details"]["days_lost"] == (clamped_feb_expiry - dec_1).days
 
-    # Confirming early renewal succeeds and updates DOCGIA.NgayHetHan.
+    # Confirming early renewal with matching expected_old_expiry_date succeeds.
     early_confirmed = await client.post(
         f"/api/v1/readers/{rid}/renewals",
-        json={"renewal_date": "2025-12-01", "confirmed": True},
+        json={
+            "renewal_date": dec_1.isoformat(),
+            "confirmed": True,
+            "expected_old_expiry_date": clamped_feb_expiry.isoformat(),
+        },
     )
     assert early_confirmed.status_code == 201
-    assert early_confirmed.json()["old_expiry_date"] == "2026-02-28"
-    assert early_confirmed.json()["new_expiry_date"] == "2026-06-01"
+    assert early_confirmed.json()["old_expiry_date"] == clamped_feb_expiry.isoformat()
+    assert early_confirmed.json()["new_expiry_date"] == june_1_next.isoformat()
 
     # Boundary: renewal_date == old_expiry_date still requires confirmation (days_lost=0).
     same_day = await client.post(
         f"/api/v1/readers/{rid}/renewals",
-        json={"renewal_date": "2026-06-01", "confirmed": False},
+        json={"renewal_date": june_1_next.isoformat(), "confirmed": False},
     )
     assert same_day.status_code == 409
     assert same_day.json()["details"]["days_lost"] == 0
 
-    # "QĐ2" age bound check: lower max_age to 54 so reader born 1971-02-01 (age 55 on 2026-06-01)
-    # is rejected on renewal!
+    # "QĐ2" age bound check: lower max_age to 54 so reader (age 55 on june_1_next) is rejected!
     assert (await client.put("/api/v1/settings", json={"TuoiToiDa": 54})).status_code == 200
     age_rejected = await client.post(
         f"/api/v1/readers/{rid}/renewals",
-        json={"renewal_date": "2026-06-01", "confirmed": True},
+        json={"renewal_date": june_1_next.isoformat(), "confirmed": True},
     )
     assert age_rejected.status_code == 400
     assert age_rejected.json()["code"] == "INVALID_READER_AGE"
 
 
-async def test_concurrent_card_renewals_serialize_and_detect_early_renewal(
+async def test_concurrent_card_renewals_serialize_and_detect_non_extension(
     migrate_test_database: str,
     db_session: AsyncSession,
 ) -> None:
-    """Two simultaneous unconfirmed renewals on an expired card must allow ONLY one directly.
+    """Two simultaneous same-day renewals serialize on `DOCGIA FOR UPDATE` (H3 Option 1A).
 
-    The second transaction blocks on `DOCGIA FOR UPDATE`, reads the first worker's updated
-    `NgayHetHan`, detects `NgayGiaHan <= NgayHetHanCu`, and returns 409 confirmation required.
+    The winner extends the expired card; the loser reads the winner's committed `NgayHetHan`,
+    computes `new_expiry_date == old_expiry_date`, and receives `400 RENEWAL_NOT_EXTENDING`.
     """
+    today = get_today()
+    card_created = today - timedelta(days=300)
+    initial_expiry = add_months_clamped(card_created, 6)
+    renewal_day = today
+    expected_new_expiry = add_months_clamped(renewal_day, 6)
+
     reader = Reader(
         full_name="Độc giả gia hạn đồng thời",
         reader_type_id=1,
-        birth_date=date(1998, 5, 10),
+        birth_date=date(today.year - 28, 5, 10),
         address="TP.HCM",
         email="concurrent@example.com",
-        card_created_date=date(2025, 1, 1),
-        card_expiry_date=date(2025, 7, 1),
+        card_created_date=card_created,
+        card_expiry_date=initial_expiry,
         total_debt=Decimal("0"),
     )
     db_session.add(reader)
@@ -739,32 +722,34 @@ async def test_concurrent_card_renewals_serialize_and_detect_early_renewal(
         expire_on_commit=False,
         autoflush=False,
     )
+    barrier = asyncio.Barrier(2)
 
-    async def attempt_unconfirmed_renewal() -> tuple[str, str]:
+    async def attempt_same_day_renewal() -> tuple[str, str]:
         async with session_factory() as session:
+            await barrier.wait()
             try:
                 res = await readers_service.renew_reader_card(
                     session,
                     reader_id,
-                    RenewalCreateRequest(renewal_date=date(2026, 2, 1), confirmed=False),
+                    RenewalCreateRequest(renewal_date=renewal_day, confirmed=False),
                 )
                 return ("created", res.new_expiry_date.isoformat())
             except AppError as exc:
-                assert exc.status_code == 409
-                assert exc.code == "RENEWAL_CONFIRMATION_REQUIRED"
-                return ("needs_confirm", str(exc.details["old_expiry_date"]))
+                assert exc.status_code == 400
+                assert exc.code == "RENEWAL_NOT_EXTENDING"
+                return ("not_extending", str(exc.details["old_expiry_date"]))
 
     try:
         outcomes = await asyncio.gather(
-            attempt_unconfirmed_renewal(),
-            attempt_unconfirmed_renewal(),
+            attempt_same_day_renewal(),
+            attempt_same_day_renewal(),
         )
         assert sorted(outcomes) == [
-            ("created", "2026-08-01"),
-            ("needs_confirm", "2026-08-01"),
+            ("created", expected_new_expiry.isoformat()),
+            ("not_extending", expected_new_expiry.isoformat()),
         ]
 
-        # Exactly 1 renewal slip persisted, and DOCGIA.NgayHetHan == 2026-08-01.
+        # Exactly 1 renewal slip persisted, and DOCGIA.NgayHetHan == expected_new_expiry.
         async with session_factory() as verify_session:
             slips = (
                 await verify_session.scalars(
@@ -772,11 +757,109 @@ async def test_concurrent_card_renewals_serialize_and_detect_early_renewal(
                 )
             ).all()
             assert len(slips) == 1
-            assert slips[0].old_expiry_date == date(2025, 7, 1)
-            assert slips[0].new_expiry_date == date(2026, 8, 1)
+            assert slips[0].old_expiry_date == initial_expiry
+            assert slips[0].new_expiry_date == expected_new_expiry
 
             refreshed = await verify_session.get(Reader, reader_id)
             assert refreshed is not None
-            assert refreshed.card_expiry_date == date(2026, 8, 1)
+            assert refreshed.card_expiry_date == expected_new_expiry
+    finally:
+        await engine.dispose()
+
+
+async def test_concurrent_card_renewals_detect_stale_confirmation_409(
+    migrate_test_database: str,
+    db_session: AsyncSession,
+) -> None:
+    """Concurrent renewal changing `old_expiry_date` forces `409 RENEWAL_CONFIRMATION_REQUIRED`.
+
+    Worker 1 acquires `DOCGIA FOR UPDATE` and renews on `today - 15 days`. Worker 2 contends on
+    the same row with `confirmed=True`, a later `renewal_date = today` (which still extends),
+    and the stale `expected_old_expiry_date` -> MUST receive `409 RENEWAL_CONFIRMATION_REQUIRED`
+    carrying Worker 1's committed `new_expiry_date` as the latest `old_expiry_date`.
+    """
+    today = get_today()
+    card_created = today - timedelta(days=300)
+    initial_expiry = add_months_clamped(card_created, 6)
+    first_renewal_day = today - timedelta(days=15)
+    first_new_expiry = add_months_clamped(first_renewal_day, 6)
+    second_renewal_day = today
+    second_new_expiry = add_months_clamped(second_renewal_day, 6)
+
+    reader = Reader(
+        full_name="Độc giả xác nhận gia hạn đồng thời",
+        reader_type_id=1,
+        birth_date=date(today.year - 28, 5, 10),
+        address="TP.HCM",
+        email="concurrent_confirm@example.com",
+        card_created_date=card_created,
+        card_expiry_date=initial_expiry,
+        total_debt=Decimal("0"),
+    )
+    db_session.add(reader)
+    await db_session.commit()
+    reader_id = reader.id
+
+    engine = create_async_engine(migrate_test_database, poolclass=NullPool)
+    session_factory = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+    lock_acquired = asyncio.Event()
+
+    async def worker_first_locks_and_renews() -> str:
+        async with session_factory() as session:
+            # Acquire `DOCGIA FOR UPDATE` first so worker 2 genuinely blocks on the row lock.
+            locked = await session.scalar(
+                select(Reader).where(Reader.id == reader_id).with_for_update()
+            )
+            assert locked is not None
+            lock_acquired.set()
+            await asyncio.sleep(0.05)
+            res = await readers_service.renew_reader_card(
+                session,
+                reader_id,
+                RenewalCreateRequest(renewal_date=first_renewal_day, confirmed=False),
+            )
+            return res.new_expiry_date.isoformat()
+
+    async def worker_stale_confirmed_renewal() -> tuple[int, str, dict]:
+        await lock_acquired.wait()
+        async with session_factory() as session:
+            try:
+                await readers_service.renew_reader_card(
+                    session,
+                    reader_id,
+                    RenewalCreateRequest(
+                        renewal_date=second_renewal_day,
+                        confirmed=True,
+                        expected_old_expiry_date=initial_expiry,
+                    ),
+                )
+            except AppError as exc:
+                return exc.status_code, exc.code, exc.details
+            raise AssertionError("Expected stale confirmation to fail with 409")
+
+    try:
+        first_result, second_result = await asyncio.gather(
+            worker_first_locks_and_renews(),
+            worker_stale_confirmed_renewal(),
+        )
+        assert first_result == first_new_expiry.isoformat()
+        status_code, err_code, details = second_result
+        assert status_code == 409
+        assert err_code == "RENEWAL_CONFIRMATION_REQUIRED"
+        assert details["old_expiry_date"] == first_new_expiry.isoformat()
+        assert details["new_expiry_date"] == second_new_expiry.isoformat()
+
+        async with session_factory() as verify_session:
+            slips = (
+                await verify_session.scalars(
+                    select(CardRenewalSlip).where(CardRenewalSlip.reader_id == reader_id)
+                )
+            ).all()
+            assert len(slips) == 1
     finally:
         await engine.dispose()

@@ -237,4 +237,218 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       "Không tìm thấy tác giả phù hợp"
     );
   });
+
+  it("MH26 clears stale add-success banner when searching a non-matching term (M8) and normalizes NFD/spaces (M1/H1)", async () => {
+    const nfdAuthor = "  Nguye\u0302\u0303n   Nha\u0323\u0302t   A\u0301nh  ";
+    const nfcAuthor = "Nguyễn Nhật Ánh";
+
+    vi.mocked(settingsApi.listCatalogApi).mockResolvedValue({
+      items: [{ id: 1, name: "Nam Cao" }],
+    });
+    vi.mocked(settingsApi.createCatalogItemApi).mockResolvedValue({
+      id: 2,
+      name: nfcAuthor,
+    });
+
+    renderAt("/settings/authors");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblTacGia")).toHaveTextContent("Nam Cao");
+    });
+
+    // Add author with NFD characters and extra internal spaces -> M1 + H1 normalized.
+    fireEvent.change(screen.getByTestId("txtTenTacGiaMoi"), {
+      target: { value: nfdAuthor },
+    });
+    fireEvent.click(screen.getByTestId("butThemTacGia"));
+
+    await waitFor(() => {
+      expect(settingsApi.createCatalogItemApi).toHaveBeenCalledWith(
+        "authors",
+        nfcAuthor
+      );
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Đã thêm tác giả mới"
+      );
+    });
+
+    // M8: typing a non-matching search term immediately clears stale success banner and shows no-match notice.
+    fireEvent.change(screen.getByTestId("txtTimTacGia"), {
+      target: { value: "không có ai tên này" },
+    });
+    expect(screen.getByTestId("lblThongBao")).not.toHaveTextContent(
+      "Đã thêm tác giả mới"
+    );
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Không tìm thấy tác giả phù hợp"
+    );
+  });
+
+  it("MH23–MH25 manages Genres CRUD (add, edit with M1/H1 normalization, delete, and ON DELETE RESTRICT)", async () => {
+    const nfdGenreAdd = "  Khoa   Ho\u0323c   Tu\u031b\u0323   Nhie\u0302n  ";
+    const nfcGenreAdd = "Khoa Học Tự Nhiên";
+    const nfdGenreEdit = "  Va\u0306n   Ho\u0323c   Vie\u0323\u0302t   Nam  ";
+    const nfcGenreEdit = "Văn Học Việt Nam";
+
+    vi.mocked(settingsApi.listCatalogApi).mockResolvedValue({
+      items: [
+        { id: 1, name: "A" },
+        { id: 2, name: "B" },
+      ],
+    });
+    vi.mocked(settingsApi.createCatalogItemApi).mockResolvedValue({
+      id: 3,
+      name: nfcGenreAdd,
+    });
+    vi.mocked(settingsApi.getCatalogItemApi)
+      .mockResolvedValueOnce({ id: 1, name: "A", reference_count: 4 })
+      .mockResolvedValueOnce({ id: 1, name: "A", reference_count: 4 })
+      .mockResolvedValueOnce({ id: 2, name: "B", reference_count: 0 });
+    vi.mocked(settingsApi.updateCatalogItemApi).mockResolvedValue({
+      id: 1,
+      name: nfcGenreEdit,
+    });
+    vi.mocked(settingsApi.deleteCatalogItemApi).mockResolvedValue({
+      message: "Xóa thể loại thành công",
+    });
+
+    // MH23: list + inline add with collapsed spaces and NFC normalization.
+    const mh23 = renderAt("/settings/genres");
+    await waitFor(() => {
+      expect(screen.getByTestId("tblTheLoai")).toHaveTextContent("A");
+    });
+
+    fireEvent.change(screen.getByTestId("txtTenTheLoaiMoi"), {
+      target: { value: nfdGenreAdd },
+    });
+    fireEvent.click(screen.getByTestId("butThemTheLoai"));
+
+    await waitFor(() => {
+      expect(settingsApi.createCatalogItemApi).toHaveBeenCalledWith(
+        "genres",
+        nfcGenreAdd
+      );
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Đã thêm thể loại mới"
+      );
+    });
+    mh23.unmount();
+
+    // MH24: edit genre name with collapsed spaces + NFC -> redirects to MH23 with flash.
+    const mh24 = renderAt("/settings/genres/1/edit");
+    await waitFor(() => {
+      expect(screen.getByTestId("txtTenTheLoai")).toHaveValue("A");
+    });
+
+    fireEvent.change(screen.getByTestId("txtTenTheLoai"), {
+      target: { value: nfdGenreEdit },
+    });
+    fireEvent.click(screen.getByTestId("butLuu"));
+
+    await waitFor(() => {
+      expect(settingsApi.updateCatalogItemApi).toHaveBeenCalledWith(
+        "genres",
+        1,
+        nfcGenreEdit
+      );
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Cập nhật thể loại thành công"
+      );
+    });
+    mh24.unmount();
+
+    // MH25 (blocked): referenced genre disables confirm delete button (ON DELETE RESTRICT).
+    const mh25Blocked = renderAt("/settings/genres/1/delete");
+    await waitFor(() => {
+      expect(screen.getByTestId("lblSoDauSachThamChieu")).toHaveTextContent("4");
+    });
+    expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
+    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    mh25Blocked.unmount();
+
+    // MH25 (allowed): unreferenced genre deletes cleanly and redirects to MH23.
+    renderAt("/settings/genres/2/delete");
+    await waitFor(() => {
+      expect(screen.getByTestId("lblSoDauSachThamChieu")).toHaveTextContent("0");
+    });
+    expect(screen.getByTestId("butXacNhanXoa")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("butXacNhanXoa"));
+
+    await waitFor(() => {
+      expect(settingsApi.deleteCatalogItemApi).toHaveBeenCalledWith("genres", 2);
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Xóa thể loại thành công"
+      );
+    });
+  });
+
+  it("MH27–MH28 edits author with M1/H1 normalization and enforces ON DELETE RESTRICT / successful delete", async () => {
+    const nfdUpdated = "  To\u0302   Hoa\u0300i  ";
+    const nfcUpdated = "Tô Hoài";
+
+    vi.mocked(settingsApi.listCatalogApi).mockResolvedValue({
+      items: [
+        { id: 1, name: "Nam Cao" },
+        { id: 2, name: "Tác giả chưa gán" },
+      ],
+    });
+    vi.mocked(settingsApi.getCatalogItemApi)
+      .mockResolvedValueOnce({ id: 1, name: "Nam Cao", reference_count: 2 })
+      .mockResolvedValueOnce({ id: 1, name: "Nam Cao", reference_count: 2 })
+      .mockResolvedValueOnce({ id: 2, name: "Tác giả chưa gán", reference_count: 0 });
+    vi.mocked(settingsApi.updateCatalogItemApi).mockResolvedValue({
+      id: 1,
+      name: nfcUpdated,
+    });
+    vi.mocked(settingsApi.deleteCatalogItemApi).mockResolvedValue({
+      message: "Xóa tác giả thành công",
+    });
+
+    // MH27: edit author name.
+    const mh27 = renderAt("/settings/authors/1/edit");
+    await waitFor(() => {
+      expect(screen.getByTestId("txtTenTacGia")).toHaveValue("Nam Cao");
+    });
+
+    fireEvent.change(screen.getByTestId("txtTenTacGia"), {
+      target: { value: nfdUpdated },
+    });
+    fireEvent.click(screen.getByTestId("butLuu"));
+
+    await waitFor(() => {
+      expect(settingsApi.updateCatalogItemApi).toHaveBeenCalledWith(
+        "authors",
+        1,
+        nfcUpdated
+      );
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Cập nhật tác giả thành công"
+      );
+    });
+    mh27.unmount();
+
+    // MH28 (blocked): referenced author disables deletion.
+    const mh28Blocked = renderAt("/settings/authors/1/delete");
+    await waitFor(() => {
+      expect(screen.getByTestId("lblSoDauSachThamChieu")).toHaveTextContent("2");
+    });
+    expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
+    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    mh28Blocked.unmount();
+
+    // MH28 (allowed): unreferenced author deletes cleanly and redirects to MH26.
+    renderAt("/settings/authors/2/delete");
+    await waitFor(() => {
+      expect(screen.getByTestId("lblSoDauSachThamChieu")).toHaveTextContent("0");
+    });
+    expect(screen.getByTestId("butXacNhanXoa")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("butXacNhanXoa"));
+
+    await waitFor(() => {
+      expect(settingsApi.deleteCatalogItemApi).toHaveBeenCalledWith("authors", 2);
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Xóa tác giả thành công"
+      );
+    });
+  });
 });

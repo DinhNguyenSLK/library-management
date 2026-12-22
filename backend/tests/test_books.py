@@ -10,22 +10,17 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
 from app.core.constants import BookCopyStatus, FunctionId, Messages, ParamKey
 from app.core.errors import AppError
-from app.core.security import hash_password
 from app.core.timezone import get_today
 from app.models import (
     BookCopy,
     BookEdition,
     BorrowDetail,
     BorrowSlip,
-    GroupPermission,
     LossDamageRecord,
     Reader,
     ReturnSlip,
-    UserAccount,
-    UserGroup,
 )
 from app.schemas.books import (
     BookReceiptCreateRequest,
@@ -37,49 +32,12 @@ from app.services.books_service import (
     normalize_collapsed_whitespace,
     validate_publish_year_rule,
 )
-
-
-async def _login_admin(client: AsyncClient) -> None:
-    settings = get_settings()
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={
-            "username": settings.default_admin_username,
-            "password": settings.default_admin_password,
-        },
-    )
-    assert res.status_code == 200
-
-
-async def _create_and_login_custom_user(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    *,
-    username: str,
-    group_name: str,
-    function_ids: list[FunctionId],
-) -> None:
-    group = UserGroup(name=group_name)
-    db_session.add(group)
-    await db_session.flush()
-    for fid in function_ids:
-        db_session.add(GroupPermission(group_id=group.id, function_id=fid.value))
-    db_session.add(
-        UserAccount(
-            username=username,
-            group_id=group.id,
-            full_name=f"Nhân viên {username}",
-            password_hash=hash_password("pass12345"),
-        )
-    )
-    await db_session.commit()
-
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": "pass12345"},
-    )
-    assert res.status_code == 200
-
+from tests.helpers import (
+    create_and_login_custom_user as _create_and_login_custom_user,
+)
+from tests.helpers import (
+    login_admin as _login_admin,
+)
 
 # --- Pure Unit Tests: Normalization & Formula (2.3) ---
 

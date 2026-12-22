@@ -269,13 +269,13 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
 
     // Add author 1.
     fireEvent.focus(screen.getByTestId("cboChonTacGia"));
-    fireEvent.click(screen.getByTestId("cboChonTacGia-option-1"));
+    fireEvent.click(await screen.findByTestId("cboChonTacGia-option-1"));
     expect(screen.getByTestId("butThemTacGiaVaoDS")).not.toBeDisabled();
     fireEvent.click(screen.getByTestId("butThemTacGiaVaoDS"));
 
     // Attempting to add author 1 again shows duplicate error.
     fireEvent.focus(screen.getByTestId("cboChonTacGia"));
-    fireEvent.click(screen.getByTestId("cboChonTacGia-option-1"));
+    fireEvent.click(await screen.findByTestId("cboChonTacGia-option-1"));
     fireEvent.click(screen.getByTestId("butThemTacGiaVaoDS"));
     expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
       "Tác giả đã tồn tại trong danh sách"
@@ -283,7 +283,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
 
     // Add author 2 and save.
     fireEvent.focus(screen.getByTestId("cboChonTacGia"));
-    fireEvent.click(screen.getByTestId("cboChonTacGia-option-2"));
+    fireEvent.click(await screen.findByTestId("cboChonTacGia-option-2"));
     fireEvent.click(screen.getByTestId("butThemTacGiaVaoDS"));
     fireEvent.click(screen.getByTestId("butLuuDauSach"));
 
@@ -460,7 +460,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       target: { value: "20/10/2025" },
     });
     fireEvent.focus(screen.getByTestId("cboDauSach"));
-    fireEvent.click(screen.getByTestId("cboDauSach-option-4"));
+    fireEvent.click(await screen.findByTestId("cboDauSach-option-4"));
     fireEvent.change(screen.getByTestId("txtNhaXuatBan"), {
       target: { value: "NXB Trẻ" },
     });
@@ -485,7 +485,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
     });
     fireEvent.change(screen.getByTestId("cboTheLoai"), { target: { value: "1" } });
     fireEvent.focus(screen.getByTestId("cboChonTacGia"));
-    fireEvent.click(screen.getByTestId("cboChonTacGia-option-2"));
+    fireEvent.click(await screen.findByTestId("cboChonTacGia-option-2"));
     fireEvent.click(screen.getByTestId("butThemTacGiaVaoDS"));
     fireEvent.click(screen.getByTestId("butLuuDauSach"));
 
@@ -501,5 +501,148 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       expect(screen.getByTestId("dtpNgayNhap")).toHaveValue("20/10/2025");
       expect(screen.getByTestId("cboDauSach")).toHaveValue("#9 – Kỹ Thuật Lập Trình");
     });
+  });
+
+  it("MH09 unwraps CS/MS prefix IDs and supports SearchableCombobox ArrowDown/ArrowUp keyboard navigation (M6/UX)", async () => {
+    vi.mocked(booksApi.searchBookCopiesApi).mockResolvedValue({ total: 0, items: [] });
+
+    renderAt("/books");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("txtMaCuonSach")).toBeInTheDocument();
+    });
+
+    // CS prefix unwraps to copy_id: 76.
+    fireEvent.change(screen.getByTestId("txtMaCuonSach"), {
+      target: { value: "CS076" },
+    });
+    fireEvent.click(screen.getByTestId("butTimKiem"));
+
+    await waitFor(() => {
+      expect(booksApi.searchBookCopiesApi).toHaveBeenLastCalledWith({
+        copy_id: 76,
+      });
+    });
+
+    // MS prefix also unwraps to copy_id: 76, and SearchableCombobox keyboard navigation selects an author.
+    fireEvent.change(screen.getByTestId("txtMaCuonSach"), {
+      target: { value: "ms0076" },
+    });
+    const authorCombo = screen.getByTestId("cboTacGia");
+    fireEvent.focus(authorCombo);
+    // Entry 0 = all, Entry 1 = author 1 ("Hồ Thanh Phong"), Entry 2 = author 2 ("Nguyễn Nhật Ánh").
+    fireEvent.keyDown(authorCombo, { key: "ArrowDown" });
+    expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-all");
+    fireEvent.keyDown(authorCombo, { key: "ArrowDown" });
+    expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-1");
+    fireEvent.keyDown(authorCombo, { key: "ArrowDown" });
+    expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-2");
+    fireEvent.keyDown(authorCombo, { key: "ArrowUp" });
+    expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-1");
+    fireEvent.keyDown(authorCombo, { key: "Enter" });
+
+    expect(authorCombo).toHaveValue("Hồ Thanh Phong");
+
+    fireEvent.click(screen.getByTestId("butTimKiem"));
+    await waitFor(() => {
+      expect(booksApi.searchBookCopiesApi).toHaveBeenLastCalledWith({
+        copy_id: 76,
+        author_id: 1,
+      });
+    });
+  });
+
+  it("MH12 blocks case-insensitive duplicate editions (H5), normalizes NFD title/publisher (H1), and preserves modified dtpNgayNhap with 0 lines (LOW)", async () => {
+    const nfdTitle = "Nha\u0323\u0302p   Mo\u0302n   Thu\u031b\u0323c Ha\u0300nh";
+    const nfcTitle = "Nhập Môn Thực Hành";
+    const nfdPublisher = "NXB   Tre\u0309";
+    const nfcPublisher = "NXB Trẻ";
+
+    vi.mocked(booksApi.listBookTitlesApi).mockResolvedValue({
+      items: [
+        {
+          id: 4,
+          title: "CNPM",
+          genre_id: 1,
+          genre_name: "A",
+          authors: [{ id: 1, name: "Hồ Thanh Phong" }],
+        },
+      ],
+    });
+    vi.mocked(booksApi.createBookTitleApi).mockResolvedValue({
+      id: 12,
+      title: nfcTitle,
+      genre_id: 1,
+      genre_name: "A",
+      authors: [{ id: 1, name: "Hồ Thanh Phong" }],
+    });
+
+    // Step 1: LOW — modify dtpNgayNhap with 0 lines -> jump to MH11 -> create NFD title -> return preserves date!
+    renderAt("/books/receipts/new");
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayNhap")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("dtpNgayNhap"), {
+      target: { value: "15/09/2025" },
+    });
+    fireEvent.click(screen.getByTestId("butThemDauSachNhanh"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("txtTenDauSach")).toBeInTheDocument();
+    });
+
+    // H1: NFD title normalized to NFC + collapsed spaces before POST.
+    fireEvent.change(screen.getByTestId("txtTenDauSach"), {
+      target: { value: `  ${nfdTitle}  ` },
+    });
+    fireEvent.change(screen.getByTestId("cboTheLoai"), { target: { value: "1" } });
+    fireEvent.focus(screen.getByTestId("cboChonTacGia"));
+    fireEvent.click(await screen.findByTestId("cboChonTacGia-option-1"));
+    fireEvent.click(screen.getByTestId("butThemTacGiaVaoDS"));
+    fireEvent.click(screen.getByTestId("butLuuDauSach"));
+
+    await waitFor(() => {
+      expect(booksApi.createBookTitleApi).toHaveBeenCalledWith({
+        title: nfcTitle,
+        genre_id: 1,
+        author_ids: [1],
+      });
+    });
+
+    fireEvent.click(screen.getByTestId("butQuayLai"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayNhap")).toHaveValue("15/09/2025");
+    });
+
+    // Step 2: H1 + H5 — add edition with NFD publisher "NXB   Tre\u0309", then reject lowercase "nxb trẻ".
+    fireEvent.focus(screen.getByTestId("cboDauSach"));
+    fireEvent.click(await screen.findByTestId("cboDauSach-option-4"));
+    fireEvent.change(screen.getByTestId("txtNhaXuatBan"), {
+      target: { value: nfdPublisher },
+    });
+    fireEvent.change(screen.getByTestId("numNamXuatBan"), { target: { value: "2024" } });
+    fireEvent.change(screen.getByTestId("numTriGia"), { target: { value: "30000" } });
+    fireEvent.change(screen.getByTestId("numSoLuongNhap"), { target: { value: "2" } });
+    fireEvent.click(screen.getByTestId("butThemDongNhap"));
+
+    expect(screen.getByTestId("rowChiTietNhap-1")).toHaveTextContent(nfcPublisher);
+
+    // Attempt to add duplicate edition differing only in publisher casing ("nxb trẻ").
+    fireEvent.focus(screen.getByTestId("cboDauSach"));
+    fireEvent.click(await screen.findByTestId("cboDauSach-option-4"));
+    fireEvent.change(screen.getByTestId("txtNhaXuatBan"), {
+      target: { value: "nxb trẻ" },
+    });
+    fireEvent.change(screen.getByTestId("numNamXuatBan"), { target: { value: "2024" } });
+    fireEvent.change(screen.getByTestId("numTriGia"), { target: { value: "30000" } });
+    fireEvent.change(screen.getByTestId("numSoLuongNhap"), { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("butThemDongNhap"));
+
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "đã tồn tại trên phiếu nhập này"
+    );
+    expect(screen.queryByTestId("rowChiTietNhap-2")).not.toBeInTheDocument();
   });
 });

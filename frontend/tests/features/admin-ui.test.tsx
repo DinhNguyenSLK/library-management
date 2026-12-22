@@ -6,6 +6,7 @@ import { AppRouter } from "@/app/router";
 import { AuthProvider } from "@/features/auth/context/AuthContext";
 import * as authApi from "@/features/auth/api/auth-api";
 import * as adminApi from "@/features/admin/api/admin-api";
+import { ApiError } from "@/lib/api-client";
 
 vi.mock("@/features/auth/api/auth-api");
 vi.mock("@/features/admin/api/admin-api", async (importOriginal) => {
@@ -256,22 +257,250 @@ describe("Phase 2 Accounts & RBAC screens (MH29–MH36)", () => {
     expect(authApi.getMeApi).toHaveBeenCalledTimes(2);
   });
 
-  it("MH36 blocks non-empty group deletion and allows empty custom group deletion", async () => {
-    vi.mocked(adminApi.getGroupDetailApi).mockResolvedValue({
-      id: 2,
-      name: "Thủ thư",
-      account_count: 1,
-      is_admin_group: false,
-      is_current_user_group: false,
-      permission_ids: [1, 2, 3],
+  it("MH36 blocks non-empty group deletion and deletes empty custom group cleanly", async () => {
+    vi.mocked(adminApi.getGroupDetailApi)
+      .mockResolvedValueOnce({
+        id: 2,
+        name: "Thủ thư",
+        account_count: 1,
+        is_admin_group: false,
+        is_current_user_group: false,
+        permission_ids: [1, 2, 3],
+      })
+      .mockResolvedValueOnce({
+        id: 3,
+        name: "Nhóm rỗng",
+        account_count: 0,
+        is_admin_group: false,
+        is_current_user_group: false,
+        permission_ids: [],
+      });
+    vi.mocked(adminApi.deleteGroupApi).mockResolvedValue({
+      message: "Xóa nhóm người dùng thành công",
     });
 
-    renderAt("/admin/groups/2/delete");
+    // Non-empty group 2 is blocked by ON DELETE RESTRICT.
+    const blockedRender = renderAt("/admin/groups/2/delete");
 
     await waitFor(() => {
       expect(screen.getByTestId("lblSoTaiKhoanThuocNhom")).toHaveTextContent("1");
     });
     expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
     expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    blockedRender.unmount();
+
+    // Empty custom group 3 enables delete, calls deleteGroupApi(3), and redirects to MH33 with flash.
+    renderAt("/admin/groups/3/delete");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblSoTaiKhoanThuocNhom")).toHaveTextContent("0");
+    });
+    expect(screen.getByTestId("butXacNhanXoa")).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("butXacNhanXoa"));
+
+    await waitFor(() => {
+      expect(adminApi.deleteGroupApi).toHaveBeenCalledWith(3);
+      expect(screen.getByTestId("tblDanhSachNhom")).toBeInTheDocument();
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Xóa nhóm người dùng thành công"
+      );
+    });
+  });
+
+  it("MH34 creates user group with M1/H1 whitespace collapse and handles 409 duplicate error", async () => {
+    const nfdGroup = "  Nho\u0301m   Kie\u0302\u0309m   Toa\u0301n  ";
+    const nfcGroup = "Nhóm Kiểm Toán";
+
+    vi.mocked(adminApi.createGroupApi)
+      .mockRejectedValueOnce(
+        new ApiError(409, "GROUP_DUPLICATE", "Tên nhóm người dùng đã tồn tại")
+      )
+      .mockResolvedValueOnce({
+        id: 4,
+        name: nfcGroup,
+        account_count: 0,
+      });
+
+    renderAt("/admin/groups/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblGhiChuQuyen")).toBeInTheDocument();
+    });
+
+    // Duplicate group 409 shows error banner on MH34 without redirecting.
+    fireEvent.change(screen.getByTestId("txtTenNhom"), {
+      target: { value: "Thủ thư" },
+    });
+    fireEvent.click(screen.getByTestId("butTaoNhom"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Tên nhóm người dùng đã tồn tại"
+      );
+    });
+
+    // Valid name with NFD + extra internal spaces -> normalized to NFC single-spaced -> redirects to MH33.
+    fireEvent.change(screen.getByTestId("txtTenNhom"), {
+      target: { value: nfdGroup },
+    });
+    fireEvent.click(screen.getByTestId("butTaoNhom"));
+
+    await waitFor(() => {
+      expect(adminApi.createGroupApi).toHaveBeenCalledWith(nfcGroup);
+      expect(screen.getByTestId("tblDanhSachNhom")).toBeInTheDocument();
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Đã thêm nhóm người dùng mới"
+      );
+    });
+  });
+
+  it("MH30 rejects '.', '..', backslash usernames (M2) and >128-char passwords (M5)", async () => {
+    renderAt("/admin/accounts/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cboNhomNguoiDung")).toHaveTextContent("Thủ thư");
+    });
+
+    fireEvent.change(screen.getByTestId("txtHoTen"), { target: { value: "Nguyễn Văn X" } });
+    fireEvent.change(screen.getByTestId("cboNhomNguoiDung"), { target: { value: "2" } });
+    fireEvent.change(screen.getByTestId("txtMatKhau"), { target: { value: "validpass1" } });
+    fireEvent.change(screen.getByTestId("txtXacNhanMatKhau"), {
+      target: { value: "validpass1" },
+    });
+
+    for (const badUsername of [".", "..", "a\\b"]) {
+      fireEvent.change(screen.getByTestId("txtTenDangNhap"), {
+        target: { value: badUsername },
+      });
+      fireEvent.click(screen.getByTestId("butTaoTaiKhoan"));
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("không phải \".\" hay \"..\"");
+    }
+    expect(adminApi.createAccountApi).not.toHaveBeenCalled();
+
+    // Valid username + >128-char password rejected client-side (M5).
+    const overLong = "p".repeat(129);
+    fireEvent.change(screen.getByTestId("txtTenDangNhap"), {
+      target: { value: "staff_ok" },
+    });
+    fireEvent.change(screen.getByTestId("txtMatKhau"), { target: { value: overLong } });
+    fireEvent.change(screen.getByTestId("txtXacNhanMatKhau"), {
+      target: { value: overLong },
+    });
+    fireEvent.click(screen.getByTestId("butTaoTaiKhoan"));
+
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "không được vượt quá 128 ký tự"
+    );
+    expect(adminApi.createAccountApi).not.toHaveBeenCalled();
+  });
+
+  it("MH31 refreshes group dropdown on 404 GROUP_NOT_FOUND and locks dropdown on 409 LAST_ADMIN_PROTECTED (LOW)", async () => {
+    vi.mocked(adminApi.listGroupsApi)
+      .mockResolvedValueOnce({
+        items: [
+          { id: 1, name: "Quản trị viên", account_count: 2, is_admin_group: true },
+          { id: 2, name: "Thủ thư", account_count: 1, is_admin_group: false },
+          { id: 3, name: "Nhóm sắp xóa", account_count: 0, is_admin_group: false },
+        ],
+      })
+      .mockResolvedValueOnce({
+        items: [
+          { id: 1, name: "Quản trị viên", account_count: 2, is_admin_group: true },
+          { id: 2, name: "Thủ thư", account_count: 1, is_admin_group: false },
+        ],
+      });
+    vi.mocked(adminApi.getAccountDetailApi).mockResolvedValue({
+      username: "admin2",
+      full_name: "Quản trị viên 2",
+      group_id: 1,
+      group_name: "Quản trị viên",
+      is_self: false,
+      is_last_admin: false,
+    });
+    vi.mocked(adminApi.updateAccountApi)
+      .mockRejectedValueOnce(
+        new ApiError(404, "GROUP_NOT_FOUND", "Nhóm người dùng không tồn tại")
+      )
+      .mockRejectedValueOnce(
+        new ApiError(
+          409,
+          "LAST_ADMIN_PROTECTED",
+          "Không thể thay đổi nhóm của tài khoản Quản trị viên cuối cùng"
+        )
+      );
+
+    renderAt("/admin/accounts/admin2/edit");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cboNhomNguoiDung")).toHaveValue("1");
+    });
+
+    // Choose group 3 -> 404 GROUP_NOT_FOUND refreshes dropdown and removes group 3.
+    fireEvent.change(screen.getByTestId("cboNhomNguoiDung"), { target: { value: "3" } });
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Nhóm người dùng không tồn tại"
+      );
+      expect(adminApi.listGroupsApi).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByTestId("cboNhomNguoiDung")).not.toHaveTextContent("Nhóm sắp xóa");
+    expect(screen.getByTestId("cboNhomNguoiDung")).toHaveValue("");
+
+    // Choose group 2 -> 409 LAST_ADMIN_PROTECTED reverts selection to 1 and locks dropdown!
+    fireEvent.change(screen.getByTestId("cboNhomNguoiDung"), { target: { value: "2" } });
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Quản trị viên cuối cùng"
+      );
+      expect(screen.getByTestId("cboNhomNguoiDung")).toBeDisabled();
+      expect(screen.getByTestId("cboNhomNguoiDung")).toHaveValue("1");
+    });
+  });
+
+  it("MH35 hides info/warning Alert while loading and on load error (LOW)", async () => {
+    let rejectGroupDetail!: (reason?: unknown) => void;
+    const pendingGroupDetail = new Promise<adminApi.UserGroupDetail>((_, reject) => {
+      rejectGroupDetail = reject;
+    });
+    vi.mocked(adminApi.listFunctionsApi).mockResolvedValue({ items: ALL_FUNCTIONS });
+    vi.mocked(adminApi.getGroupDetailApi).mockReturnValue(pendingGroupDetail);
+
+    renderAt("/admin/groups/2/permissions");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("chkChucNang")).toBeInTheDocument();
+    });
+
+    // While loading: neither yc12LockNotice nor emptyPermsAllowedNote is rendered.
+    expect(
+      screen.queryByText("Tài khoản thuộc nhóm chưa được cấp quyền", {
+        exact: false,
+      })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("luôn được giữ cố định", { exact: false })
+    ).not.toBeInTheDocument();
+
+    // After load error (500): error Alert appears, info/warning Alert stays hidden.
+    rejectGroupDetail(new ApiError(500, "INTERNAL_ERROR", "Lỗi tải nhóm người dùng"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Lỗi tải nhóm người dùng"
+      );
+    });
+    expect(
+      screen.queryByText("Tài khoản thuộc nhóm chưa được cấp quyền", {
+        exact: false,
+      })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("luôn được giữ cố định", { exact: false })
+    ).not.toBeInTheDocument();
   });
 });

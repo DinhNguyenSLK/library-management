@@ -237,4 +237,92 @@ describe("Phase 6 Statistical Report screens (MH17–MH18, BM10.1–BM10.2)", ()
     printSpy.mockRestore();
     downloadSpy.mockRestore();
   });
+
+  it("MH17 and MH18 disable butLapBaoCao while Excel export is in flight (LOW)", async () => {
+    const downloadSpy = vi
+      .spyOn(apiClient, "triggerBrowserDownload")
+      .mockImplementation(() => undefined);
+
+    // MH17 in-flight export lock.
+    let resolveGenreExport!: (value: apiClient.DownloadedBlobResult) => void;
+    const pendingGenreExport = new Promise<apiClient.DownloadedBlobResult>((resolve) => {
+      resolveGenreExport = resolve;
+    });
+    vi.mocked(reportsApi.getBorrowsByGenreReportApi).mockResolvedValue({
+      month: todayMonth,
+      year: todayYear,
+      total_borrows: 2,
+      items: [{ genre_id: 1, genre_name: "A", borrow_count: 2, ratio: 100 }],
+    });
+    vi.mocked(reportsApi.exportBorrowsByGenreXlsxApi).mockReturnValue(
+      pendingGenreExport
+    );
+
+    const mh17 = renderAt("/reports/borrows-by-genre");
+    await waitFor(() => {
+      expect(screen.getByTestId("butXuatExcel")).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByTestId("butXuatExcel"));
+    expect(screen.getByTestId("butLapBaoCao")).toBeDisabled();
+    expect(screen.getByTestId("butXuatExcel")).toBeDisabled();
+
+    resolveGenreExport({
+      blob: new Blob(["xlsx-genre"]),
+      filename: "BM10_1.xlsx",
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("butLapBaoCao")).not.toBeDisabled();
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Xuất tệp Excel thành công"
+      );
+    });
+    mh17.unmount();
+
+    // MH18 in-flight export lock.
+    let resolveOverdueExport!: (value: apiClient.DownloadedBlobResult) => void;
+    const pendingOverdueExport = new Promise<apiClient.DownloadedBlobResult>(
+      (resolve) => {
+        resolveOverdueExport = resolve;
+      }
+    );
+    vi.mocked(reportsApi.getOverdueBooksReportApi).mockResolvedValue({
+      report_date: todayIso,
+      total_overdue: 1,
+      items: [
+        {
+          copy_id: 101,
+          title: "Lập Trình Cơ Bản",
+          borrow_date: "2026-05-01",
+          due_date: "2026-05-05",
+          overdue_days: 3,
+        },
+      ],
+    });
+    vi.mocked(reportsApi.exportOverdueBooksXlsxApi).mockReturnValue(
+      pendingOverdueExport
+    );
+
+    renderAt("/reports/overdue-books");
+    await waitFor(() => {
+      expect(screen.getByTestId("butXuatExcel")).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByTestId("butXuatExcel"));
+    expect(screen.getByTestId("butLapBaoCao")).toBeDisabled();
+    expect(screen.getByTestId("butXuatExcel")).toBeDisabled();
+
+    resolveOverdueExport({
+      blob: new Blob(["xlsx-overdue"]),
+      filename: "BM10_2.xlsx",
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("butLapBaoCao")).not.toBeDisabled();
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Xuất tệp Excel thành công"
+      );
+    });
+
+    downloadSpy.mockRestore();
+  });
 });

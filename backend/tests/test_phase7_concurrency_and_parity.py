@@ -6,7 +6,7 @@ from decimal import Decimal
 from io import BytesIO
 
 import openpyxl
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -18,7 +18,6 @@ from app.core.constants import (
     ReturnCondition,
     SystemGroupName,
 )
-from app.core.security import hash_password
 from app.core.timezone import get_today
 from app.models import (
     BookCopy,
@@ -36,119 +35,24 @@ from app.models import (
 )
 from app.services.circulation_service import calculate_compensation_amount
 from app.services.readers_service import add_months_clamped, calculate_completed_age
-
-
-def _make_client(app: object) -> AsyncClient:
-    return AsyncClient(
-        transport=ASGITransport(app=app),  # type: ignore[arg-type]
-        base_url="http://testserver",
-    )
-
-
-async def _login(client: AsyncClient, username: str, password: str) -> None:
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": password},
-    )
-    assert res.status_code == 200, res.text
-
-
-async def _login_default_admin(client: AsyncClient) -> None:
-    settings = get_settings()
-    await _login(client, settings.default_admin_username, settings.default_admin_password)
-
-
-async def _seed_staff_user(
-    session_factory: async_sessionmaker[AsyncSession],
-    *,
-    username: str,
-    password: str,
-    full_name: str,
-    group_name: str,
-) -> None:
-    async with session_factory() as session:
-        group = await session.scalar(
-            select(UserGroup).where(UserGroup.name == group_name)
-        )
-        assert group is not None
-        session.add(
-            UserAccount(
-                username=username,
-                group_id=group.id,
-                full_name=full_name,
-                password_hash=hash_password(password),
-            )
-        )
-        await session.commit()
-
-
-async def _create_reader(
-    client: AsyncClient,
-    *,
-    full_name: str,
-    birth_date: date = date(1998, 5, 10),
-    card_created_date: date | None = None,
-    reader_type_id: int = 1,
-) -> dict:
-    created = card_created_date or (get_today() - timedelta(days=30))
-    res = await client.post(
-        "/api/v1/readers",
-        json={
-            "full_name": full_name,
-            "reader_type_id": reader_type_id,
-            "birth_date": birth_date.isoformat(),
-            "address": "123 Lý Thường Kiệt, TP.HCM",
-            "email": f"{full_name.lower().replace(' ', '')}@example.com",
-            "card_created_date": created.isoformat(),
-        },
-    )
-    assert res.status_code == 201, res.text
-    return res.json()
-
-
-async def _create_title_and_copies(
-    client: AsyncClient,
-    *,
-    title: str,
-    genre_id: int = 1,
-    author_ids: list[int] | None = None,
-    publisher: str = "NXB Trẻ",
-    publish_year: int | None = None,
-    price: int = 50000,
-    quantity: int = 5,
-    receipt_date: date | None = None,
-) -> tuple[int, list[int]]:
-    rec_date = receipt_date or (get_today() - timedelta(days=25))
-    pub_year = publish_year or rec_date.year
-    title_res = await client.post(
-        "/api/v1/book-titles",
-        json={
-            "title": title,
-            "genre_id": genre_id,
-            "author_ids": author_ids or [1],
-        },
-    )
-    assert title_res.status_code == 201, title_res.text
-    title_id = title_res.json()["id"]
-
-    receipt_res = await client.post(
-        "/api/v1/book-receipts",
-        json={
-            "receipt_date": rec_date.isoformat(),
-            "items": [
-                {
-                    "book_title_id": title_id,
-                    "publisher": publisher,
-                    "publish_year": pub_year,
-                    "price": price,
-                    "quantity": quantity,
-                }
-            ],
-        },
-    )
-    assert receipt_res.status_code == 201, receipt_res.text
-    return title_id, receipt_res.json()["items"][0]["copy_ids"]
-
+from tests.helpers import (
+    create_reader as _create_reader,
+)
+from tests.helpers import (
+    create_title_and_copies as _create_title_and_copies,
+)
+from tests.helpers import (
+    login as _login,
+)
+from tests.helpers import (
+    login_admin as _login_default_admin,
+)
+from tests.helpers import (
+    make_client as _make_client,
+)
+from tests.helpers import (
+    seed_staff_user as _seed_staff_user,
+)
 
 # =============================================================================
 # 1. AUTOMATED HTTP-LEVEL CONCURRENCY TESTS (REAL PARALLEL POSTGRESQL SESSIONS)
@@ -599,7 +503,7 @@ async def test_concurrent_http_borrow_vs_stock_retire_and_renewal_and_receipt(
         res_a = dict(await asyncio.gather(try_borrow(), try_retire()))
         assert sorted(res_a.values()) in ([200, 409], [201, 409]), res_a
 
-        # Case B: Simultaneous unconfirmed renewals (MH08) on an expired card.
+        # Case B: Simultaneous identical-date renewals (MH08) on an expired card (H3 Option 1A).
         expired_reader = await _create_reader(
             c1,
             full_name="DocGiaHetHanGiaHan",
@@ -616,11 +520,38 @@ async def test_concurrent_http_borrow_vs_stock_retire_and_renewal_and_receipt(
             return resp.status_code, resp.json()
 
         res_b = await asyncio.gather(try_renew(c1), try_renew(c2))
-        assert sorted(code for code, _ in res_b) == [201, 409], res_b
+        assert sorted(code for code, _ in res_b) == [201, 400], res_b
         winner_b = next(body for code, body in res_b if code == 201)
-        loser_b = next(body for code, body in res_b if code == 409)
-        assert loser_b["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
+        loser_b = next(body for code, body in res_b if code == 400)
+        assert loser_b["code"] == "RENEWAL_NOT_EXTENDING"
         assert loser_b["details"]["old_expiry_date"] == winner_b["new_expiry_date"]
+
+        # Case B2: Stale `expected_old_expiry_date` confirmation race returns 409 with latest date.
+        stale_reader = await _create_reader(
+            c1,
+            full_name="DocGiaXacNhanGiaHan",
+            card_created_date=today - timedelta(days=260),
+        )
+        initial_stale_expiry = stale_reader["card_expiry_date"]
+        first_date = today - timedelta(days=10)
+        first_renew_res = await c1.post(
+            f"/api/v1/readers/{stale_reader['id']}/renewals",
+            json={"renewal_date": first_date.isoformat(), "confirmed": False},
+        )
+        assert first_renew_res.status_code == 201, first_renew_res.text
+        updated_expiry = first_renew_res.json()["new_expiry_date"]
+
+        stale_confirm_res = await c2.post(
+            f"/api/v1/readers/{stale_reader['id']}/renewals",
+            json={
+                "renewal_date": today.isoformat(),
+                "confirmed": True,
+                "expected_old_expiry_date": initial_stale_expiry,
+            },
+        )
+        assert stale_confirm_res.status_code == 409, stale_confirm_res.text
+        assert stale_confirm_res.json()["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
+        assert stale_confirm_res.json()["details"]["old_expiry_date"] == updated_expiry
 
         # Case C: Simultaneous book receipts (MH12) inserting the same brand-new `sach` edition.
         barrier_c = asyncio.Barrier(2)
@@ -901,15 +832,17 @@ async def test_full_e2e_13_formulas_immutability_live_rbac_and_excel_parity(
         assert create_lib.status_code == 201
         await _login(lib_cli, "thuthu_e2e", "secret123")
 
-        # Formula (2.1): Create reader with end-of-month date to prove clamping.
-        created_date = date(2025, 8, 31)
+        # Formula (2.1): Create reader with dynamic Aug 31 date guaranteed expired before `today`
+        # to prove end-of-month clamping (`Aug 31 + 6 months -> Feb 28/29`) without clock drift.
+        created_date = date(today.year - 2, 8, 31)
+        expected_clamped_expiry = add_months_clamped(created_date, 6)
         reader = await _create_reader(
             lib_cli,
             full_name="Ngô Kinh",
-            birth_date=date(1990, 9, 27),
+            birth_date=date(today.year - 35, 9, 27),
             card_created_date=created_date,
         )
-        assert reader["card_expiry_date"] == "2026-02-28"  # (2.1) clamped!
+        assert reader["card_expiry_date"] == expected_clamped_expiry.isoformat()  # (2.1) clamped!
         assert reader["total_debt"] == 0
 
         # Formula (2.2): Renew reader card from today (card expired -> no early warning needed).
@@ -919,7 +852,7 @@ async def test_full_e2e_13_formulas_immutability_live_rbac_and_excel_parity(
         )
         assert renew_res.status_code == 201, renew_res.text
         expected_expiry = add_months_clamped(today, 6)
-        assert renew_res.json()["old_expiry_date"] == "2026-02-28"
+        assert renew_res.json()["old_expiry_date"] == expected_clamped_expiry.isoformat()
         assert renew_res.json()["new_expiry_date"] == expected_expiry.isoformat()
 
         # Formula (2.3): Accept exact 8-year gap and reject 9-year gap.

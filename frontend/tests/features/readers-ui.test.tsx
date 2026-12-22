@@ -447,6 +447,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     expect(readersApi.renewReaderCardApi).toHaveBeenCalledWith(10, {
       renewal_date: "2026-12-01",
       confirmed: true,
+      expected_old_expiry_date: "2026-12-31",
     });
     expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("31/12/2026");
     expect(screen.getByTestId("lblNgayHetHanMoi")).toHaveTextContent("01/06/2027");
@@ -479,10 +480,10 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
           "RENEWAL_CONFIRMATION_REQUIRED",
           "Thẻ độc giả vẫn còn hạn sử dụng.",
           {
-            old_expiry_date: "2026-08-01",
+            old_expiry_date: "2026-06-15",
             new_expiry_date: "2026-08-01",
-            days_lost: 181,
-            last_renewal_date: "2026-02-01",
+            days_lost: 134,
+            last_renewal_date: "2025-12-15",
           }
         )
       )
@@ -491,7 +492,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
         reader_id: 22,
         full_name: "Phạm Thị Minh",
         renewal_date: "2026-02-01",
-        old_expiry_date: "2026-08-01",
+        old_expiry_date: "2026-06-15",
         new_expiry_date: "2026-08-01",
       });
 
@@ -508,18 +509,18 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     });
     fireEvent.click(screen.getByTestId("butGiaHan"));
 
-    // Concurrent 409 refreshes lblNgayHetHanCu to 01/08/2026 and opens modal with 181 days lost.
+    // Concurrent 409 refreshes lblNgayHetHanCu to 15/06/2026 and opens modal with 134 days lost.
     await waitFor(() => {
       expect(screen.getByTestId("dlgCanhBaoConHan")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("01/08/2026");
-    expect(screen.getByTestId("dlgCanhBaoConHan")).toHaveTextContent("181 ngày");
+    expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("15/06/2026");
+    expect(screen.getByTestId("dlgCanhBaoConHan")).toHaveTextContent("134 ngày");
     expect(readersApi.renewReaderCardApi).toHaveBeenNthCalledWith(1, 22, {
       renewal_date: "2026-02-01",
       confirmed: false,
     });
 
-    // Confirming modal sends confirmed: true and completes slip.
+    // Confirming modal sends confirmed: true with expected_old_expiry_date and completes slip.
     fireEvent.click(screen.getByTestId("butXacNhanGiaHan"));
     await waitFor(() => {
       expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
@@ -529,6 +530,243 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     expect(readersApi.renewReaderCardApi).toHaveBeenNthCalledWith(2, 22, {
       renewal_date: "2026-02-01",
       confirmed: true,
+      expected_old_expiry_date: "2026-06-15",
+    });
+  });
+
+  it("MH08 blocks renewal when new_expiry <= old_expiry both client-side and on concurrent 409 (H3)", async () => {
+    vi.mocked(settingsApi.getSettingsApi).mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      ThoiHanThe: 1,
+    });
+    vi.mocked(readersApi.getRenewalContextApi).mockResolvedValue({
+      reader: {
+        id: 30,
+        full_name: "Đỗ Minh Khoa",
+        birth_date: "1996-06-15",
+        card_created_date: "2026-01-30",
+        card_expiry_date: "2026-03-30",
+      },
+      last_renewal_date: null,
+      params: { min_age: 18, max_age: 55, card_validity_months: 1 },
+    });
+
+    const firstRender = renderAt("/readers/renew?readerId=30");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent("Đỗ Minh Khoa");
+    });
+
+    // 28/02/2026 + 1 month = 28/03/2026 <= 30/03/2026 -> error, disabled button, no modal!
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHan"), {
+      target: { value: "28/02/2026" },
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Ngày hết hạn mới (28/03/2026) phải sau ngày hết hạn hiện tại (30/03/2026)"
+    );
+    expect(screen.getByTestId("butGiaHan")).toBeDisabled();
+    expect(screen.queryByTestId("dlgCanhBaoConHan")).not.toBeInTheDocument();
+    expect(readersApi.renewReaderCardApi).not.toHaveBeenCalled();
+
+    firstRender.unmount();
+
+    // Concurrent 409 returning new_expiry <= old_expiry shows error banner instead of modal.
+    vi.mocked(settingsApi.getSettingsApi).mockResolvedValue(DEFAULT_SETTINGS);
+    vi.mocked(readersApi.getRenewalContextApi).mockResolvedValue({
+      reader: {
+        id: 31,
+        full_name: "Trịnh Quốc Bảo",
+        birth_date: "1997-04-10",
+        card_created_date: "2025-01-01",
+        card_expiry_date: "2025-07-01",
+      },
+      last_renewal_date: null,
+      params: { min_age: 18, max_age: 55, card_validity_months: 6 },
+    });
+    vi.mocked(readersApi.renewReaderCardApi).mockRejectedValueOnce(
+      new ApiError(
+        409,
+        "RENEWAL_CONFIRMATION_REQUIRED",
+        "Thẻ độc giả vẫn còn hạn sử dụng.",
+        {
+          old_expiry_date: "2026-08-01",
+          new_expiry_date: "2026-08-01",
+          days_lost: 181,
+          last_renewal_date: "2026-02-01",
+        }
+      )
+    );
+
+    renderAt("/readers/renew?readerId=31");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent("Trịnh Quốc Bảo");
+    });
+
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHan"), {
+      target: { value: "01/02/2026" },
+    });
+    fireEvent.click(screen.getByTestId("butGiaHan"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Ngày hết hạn mới (01/08/2026) phải sau ngày hết hạn hiện tại (01/08/2026)"
+      );
+    });
+    expect(screen.queryByTestId("dlgCanhBaoConHan")).not.toBeInTheDocument();
+    expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("01/08/2026");
+  });
+
+  it("MH06 allows editing DiaChi/Email with unchanged NgaySinh after age bounds narrowed, handles PHIEUGIAHAN 400, and disables Today button when card_created_date < today (H2/LOW)", async () => {
+    // Reader was 17 on 2025-01-10 (birth_date 2007-05-01); current TuoiToiThieu is 18.
+    vi.mocked(readersApi.getReaderDetailApi).mockResolvedValue({
+      id: 40,
+      full_name: "Võ Minh Anh",
+      reader_type_id: 1,
+      reader_type_name: "X",
+      birth_date: "2007-05-01",
+      address: "12 Lý Tự Trọng",
+      email: "anh.old@example.com",
+      card_created_date: "2025-01-10",
+      card_expiry_date: "2025-07-10",
+      total_debt: 0,
+      can_delete: false,
+      transaction_counts: { renewals: 1, borrows: 0, returns: 0, fines: 0 },
+    });
+    vi.mocked(readersApi.updateReaderApi)
+      .mockResolvedValueOnce({
+        id: 40,
+        full_name: "Võ Minh Anh",
+        reader_type_id: 1,
+        reader_type_name: "X",
+        birth_date: "2007-05-01",
+        address: "99 Nguyễn Huệ",
+        email: "anh.new@example.com",
+        card_created_date: "2025-01-10",
+        card_expiry_date: "2025-07-10",
+        total_debt: 0,
+      })
+      .mockRejectedValueOnce(
+        new ApiError(
+          400,
+          "BIRTH_DATE_RENEWAL_CONFLICT",
+          "Ngày sinh mới làm tuổi độc giả tại phiếu gia hạn lịch sử không thỏa qui định QĐ2"
+        )
+      );
+    vi.mocked(readersApi.searchReadersApi).mockResolvedValue({ total: 0, items: [] });
+
+    const firstRender = renderAt("/readers/40/edit");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("txtHoTen")).toHaveValue("Võ Minh Anh");
+    });
+
+    // LOW: DatePickerVN "Hôm nay" button is disabled when maxIso (card_created_date) < today.
+    fireEvent.click(screen.getByRole("button", { name: "Chọn ngày từ lịch" }));
+    expect(screen.getByRole("button", { name: "Hôm nay" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Đóng" }));
+
+    // Typing valid Email must NOT trigger an unrelated age error banner.
+    fireEvent.change(screen.getByTestId("txtEmail"), {
+      target: { value: "anh.new@example.com" },
+    });
+    expect(screen.queryByTestId("lblThongBao")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("txtDiaChi"), {
+      target: { value: "99 Nguyễn Huệ" },
+    });
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+
+    await waitFor(() => {
+      expect(readersApi.updateReaderApi).toHaveBeenCalledWith(40, {
+        full_name: "Võ Minh Anh",
+        reader_type_id: 1,
+        birth_date: "2007-05-01",
+        address: "99 Nguyễn Huệ",
+        email: "anh.new@example.com",
+      });
+    });
+
+    firstRender.unmount();
+
+    // Changing NgaySinh and getting backend PHIEUGIAHAN age-conflict 400 displays backend error.
+    renderAt("/readers/40/edit");
+    await waitFor(() => {
+      expect(screen.getByTestId("txtHoTen")).toHaveValue("Võ Minh Anh");
+    });
+
+    fireEvent.change(screen.getByTestId("dtpNgaySinh"), {
+      target: { value: "01/05/2000" },
+    });
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Ngày sinh mới làm tuổi độc giả tại phiếu gia hạn lịch sử không thỏa qui định QĐ2"
+      );
+    });
+  });
+
+  it("MH04 and MH08 unwrap DG prefix IDs and normalize NFD Vietnamese input to NFC (M6/H1)", async () => {
+    const nfdName = "Nguye\u0302\u0303n Va\u0306n A";
+    const nfcName = "Nguyễn Văn A";
+
+    vi.mocked(readersApi.searchReadersApi).mockResolvedValue({ total: 0, items: [] });
+
+    const mh04 = renderAt("/readers");
+    await waitFor(() => {
+      expect(screen.getByTestId("txtMaDocGia")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("txtMaDocGia"), { target: { value: "DG007" } });
+    fireEvent.change(screen.getByTestId("txtHoTen"), { target: { value: `  ${nfdName}  ` } });
+    fireEvent.click(screen.getByTestId("butTimKiem"));
+
+    await waitFor(() => {
+      expect(readersApi.searchReadersApi).toHaveBeenLastCalledWith({
+        reader_id: 7,
+        full_name: nfcName,
+      });
+    });
+    mh04.unmount();
+
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 10,
+          full_name: nfcName,
+          birth_date: "1998-05-10",
+          card_created_date: "2025-01-01",
+          card_expiry_date: "2025-07-01",
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(readersApi.getRenewalContextApi).mockResolvedValue({
+      reader: {
+        id: 10,
+        full_name: nfcName,
+        birth_date: "1998-05-10",
+        card_created_date: "2025-01-01",
+        card_expiry_date: "2025-07-01",
+      },
+      last_renewal_date: null,
+      params: { min_age: 18, max_age: 55, card_validity_months: 6 },
+    });
+
+    renderAt("/readers/renew");
+    await waitFor(() => {
+      expect(screen.getByTestId("cboTimDocGia")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("cboTimDocGia"), {
+      target: { value: "DG010" },
+    });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(readersApi.lookupReadersApi).toHaveBeenCalledWith("10");
+      expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent(nfcName);
     });
   });
 });

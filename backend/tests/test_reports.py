@@ -9,128 +9,33 @@ from openpyxl import load_workbook
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.constants import (
     XLSX_MEDIA_TYPE,
     FunctionId,
     Messages,
     ReturnCondition,
 )
-from app.core.security import hash_password
 from app.core.timezone import get_today
 from app.models import (
     Genre,
-    GroupPermission,
     UserAccount,
-    UserGroup,
 )
 from app.services.reports_service import (
     calculate_genre_ratio_decimal,
     calculate_overdue_days,
 )
-
-
-async def _login_admin(client: AsyncClient) -> None:
-    settings = get_settings()
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={
-            "username": settings.default_admin_username,
-            "password": settings.default_admin_password,
-        },
-    )
-    assert res.status_code == 200
-
-
-async def _create_and_login_custom_user(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    *,
-    username: str,
-    group_name: str,
-    function_ids: list[FunctionId],
-) -> None:
-    group = UserGroup(name=group_name)
-    db_session.add(group)
-    await db_session.flush()
-    for fid in function_ids:
-        db_session.add(GroupPermission(group_id=group.id, function_id=fid.value))
-    db_session.add(
-        UserAccount(
-            username=username,
-            group_id=group.id,
-            full_name=f"Nhân viên {username}",
-            password_hash=hash_password("pass12345"),
-        )
-    )
-    await db_session.commit()
-
-    res = await client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": "pass12345"},
-    )
-    assert res.status_code == 200
-
-
-async def _seed_reader(
-    client: AsyncClient,
-    *,
-    full_name: str = "Nguyễn Thị Báo Cáo",
-    card_created_date: date,
-) -> dict:
-    res = await client.post(
-        "/api/v1/readers",
-        json={
-            "full_name": full_name,
-            "reader_type_id": 1,
-            "birth_date": "1996-03-15",
-            "address": "45 Lê Lợi, TP.HCM",
-            "email": f"{abs(hash(full_name)) % 100000}@example.com",
-            "card_created_date": card_created_date.isoformat(),
-        },
-    )
-    assert res.status_code == 201, res.text
-    return res.json()
-
-
-async def _seed_book_copies(
-    client: AsyncClient,
-    *,
-    title: str,
-    genre_id: int,
-    receipt_date: date,
-    quantity: int = 3,
-    price: int = 40000,
-) -> list[int]:
-    title_res = await client.post(
-        "/api/v1/book-titles",
-        json={
-            "title": title,
-            "genre_id": genre_id,
-            "author_ids": [1],
-        },
-    )
-    assert title_res.status_code == 201, title_res.text
-    title_id = title_res.json()["id"]
-
-    receipt_res = await client.post(
-        "/api/v1/book-receipts",
-        json={
-            "receipt_date": receipt_date.isoformat(),
-            "items": [
-                {
-                    "book_title_id": title_id,
-                    "publisher": "NXB Giáo Dục",
-                    "publish_year": receipt_date.year,
-                    "price": price,
-                    "quantity": quantity,
-                }
-            ],
-        },
-    )
-    assert receipt_res.status_code == 201, receipt_res.text
-    return receipt_res.json()["items"][0]["copy_ids"]
-
+from tests.helpers import (
+    create_and_login_custom_user as _create_and_login_custom_user,
+)
+from tests.helpers import (
+    create_reader as _seed_reader,
+)
+from tests.helpers import (
+    login_admin as _login_admin,
+)
+from tests.helpers import (
+    seed_book_copies as _seed_book_copies,
+)
 
 # --- 1. Unit Tests: Formulas (2.12) & (2.13) ---
 
@@ -314,16 +219,26 @@ async def test_bm10_1_empty_genre_catalog_returns_empty_list(
 
 
 async def test_bm10_1_invalid_query_params_rejected(client: AsyncClient) -> None:
-    """Out-of-range month/year query parameters return HTTP 422."""
+    """Out-of-range month/year return 400 with Vietnamese messages; non-integers stay 422."""
     await _login_admin(client)
-    for params in [
-        {"month": 0, "year": 2026},
-        {"month": 13, "year": 2026},
-        {"month": 5, "year": 1899},
-        {"month": 5, "year": 2101},
-    ]:
-        res = await client.get("/api/v1/reports/borrows-by-genre", params=params)
-        assert res.status_code == 422
+    for endpoint in (
+        "/api/v1/reports/borrows-by-genre",
+        "/api/v1/reports/borrows-by-genre/export",
+    ):
+        for params, expected_msg in (
+            ({"month": 0, "year": 2026}, Messages.REPORT_MONTH_INVALID),
+            ({"month": 13, "year": 2026}, Messages.REPORT_MONTH_INVALID),
+            ({"month": 5, "year": 1899}, Messages.REPORT_YEAR_INVALID),
+            ({"month": 5, "year": 2101}, Messages.REPORT_YEAR_INVALID),
+        ):
+            res = await client.get(endpoint, params=params)
+            assert res.status_code == 400, res.text
+            assert res.json()["code"] == "INVALID_REPORT_PERIOD"
+            assert res.json()["message"] == expected_msg
+
+        bad_type_res = await client.get(endpoint, params={"month": "abc", "year": 2026})
+        assert bad_type_res.status_code == 422
+        assert bad_type_res.json()["code"] == "VALIDATION_ERROR"
 
 
 # --- 3. API Integration Tests: BM10.2 (Daily Overdue Books Report, MH18) ---
