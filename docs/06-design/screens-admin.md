@@ -74,8 +74,8 @@ All three master catalogs follow the exact same 3-screen CRUD pattern (List + In
 - **Route:** `/admin/accounts/new` | **Permission:** YC12 | **Form/Rule:** BM12, "QĐ12" | **APIs:** `GET /groups`, `POST /accounts`
 - **Controls (Table 5.60):**
   - `txtHoTen` (required, trimmed, `<= 100` chars), `cboNhomNguoiDung` (required, unselected by default).
-  - `txtTenDangNhap` (required, `<= 50` chars, **no whitespace and no URL special chars `/`, `?`, `#`, `%`**).
-  - `txtMatKhau` + `butHienAnMatKhau` (required, `>= 6` chars, non-blank, untrimmed, masked).
+  - `txtTenDangNhap` (required, `<= 50` chars, case-sensitive, **not `"."` or `".."`, no whitespace, and no forbidden chars `/`, `?`, `#`, `%`, `"\\"`**).
+  - `txtMatKhau` + `butHienAnMatKhau` (required, `6..128` chars, non-blank, untrimmed, no `\x00`, masked).
   - `txtXacNhanMatKhau` + `butHienAnXacNhan` (required, exact match to `txtMatKhau`, untrimmed, masked).
   - `butTaoTaiKhoan`, `butHuy` (-> MH29), `lblThongBao`.
 - **Events (Table 5.61):** Validate all rules -> `POST /accounts` -> if `MaNhom` was deleted concurrently (`404`/`400`), reload `cboNhomNguoiDung` & show error; if `409` duplicate username -> show error; on `201` -> redirect to MH29 with green flash `"Thêm mới tài khoản thành công"`.
@@ -92,7 +92,7 @@ All three master catalogs follow the exact same 3-screen CRUD pattern (List + In
   - `butLuuCapNhat`, `butHuy` (-> MH29), `lblThongBao`.
 - **Events (Table 5.63):**
   - **onLoad:** Decode `:username` (missing -> MH29); fetch groups & `GET /accounts/:username` (`404` -> MH29 `"Không tìm thấy tài khoản"`). Apply `is_self` and `is_last_admin` locks.
-  - **onClick (`butLuuCapNhat`):** Validate `HoTen`, `MaNhom`, and optional `new_password` (if either reset box non-empty, require `>= 6` non-blank & exact confirmation match). Call `PUT /accounts/:username`. On `409` (e.g., `"Không thể hạ quyền tài khoản Quản trị viên cuối cùng"`) -> show red error. On `200` -> if `is_self`, sync updated `HoTen` in auth header immediately, then navigate to MH29 with green flash `"Cập nhật tài khoản thành công"`.
+  - **onClick (`butLuuCapNhat`):** Validate `HoTen`, `MaNhom`, and optional `new_password` (if either reset box non-empty, require `6..128` non-blank untrimmed chars with no `\x00` & exact confirmation match). Call `PUT /accounts/:username`. On `409` (e.g., `"Không thể hạ quyền tài khoản Quản trị viên cuối cùng"`) -> show red error. On `200` -> if `is_self`, sync updated `HoTen` in auth header immediately, then navigate to MH29 with green flash `"Cập nhật tài khoản thành công"`.
 
 ---
 

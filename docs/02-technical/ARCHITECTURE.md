@@ -69,10 +69,10 @@ library_management/
 │   ├── alembic/versions/             # Versioned PostgreSQL migrations
 │   ├── app/
 │   │   ├── main.py                   # FastAPI app, CORS, exception handlers
-│   │   ├── core/                     # config.py, security.py, timezone.py, errors.py
-│   │   ├── db/                       # session.py, base.py, seed.py
+│   │   ├── core/                     # config.py, constants.py, errors.py, security.py, text_utils.py, timezone.py
+│   │   ├── db/                       # base.py, errors.py, seed.py, session.py
 │   │   ├── models/                   # SQLAlchemy models mapped to exact Chapter 4 tables
-│   │   ├── schemas/                  # Pydantic v2 request/response DTOs
+│   │   ├── schemas/                  # base.py + Pydantic v2 request/response DTOs
 │   │   ├── api/
 │   │   │   ├── deps.py               # Auth cookie parser + live-DB RBAC guards
 │   │   │   └── v1/                   # Thin routers (auth, dashboard, readers, books, ...)
@@ -81,6 +81,8 @@ library_management/
 └── frontend/
     ├── package.json
     ├── vite.config.ts
+    ├── vitest.config.ts
+    ├── tests/                        # Centralized Vitest unit & UI test suite
     └── src/
         ├── app/                      # router.tsx (36 MH routes), providers.tsx
         ├── lib/                      # api-client.ts (401/403 handler), formatters.ts, validators.ts
@@ -125,8 +127,8 @@ To prevent circular deadlocks between concurrent transactions (e.g., simultaneou
 
 | Operation | Concurrency Threat | Protection Mechanism |
 | :--- | :--- | :--- |
-| **MH08** Card renewal | Two renewals race on `NgayHetHanCu` or bypass early-renewal warning | `SELECT docgia FOR UPDATE` + re-read `NgayHetHan` & `MAX(NgayGiaHan)` + `409` confirmation handshake |
-| **MH12** Book receipt | Two receipts insert the same new `sach` edition tuple concurrently | `INSERT INTO sach ... ON CONFLICT (MaDauSach, NhaXuatBan, NamXuatBan, TriGia) DO NOTHING` + `SELECT MaSach` |
+| **MH08** Card renewal | Two renewals race on `NgayHetHanCu` or bypass early-renewal warning | `SELECT docgia FOR UPDATE` + re-read `NgayHetHan` & `MAX(NgayGiaHan)` + `409` confirmation handshake with `expected_old_expiry_date` stale-confirmation guard |
+| **MH12** Book receipt | Two receipts insert the same new `sach` edition tuple concurrently | `INSERT INTO sach ... ON CONFLICT (MaDauSach, LOWER(NhaXuatBan), NamXuatBan, TriGia) DO NOTHING` (`uq_sach_edition_lower`) + `SELECT MaSach` |
 | **MH13** Borrow slip | Two librarians borrow the same copy OR exceed 5-book quota for same reader | `SELECT docgia FOR UPDATE` + quota re-count + `MaCuonSach ASC` conditional `UPDATE cuonsach WHERE TinhTrang = :available` (`"Có thể mượn"`) + partial unique index `uq_ctmuon_open_copy` |
 | **MH14** Return slip | Duplicate return of same copy OR lost debt update | `SELECT docgia FOR UPDATE` + atomic `TongNo = TongNo + :fine RETURNING TongNo` + conditional `UPDATE ctmuon WHERE MaPhieuTra IS NULL` + `MaCuonSach ASC` conditional `UPDATE cuonsach WHERE TinhTrang = :borrowed` (`"Đang được mượn"`) |
 | **MH16** Fine receipt | Over-collection / negative debt from concurrent fine payments | Atomic `UPDATE docgia SET TongNo = TongNo - :amt WHERE MaDocGia = :id AND TongNo >= :amt RETURNING TongNo`; `409` with fresh `current_debt` on 0 rows |
