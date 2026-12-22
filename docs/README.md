@@ -24,7 +24,8 @@ Authoritative technical and product documentation for the Library Management Sys
 - [Feature Verification Checklist](05-templates/feature-verification-checklist.md) — Reusable QA and self-audit checklist for business logic, concurrency, RBAC, Vietnamese formatting, print forms, and Excel export.
 
 ### Design & UI Specifications
-- [Design System & Global UI Standards](06-design/DESIGN_SYSTEM.md) — Visual tokens, typography, layout shell, shadcn/ui control conventions, `dd/MM/yyyy` & VND formatting, `@media print` templates, and global HTTP error handling.
+- [Design System & Global UI Standards](06-design/DESIGN_SYSTEM.md) — Visual tokens, typography, vertical sidebar layout shell, shadcn/ui control conventions, `dd/MM/yyyy` & VND formatting, `@media print` templates, and global HTTP error handling.
+- [UI Redesign & 36-Screen UX Audit Report](06-design/2026-12-22-ui-redesign-audit.md) — Clean Minimalism / Flat 2.0 redesign summary and two-round Neon High end-user UX evaluation scorecard across `MH01`–`MH36`.
 - [Navigation Map & Auth/Shell Screens (MH01–MH03)](06-design/screens-navigation.md) — Master 36-screen route index, Figure 5.1 navigation graph, Login (MH01), Main Dashboard (MH02), and Change Password (MH03).
 - [Reader & Book Screens (MH04–MH12)](06-design/screens-readers-books.md) — Detailed controls, constraints, and events for Reader Management (MH04–MH08) and Book Management (MH09–MH12).
 - [Circulation & Report Screens (MH13–MH18)](06-design/screens-circulation-reports.md) — Detailed controls, constraints, and events for Borrow/Return/Loss/Fine (MH13–MH16) and Statistical Reports (MH17–MH18).

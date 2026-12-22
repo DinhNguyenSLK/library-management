@@ -136,6 +136,7 @@ Note: `THAMSO` has no foreign keys. The RBAC tables (`TAIKHOAN`, `NHOMNGUOIDUNG`
 | `TriGia` | `NUMERIC(12,0)` | `NOT NULL`, `CHECK (trigia > 0)` | `price` |
 
 - Table Constraint: `CONSTRAINT uq_sach_edition UNIQUE (madausach, nhaxuatban, namxuatban, trigia)`.
+- Functional Index (migration `0002_sach_publisher_lower`): `UNIQUE INDEX uq_sach_edition_lower ON sach (madausach, LOWER(nhaxuatban), namxuatban, trigia)` enforcing case-insensitive edition deduplication on `NhaXuatBan`.
 
 #### 10. `CTPHIEUNHAP` (Table 4.11) — Python Model: `BookReceiptDetail`
 | Column | PostgreSQL Type | Constraints | Python Attribute |

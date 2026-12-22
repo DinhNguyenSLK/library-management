@@ -10,11 +10,11 @@ Covers **Module 3: Borrow, Return, Loss & Fine (MH13–MH16)** and **Module 4: S
 - **Route:** `/circulation/borrows/new` | **Permission:** YC6 | **Form/Rule:** BM6, "QĐ6", Formula (2.4) | **APIs:** `GET /settings`, `GET /readers/lookup`, `GET /readers/:id/borrow-context`, `GET /books/copies/:copyId`, `POST /borrows`
 - **Controls (Table 5.26):**
   - `lblMaPhieuMuon` (Label): Default `"(Tự động cấp sau khi lưu)"`.
-  - `cboTimDocGia` (Searchable Autocomplete) + `butTimDocGia` (Button) — locked after save.
+  - `cboTimDocGia` (Searchable Autocomplete; accepts raw ID, case-insensitive `DG` prefix, or `HoTen`) + `butTimDocGia` (Button) — locked after save.
   - Read-only reader info: `lblMaDocGia`, `lblHoTenDocGia`, `lblTinhTrangDocGia` (card expiry, `(active_loans + slip_rows) / SoSachMuonToiDa`, and warning badge if expired or overdue).
   - `dtpNgayMuon` (DatePicker): Required, defaults to today, `<= today`, `NgayLapThe <= NgayMuon <= NgayHetHan`, `>= NgayNhap` & `>= last_return_date` of each copy; locked after save.
   - `lblHanTra` (Label): Computed via **(2.4)** (`NgayMuon + SoNgayMuonToiDa`).
-  - `txtMaCuonSach` (Textbox, positive int) + `butThemSach` (Button): Enabled ONLY when reader is eligible under "QĐ6" AND `(active + slip) < SoSachMuonToiDa`; disabled once quota is reached or after save.
+  - `txtMaCuonSach` (Textbox, positive 32-bit int or optional case-insensitive `CS`/`MS` prefix, e.g., `CS076`, `MS076`) + `butThemSach` (Button): Enabled ONLY when reader is eligible under "QĐ6" AND `(active + slip) < SoSachMuonToiDa`; disabled once quota is reached or after save.
   - `tblSachMuon` (Table): `>= 1` copy, unique `MaCuonSach`; BM6 columns `"STT"`, `"Mã Cuốn Sách"`, `"Tên Sách"`, `"Thể Loại"`, `"Tác Giả"` + row button `butXoaSachMuon` (locked after save).
   - `butLapPhieuMuon` (Button): Enabled when eligible reader + valid `dtpNgayMuon` + `>= 1` copy + 0 violating rows; disabled in-flight & after save.
   - `butInPhieuMuon` (Button): Enabled after save; prints BM6 (reader, borrow date, due date, book table).
@@ -22,7 +22,7 @@ Covers **Module 3: Borrow, Return, Loss & Fine (MH13–MH16)** and **Module 4: S
 - **Events (Table 5.27):**
   - **onSelectReader:** Load `GET /readers/:id/borrow-context` (if switching reader, clear `tblSachMuon`). Check "QĐ6" at `dtpNgayMuon` (date in `[NgayLapThe, NgayHetHan]`, no overdue open loan `HanTra < NgayMuon`, `active_loans < SoSachMuonToiDa`). If ineligible -> show exact red reason, disable `txtMaCuonSach`/`butThemSach`/`butLapPhieuMuon`; else enable copy entry and focus `txtMaCuonSach`.
   - **onChange (`dtpNgayMuon`):** Validate `<= today`, recompute `lblHanTra` **(2.4)**; if reader selected, re-evaluate card window, overdue loans, AND every row in `tblSachMuon` against `NgayMuon >= NgayNhap` & `NgayMuon >= last_return_date`, marking violating rows and gating buttons accordingly.
-  - **onClick (`butThemSach` / Enter in `txtMaCuonSach`):** Validate positive int, not already in `tblSachMuon`, quota not exceeded -> call `GET /books/copies/:copyId` -> verify `status == "Có thể mượn"`, `NgayMuon >= receipt_date`, `NgayMuon >= last_return_date` (if any) -> append row, update quota indicator, clear `txtMaCuonSach`; disable copy inputs if quota reached.
+  - **onClick (`butThemSach` / Enter in `txtMaCuonSach`):** Validate positive int (accepting optional `CS`/`MS` prefix), not already in `tblSachMuon`, quota not exceeded -> call `GET /books/copies/:copyId` -> verify `status == "Có thể mượn"`, `NgayMuon >= receipt_date`, `NgayMuon >= last_return_date` (if any) -> append row, update quota indicator, clear `txtMaCuonSach`; disable copy inputs if quota reached.
   - **onClick (`butXoaSachMuon`):** Remove row, renumber `STT`, re-enable copy inputs if below quota, disable `butLapPhieuMuon` if empty.
   - **onClick (`butLapPhieuMuon`):** Call `POST /borrows` -> on `201`, populate `lblMaPhieuMuon`/`lblHanTra`, lock inputs & disable mutation buttons, enable `butInPhieuMuon`, show green `"Lập phiếu mượn sách thành công"`.
 

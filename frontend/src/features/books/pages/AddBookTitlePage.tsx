@@ -1,0 +1,541 @@
+import { useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookPlus,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import { Select } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { FUNCTION_IDS } from "@/constants/permissions";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import { useAuth } from "@/features/auth/context/use-auth";
+import {
+  BOOK_TITLES_QUERY_KEY,
+  createBookTitleApi,
+  listBookTitlesApi,
+  type AuthorRef,
+  type BookTitleRecord,
+} from "@/features/books/api/books-api";
+import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
+import { ApiError } from "@/lib/api-client";
+import { normalizeCollapsedWhitespace } from "@/lib/validation";
+
+/**
+ * MH11 — Add Book Title ("Màn hình Thêm mới đầu sách", BM4 title part, "QĐ4", Tables 5.22–5.23).
+ */
+export function AddBookTitlePage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
+
+  const canSearchBooks = hasPermission(FUNCTION_IDS.SEARCH_BOOKS);
+  const openedFromReceipt = searchParams.get("from") === "receipt";
+  const b = UI_STRINGS.books;
+
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  const [titleInput, setTitleInput] = useState("");
+  const [genreIdInput, setGenreIdInput] = useState("");
+  const [selectedAuthorIdInput, setSelectedAuthorIdInput] = useState("");
+  const [selectedAuthors, setSelectedAuthors] = useState<AuthorRef[]>([]);
+
+  const [createdTitleId, setCreatedTitleId] = useState<number | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: "info" | "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
+
+  // Optimistic local fallback list if background reload fails after 201 (Table 5.23 #6 step 5).
+  const [locallyAddedTitles, setLocallyAddedTitles] = useState<BookTitleRecord[]>([]);
+
+  const genresQuery = useQuery({
+    queryKey: catalogQueryKey("genres"),
+    queryFn: () => listCatalogApi("genres"),
+    retry: false,
+  });
+
+  const authorsQuery = useQuery({
+    queryKey: catalogQueryKey("authors"),
+    queryFn: () => listCatalogApi("authors"),
+    retry: false,
+  });
+
+  const titlesQuery = useQuery({
+    queryKey: BOOK_TITLES_QUERY_KEY,
+    queryFn: () => listBookTitlesApi(),
+    retry: false,
+  });
+
+  const genres = genresQuery.data?.items ?? [];
+  const authors = useMemo(() => authorsQuery.data?.items ?? [], [authorsQuery.data?.items]);
+
+  const existingTitles = useMemo(() => {
+    const serverItems = titlesQuery.data?.items ?? [];
+    if (locallyAddedTitles.length === 0) {
+      return serverItems;
+    }
+    const existingIds = new Set(serverItems.map((t) => t.id));
+    const missingLocal = locallyAddedTitles.filter((t) => !existingIds.has(t.id));
+    return [...serverItems, ...missingLocal];
+  }, [locallyAddedTitles, titlesQuery.data?.items]);
+
+  const authorOptions = useMemo(
+    () =>
+      authors.map((author) => ({
+        value: String(author.id),
+        label: author.name,
+      })),
+    [authors]
+  );
+
+  const initialLoadError =
+    genresQuery.isError
+      ? genresQuery.error instanceof ApiError
+        ? genresQuery.error.message
+        : UI_STRINGS.errors.unexpectedError
+      : authorsQuery.isError
+        ? authorsQuery.error instanceof ApiError
+          ? authorsQuery.error.message
+          : UI_STRINGS.errors.unexpectedError
+        : titlesQuery.isError && createdTitleId === null
+          ? titlesQuery.error instanceof ApiError
+            ? titlesQuery.error.message
+            : UI_STRINGS.errors.unexpectedError
+          : null;
+
+  /**
+   * Any edit after a successful save resets `lblMaDauSach`, clears the cached created ID,
+   * and re-enables `butLuuDauSach` (Table 5.23 #2, #4, #5).
+   */
+  function clearSavedSnapshotOnEdit() {
+    if (createdTitleId !== null) {
+      setCreatedTitleId(null);
+    }
+    if (feedback) {
+      setFeedback(null);
+    }
+  }
+
+  function handleAddAuthorToList() {
+    if (!selectedAuthorIdInput) {
+      return;
+    }
+    const authorId = Number(selectedAuthorIdInput);
+    const authorObj = authors.find((a) => a.id === authorId);
+    if (!authorObj) {
+      return;
+    }
+    if (selectedAuthors.some((a) => a.id === authorObj.id)) {
+      setFeedback({ type: "error", message: b.authorAlreadyAddedError });
+      return;
+    }
+
+    clearSavedSnapshotOnEdit();
+    setSelectedAuthors((prev) => [...prev, { id: authorObj.id, name: authorObj.name }]);
+    setSelectedAuthorIdInput("");
+  }
+
+  function handleRemoveAuthor(authorId: number) {
+    clearSavedSnapshotOnEdit();
+    setSelectedAuthors((prev) => prev.filter((a) => a.id !== authorId));
+  }
+
+  async function handleSaveTitle() {
+    if (isSaving || createdTitleId !== null || Boolean(initialLoadError)) {
+      return;
+    }
+
+    const normalizedTitle = normalizeCollapsedWhitespace(titleInput);
+    if (!normalizedTitle || normalizedTitle.length > 200) {
+      setFeedback({ type: "error", message: b.errors.bookTitleInvalid });
+      return;
+    }
+    if (!genreIdInput) {
+      setFeedback({ type: "error", message: b.errors.genreRequired });
+      return;
+    }
+    if (selectedAuthors.length === 0) {
+      setFeedback({ type: "error", message: b.errors.authorsRequired });
+      return;
+    }
+
+    setIsSaving(true);
+    setFeedback(null);
+
+    try {
+      const created = await createBookTitleApi({
+        title: normalizedTitle,
+        genre_id: Number(genreIdInput),
+        author_ids: selectedAuthors.map((a) => a.id),
+      });
+      setTitleInput(created.title);
+      setCreatedTitleId(created.id);
+      setLocallyAddedTitles((prev) => [...prev, created]);
+      setFeedback({
+        type: "success",
+        message: b.addTitleSuccessMessage(created.id),
+      });
+
+      // Reload `tblDanhSachDauSach` silently; keep success result even if reload fails.
+      void queryClient
+        .invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY })
+        .catch(() => undefined);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function handleResetForm() {
+    setTitleInput("");
+    setGenreIdInput("");
+    setSelectedAuthorIdInput("");
+    setSelectedAuthors([]);
+    setCreatedTitleId(null);
+    setFeedback(null);
+    setTimeout(() => {
+      titleInputRef.current?.focus();
+    }, 0);
+  }
+
+  function handleGoToReceipt() {
+    if (createdTitleId !== null) {
+      navigate(`/books/receipts/new?titleId=${createdTitleId}`);
+    } else {
+      navigate("/books/receipts/new");
+    }
+  }
+
+  function handleGoBack() {
+    if (openedFromReceipt) {
+      if (createdTitleId !== null) {
+        navigate(`/books/receipts/new?titleId=${createdTitleId}`);
+      } else {
+        navigate("/books/receipts/new");
+      }
+      return;
+    }
+    navigate(canSearchBooks ? "/books" : "/");
+  }
+
+  const activeBanner =
+    feedback ??
+    (initialLoadError
+      ? { type: "error" as const, message: initialLoadError }
+      : null);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        icon={<BookPlus className="h-5 w-5" aria-hidden="true" />}
+        title={b.addTitlePageTitle}
+        subtitle={b.addTitlePageSubtitle}
+        badge="MH11 · BM4"
+        actions={
+          <>
+            <Button
+              id="butChuyenLapPhieuNhap"
+              data-testid="butChuyenLapPhieuNhap"
+              type="button"
+              variant={createdTitleId !== null ? "default" : "outline"}
+              onClick={handleGoToReceipt}
+            >
+              <span>{b.goToReceiptButton}</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              id="butQuayLai"
+              data-testid="butQuayLai"
+              type="button"
+              variant="outline"
+              onClick={handleGoBack}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{UI_STRINGS.common.back}</span>
+            </Button>
+          </>
+        }
+      />
+
+      {/* New Book Title Form Card */}
+      <Card>
+        <CardContent className="space-y-5 pt-6">
+          {activeBanner ? (
+            <Alert
+              id="lblThongBao"
+              data-testid="lblThongBao"
+              variant={activeBanner.type}
+            >
+              {activeBanner.message}
+            </Alert>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label>{b.bookTitleIdLabel}</Label>
+              <div
+                id="lblMaDauSach"
+                data-testid="lblMaDauSach"
+                className={
+                  createdTitleId !== null
+                    ? "flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-semibold text-slate-900 tabular-nums"
+                    : "flex h-10 items-center rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 text-xs italic text-slate-500"
+                }
+              >
+                {createdTitleId !== null
+                  ? createdTitleId
+                  : UI_STRINGS.common.autoAssignedPlaceholder}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="txtTenDauSach">{b.bookTitleInputLabel}</Label>
+              <Input
+                ref={titleInputRef}
+                id="txtTenDauSach"
+                data-testid="txtTenDauSach"
+                type="text"
+                maxLength={200}
+                autoFocus
+                placeholder={b.bookTitleInputPlaceholder}
+                disabled={isSaving}
+                value={titleInput}
+                onChange={(e) => {
+                  setTitleInput(e.target.value);
+                  clearSavedSnapshotOnEdit();
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cboTheLoai">{b.genreSelectLabel}</Label>
+              <Select
+                id="cboTheLoai"
+                data-testid="cboTheLoai"
+                disabled={isSaving}
+                value={genreIdInput}
+                onChange={(e) => {
+                  setGenreIdInput(e.target.value);
+                  clearSavedSnapshotOnEdit();
+                }}
+              >
+                <option value="">{b.genreSelectPlaceholder}</option>
+                {genres.map((genre) => (
+                  <option key={genre.id} value={String(genre.id)}>
+                    {genre.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          {/* Multi-Author Picker (`cboChonTacGia` + `butThemTacGiaVaoDS`) — clean single border layer */}
+          <div className="space-y-3 border-t border-slate-100 pt-5">
+            <Label htmlFor="cboChonTacGia">{b.chooseAuthorLabel}</Label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <SearchableCombobox
+                id="cboChonTacGia"
+                data-testid="cboChonTacGia"
+                className="flex-1"
+                options={authorOptions}
+                value={selectedAuthorIdInput}
+                placeholder={b.chooseAuthorPlaceholder}
+                disabled={isSaving}
+                onChange={(nextVal) => {
+                  setSelectedAuthorIdInput(nextVal);
+                  if (feedback?.type === "error") {
+                    setFeedback(null);
+                  }
+                }}
+              />
+              <Button
+                id="butThemTacGiaVaoDS"
+                data-testid="butThemTacGiaVaoDS"
+                type="button"
+                variant="secondary"
+                className="shrink-0"
+                disabled={!selectedAuthorIdInput || isSaving}
+                onClick={handleAddAuthorToList}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{b.addAuthorToListButton}</span>
+              </Button>
+            </div>
+
+            {/* Selected Authors List (`tblTacGiaDaChon`) */}
+            <div className="pt-2">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                {b.selectedAuthorsTitle}
+              </p>
+              <div className="table-flush overflow-hidden rounded-xl border border-slate-200/90 bg-white">
+                <Table id="tblTacGiaDaChon" data-testid="tblTacGiaDaChon">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-16 text-center">
+                        {UI_STRINGS.common.stt}
+                      </TableHead>
+                      <TableHead>{b.colAuthorName}</TableHead>
+                      <TableHead className="w-32 text-right">
+                        {UI_STRINGS.common.actions}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {selectedAuthors.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={3}
+                          className="py-5 text-center text-xs text-slate-500"
+                        >
+                          {b.selectedAuthorsEmpty}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      selectedAuthors.map((author, idx) => (
+                        <TableRow key={author.id}>
+                          <TableCell className="text-center tabular-nums text-slate-500">
+                            {idx + 1}
+                          </TableCell>
+                          <TableCell className="font-medium text-slate-900">
+                            {author.name}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              id={`butXoaDongTG-${author.id}`}
+                              data-testid={`butXoaDongTG-${author.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isSaving}
+                              className="border-red-200/90 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+                              onClick={() => handleRemoveAuthor(author.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{b.removeRowButton}</span>
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-5">
+            <Button
+              id="butLamMoi"
+              data-testid="butLamMoi"
+              type="button"
+              variant="outline"
+              disabled={isSaving}
+              onClick={handleResetForm}
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>{UI_STRINGS.common.refresh}</span>
+            </Button>
+            <Button
+              id="butLuuDauSach"
+              data-testid="butLuuDauSach"
+              type="button"
+              disabled={
+                isSaving ||
+                createdTitleId !== null ||
+                genresQuery.isLoading ||
+                authorsQuery.isLoading ||
+                Boolean(initialLoadError)
+              }
+              onClick={() => void handleSaveTitle()}
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{isSaving ? b.savingTitleButton : b.saveTitleButton}</span>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Existing Book Titles Reference Table (`tblDanhSachDauSach`) */}
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-slate-100 pb-3">
+          <CardTitle className="text-base">{b.existingTitlesSectionTitle}</CardTitle>
+        </CardHeader>
+        <CardContent className="table-flush p-0">
+          <Table id="tblDanhSachDauSach" data-testid="tblDanhSachDauSach">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-16 text-center">
+                  {UI_STRINGS.common.stt}
+                </TableHead>
+                <TableHead className="w-32">{b.colTitleId}</TableHead>
+                <TableHead>{b.colTitleName}</TableHead>
+                <TableHead className="w-32">{b.colGenre}</TableHead>
+                <TableHead>{b.colAuthorList}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {titlesQuery.isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-6 text-center text-slate-500">
+                    {UI_STRINGS.app.loading}
+                  </TableCell>
+                </TableRow>
+              ) : existingTitles.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-6 text-center text-slate-500">
+                    {b.existingTitlesEmpty}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                existingTitles.map((title, idx) => (
+                  <TableRow key={title.id}>
+                    <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                      {idx + 1}
+                    </TableCell>
+                    <TableCell className="tabular-nums text-sm font-medium text-slate-700">
+                      {title.id}
+                    </TableCell>
+                    <TableCell className="font-medium text-slate-900">
+                      {title.title}
+                    </TableCell>
+                    <TableCell>{title.genre_name}</TableCell>
+                    <TableCell className="text-slate-700">
+                      {title.authors.map((a) => a.name).join(", ")}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

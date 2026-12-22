@@ -1,0 +1,181 @@
+import { apiRequest } from "@/lib/api-client";
+import { normalizeTrimmedText } from "@/lib/validation";
+
+export type BookCopyStatus = "Có thể mượn" | "Đang được mượn" | "Ngừng lưu hành";
+
+export interface BookCopySearchParams {
+  copy_id?: number;
+  title?: string;
+  genre_id?: number;
+  author_id?: number;
+  status?: BookCopyStatus;
+}
+
+export interface BookCopySummary {
+  copy_id: number;
+  title: string;
+  genre_name: string;
+  authors: string[];
+  status: BookCopyStatus;
+}
+
+export interface BookCopyListResponse {
+  items: BookCopySummary[];
+  total: number;
+}
+
+export interface BookCopyDetail {
+  copy_id: number;
+  edition_id: number;
+  title_id: number;
+  title: string;
+  genre_name: string;
+  authors: string[];
+  publisher: string;
+  publish_year: number;
+  price: number;
+  receipt_date: string;
+  last_return_date: string | null;
+  status: BookCopyStatus;
+}
+
+export interface BookCopyRetireResponse {
+  copy_id: number;
+  status: BookCopyStatus;
+  message: string;
+}
+
+export interface AuthorRef {
+  id: number;
+  name: string;
+}
+
+export interface BookTitleRecord {
+  id: number;
+  title: string;
+  genre_id: number;
+  genre_name: string;
+  authors: AuthorRef[];
+}
+
+export interface BookTitleListResponse {
+  items: BookTitleRecord[];
+}
+
+export interface BookTitleCreatePayload {
+  title: string;
+  genre_id: number;
+  author_ids: number[];
+}
+
+export interface BookReceiptItemPayload {
+  book_title_id: number;
+  publisher: string;
+  publish_year: number;
+  price: number;
+  quantity: number;
+}
+
+export interface BookReceiptCreatePayload {
+  receipt_date: string;
+  items: BookReceiptItemPayload[];
+}
+
+export interface BookReceiptItemRecord {
+  book_title_id: number;
+  title: string;
+  genre_name: string;
+  authors: string[];
+  publisher: string;
+  publish_year: number;
+  price: number;
+  quantity: number;
+  edition_id: number;
+  copy_ids: number[];
+}
+
+export interface BookReceiptRecord {
+  receipt_id: number;
+  receipt_date: string;
+  total_copies_created: number;
+  items: BookReceiptItemRecord[];
+}
+
+export const BOOK_COPIES_QUERY_KEY = ["books", "copies"] as const;
+export const BOOK_TITLES_QUERY_KEY = ["book-titles"] as const;
+
+export function bookCopyDetailQueryKey(copyId: number) {
+  return ["books", "copies", "detail", copyId] as const;
+}
+
+export function searchBookCopiesApi(
+  filters: BookCopySearchParams = {}
+): Promise<BookCopyListResponse> {
+  const params = new URLSearchParams();
+  if (filters.copy_id !== undefined) {
+    params.set("copy_id", String(filters.copy_id));
+  }
+  if (filters.title) {
+    const normalizedTitle = normalizeTrimmedText(filters.title);
+    if (normalizedTitle) {
+      params.set("title", normalizedTitle);
+    }
+  }
+  if (filters.genre_id !== undefined) {
+    params.set("genre_id", String(filters.genre_id));
+  }
+  if (filters.author_id !== undefined) {
+    params.set("author_id", String(filters.author_id));
+  }
+  if (filters.status) {
+    params.set("status", filters.status);
+  }
+  const qs = params.toString();
+  return apiRequest<BookCopyListResponse>(`/books/copies${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+  });
+}
+
+export function getBookCopyDetailApi(copyId: number): Promise<BookCopyDetail> {
+  return apiRequest<BookCopyDetail>(`/books/copies/${copyId}`, {
+    method: "GET",
+  });
+}
+
+export function retireBookCopyApi(copyId: number): Promise<BookCopyRetireResponse> {
+  return apiRequest<BookCopyRetireResponse>(`/books/copies/${copyId}/retire`, {
+    method: "PATCH",
+  });
+}
+
+export function listBookTitlesApi(q?: string): Promise<BookTitleListResponse> {
+  const params = new URLSearchParams();
+  if (q) {
+    const normalizedQ = normalizeTrimmedText(q);
+    if (normalizedQ) {
+      params.set("q", normalizedQ);
+    }
+  }
+  const qs = params.toString();
+  return apiRequest<BookTitleListResponse>(`/book-titles${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+  });
+}
+
+export function createBookTitleApi(
+  payload: BookTitleCreatePayload
+): Promise<BookTitleRecord> {
+  return apiRequest<BookTitleRecord>("/book-titles", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function createBookReceiptApi(
+  payload: BookReceiptCreatePayload
+): Promise<BookReceiptRecord> {
+  return apiRequest<BookReceiptRecord>("/book-receipts", {
+    method: "POST",
+    body: payload,
+  });
+}

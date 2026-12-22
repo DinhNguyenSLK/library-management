@@ -22,9 +22,10 @@ Authoritative functional specification extracted from Chapter 2 (Sections 2.1–
    - Formula (2.11) compensation fee `TriGia * TiLeBoiThuong` uses exact `Decimal` multiplication and rounds to 0 decimal places via `ROUND_HALF_UP`.
    - Formula (2.12) percentage ratio rounds to 2 decimal places (`0.00%`) using `ROUND_HALF_UP`.
 5. **Text Normalization:**
-   - Single-line text inputs (`HoTen`, `DiaChi`, `Email`, `TenLoaiDocGia`, `TenTheLoai`, `TenTacGia`, `TenNhom`, `TenDangNhap`) trim leading/trailing whitespace.
-   - Passwords (`MatKhau`, `MatKhauCu`, `MatKhauMoi`) are **NEVER trimmed**, must be at least 6 characters, and must **not consist solely of whitespace** (`pwd.strip() != ""`).
-   - Book titles (`TenDauSach`) and publishers (`NhaXuatBan`) normalize whitespace by trimming ends and collapsing internal repeated spaces to a single space (`" ".join(s.split())`).
+   - All non-password text inputs and `TenDangNhap` are normalized to **Unicode NFC** (`unicodedata.normalize("NFC", value)`), and control characters (`\x00`, C0 control characters, and DEL `0x7F`) are rejected with HTTP `400`/`422`.
+   - Single-line text inputs (`HoTen`, `DiaChi`, `Email`, `TenDangNhap`) trim leading/trailing whitespace.
+   - Catalog and bibliographic names (`TenDauSach`, `NhaXuatBan`, `TenLoaiDocGia`, `TenTheLoai`, `TenTacGia`, `TenNhom`) trim ends and collapse internal repeated whitespace to a single space (`" ".join(s.split())`).
+   - Passwords (`MatKhau`, `MatKhauCu`, `MatKhauMoi`) remain **byte-exact** (never trimmed, no NFC transform), must be `6..128` characters, must **not consist solely of whitespace** (`pwd.strip() != ""`), and must not contain `\x00`.
 6. **Immutability Under Regulation Changes ("QĐ11"):**
    - Editing `thamso` applies **only** to transactions created after the change.
    - Already-recorded `NgayHetHan`, `HanTra`, `MucPhatApDung`, `TienPhat`, `TriGiaApDung`, `TiLeBoiThuongApDung`, `TienBoiThuong`, `TienPhatKyNay`, `TongNoMoi`, `TongNoTruocThu`, and `ConLai` are never retroactively recalculated.
@@ -75,10 +76,11 @@ Authoritative functional specification extracted from Chapter 2 (Sections 2.1–
   1. `MaDocGia` exists in `docgia`.
   2. `NgayGiaHan <= today`, `NgayGiaHan >= docgia.NgayLapThe`, and `NgayGiaHan >= MAX(phieugiahan.NgayGiaHan)` for that reader (if previously renewed) so expiration dates cannot move backward.
   3. Completed-year age at `NgayGiaHan` satisfies `TuoiToiThieu <= age <= TuoiToiDa`.
-  4. **Early-renewal warning:** If `NgayGiaHan <= NgayHetHanCu` (card still valid, renewing early forfeits remaining days), UI prompts confirmation modal (`dlgCanhBaoConHan`) and sends `confirmed = true`.
+  4. **Extension requirement:** Computed `NgayHetHanMoi` via **(2.2)** MUST be strictly after `NgayHetHanCu` (`NgayHetHanMoi > NgayHetHanCu`); otherwise reject with HTTP `400` (`RENEWAL_NOT_EXTENDING`) before any confirmation modal.
+  5. **Early-renewal warning:** If `NgayGiaHan <= NgayHetHanCu` (and `NgayHetHanMoi > NgayHetHanCu`, meaning the card is still valid and renewing early forfeits remaining days), UI prompts confirmation modal (`dlgCanhBaoConHan`) and sends `confirmed = true` together with `expected_old_expiry_date = NgayHetHanCu` as a stale-confirmation race guard (no artificial 30-day cap).
 - **Concurrency Algorithm:**
   - Inside transaction: lock `docgia` row (`SELECT ... FOR UPDATE`), re-read current `docgia.NgayHetHan` as authoritative `NgayHetHanCu` and `MAX(phieugiahan.NgayGiaHan)`.
-  - Re-check date ordering and early-renewal confirmation: if `NgayGiaHan <= current_NgayHetHan` and `confirmed == false`, abort transaction and return HTTP `409` with `requires_confirmation: true` and latest `ngay_het_han_cu`.
+  - Re-check date ordering, `NgayHetHanMoi > current_NgayHetHan` (`400 RENEWAL_NOT_EXTENDING`), and early-renewal confirmation: if `NgayGiaHan <= current_NgayHetHan` and either `confirmed == false` OR `expected_old_expiry_date` does not match `current_NgayHetHan`, abort transaction and return HTTP `409` (`RENEWAL_CONFIRMATION_REQUIRED`) with `requires_confirmation: true` and latest `old_expiry_date`.
   - Compute `NgayHetHanMoi` via **(2.2)**, insert `phieugiahan`, update `docgia.NgayHetHan = NgayHetHanMoi`. Support printing BM2.
 
 ### YC3: Search, Update & Delete Reader — "Tra cứu và cập nhật thông tin độc giả" (BM3, MH04/MH06/MH07)
@@ -92,8 +94,9 @@ Authoritative functional specification extracted from Chapter 2 (Sections 2.1–
   - Empty result message: `"Không tìm thấy độc giả phù hợp"`. Support printing BM3 (6 columns, excluding Action column).
 - **Update (MH06):**
   - Editable: `HoTen`, `MaLoaiDocGia`, `NgaySinh`, `DiaChi`, `Email`.
-  - Immutable: `MaDocGia`, `NgayLapThe`, `NgayHetHan`, `TongNo`.
-  - Must satisfy "QĐ1" (`MaLoaiDocGia` exists, `NgaySinh <= NgayLapThe`, age at `NgayLapThe` within current `[TuoiToiThieu, TuoiToiDa]`).
+  - Immutable: `MaDocGia`, `NgayLapThe`, `NgayHetHan`, `TongNo` (rejected via Pydantic `extra="forbid"` if supplied).
+  - Must satisfy `MaLoaiDocGia` exists and `NgaySinh <= NgayLapThe`.
+  - **Age validation ("QĐ1" & "QĐ11" forward-only):** When `NgaySinh` is unchanged from the stored record, current `[TuoiToiThieu, TuoiToiDa]` re-validation is skipped so existing readers are not blocked after regulation changes. When `NgaySinh` is modified, completed-year age is validated against `[TuoiToiThieu, TuoiToiDa]` at `NgayLapThe` AND at every existing `phieugiahan.NgayGiaHan` renewal date for that reader.
 - **Delete (MH07):**
   - Hard delete only if reader has zero rows in `phieugiahan`, `phieumuon`, `phieutra`, and `phieuthu`.
   - Enforced by PostgreSQL `ON DELETE RESTRICT`; violation returns HTTP `409` with `"Không thể xóa độc giả đã phát sinh giao dịch trong hệ thống"`.
@@ -113,13 +116,13 @@ Split into a 3-tier bibliographic model: **Book Title (`dausach`) -> Book Editio
     - Normalized `NhaXuatBan` non-empty, <= 100 chars.
     - `NamXuatBan > 0`, `NamXuatBan <= NgayNhap.year`, and **(2.3)** `NgayNhap.year - NamXuatBan <= KhoangCachNamXuatBanToiDa`.
     - `TriGia > 0` (`NUMERIC(12,0)`), `SoLuongNhap > 0` (integer).
-    - No duplicate edition tuple `(MaDauSach, normalized NhaXuatBan, NamXuatBan, TriGia)` within the same receipt slip.
+    - No duplicate edition tuple `(MaDauSach, LOWER(normalized NhaXuatBan), NamXuatBan, TriGia)` within the same receipt slip (case-insensitive on `NhaXuatBan`).
   - Transaction algorithm:
     1. Insert `phieunhap(NgayNhap)` -> `MaPhieuNhap`.
-    2. For each line item, resolve or create edition safely under concurrency:
-       `INSERT INTO sach (MaDauSach, NhaXuatBan, NamXuatBan, TriGia) VALUES (...) ON CONFLICT (MaDauSach, NhaXuatBan, NamXuatBan, TriGia) DO NOTHING`, then `SELECT MaSach FROM sach WHERE ...`.
+    2. For each line item, resolve or create edition safely under concurrency using the case-insensitive functional unique index `uq_sach_edition_lower`:
+       `INSERT INTO sach (MaDauSach, NhaXuatBan, NamXuatBan, TriGia) VALUES (...) ON CONFLICT (MaDauSach, LOWER(NhaXuatBan), NamXuatBan, TriGia) DO NOTHING`, then `SELECT MaSach FROM sach WHERE MaDauSach = :tid AND LOWER(NhaXuatBan) = LOWER(:pub) AND NamXuatBan = :yr AND TriGia = :price`.
     3. Insert `ctphieunhap(MaPhieuNhap, MaSach, SoLuongNhap)`.
-    4. Generate `SoLuongNhap` rows in `cuonsach(MaSach, MaPhieuNhap, TinhTrang)` with status `"Có thể mượn"`.
+    4. Generate `SoLuongNhap` rows in `cuonsach(MaSach, MaPhieuNhap, TinhTrang)` with status `"Có thể mượn"` using chunked batch inserts (1,000 rows per chunk) to stay safely under PostgreSQL parameter limits.
     5. Return `MaPhieuNhap`, resolved `MaSach`, and all generated `MaCuonSach` IDs. Support printing BM4 receipt.
 
 ### YC5: Search Books — "Tra cứu sách" (BM5, MH09)
@@ -212,7 +215,7 @@ Restricted to groups with YC11 permission (Admin by default).
   4. `KhoangCachNamXuatBanToiDa`: integer `>= 0` years (default `8`)
   5. `SoSachMuonToiDa`: integer `> 0` books (default `5`)
   6. `SoNgayMuonToiDa`: integer `> 0` days (default `4`)
-  7. `MucPhatMoiNgay`: integer in `[0, 999999999]` VND/day (default `1000`)
+  7. `MucPhatMoiNgay`: integer in `[0, 9999999999]` VND/day (default `1000`, compatible with `THAMSO.GiaTri NUMERIC(12,2)`)
   8. `TiLeBoiThuong`: decimal in `[0, 999.99]`, max 2 decimal places (`1` = 100%, default `1`)
   - If all submitted values match current DB values: return `changed: false` and message `"Không có thay đổi"`.
 - **Master Catalog CRUD (`loaidocgia` MH20–MH22, `theloai` MH23–MH25, `tacgia` MH26–MH28):**
@@ -222,11 +225,11 @@ Restricted to groups with YC11 permission (Admin by default).
 ### YC12: Account & Permission Management — "Quản lý tài khoản và phân quyền" (BM12, "QĐ12", MH01/MH03/MH29–MH36)
 - **Form BM12 ("Thông Tin Tài Khoản"):** `"Họ và tên"`, `"Nhóm người dùng"`, `"Tên đăng nhập"`, `"Mật khẩu"`.
 - **Authentication (MH01, MH03 — all users):**
-  - Passwords hashed with salted one-way algorithm (Argon2id via `pwdlib`); minimum 6 characters, not all whitespace.
+  - Passwords hashed with salted one-way algorithm (Argon2id via `pwdlib`); `6..128` characters, byte-exact (untrimmed), not all whitespace, and no `\x00`.
   - Login failure returns generic `"Tên đăng nhập hoặc mật khẩu không đúng"` without revealing whether username or password failed.
   - Users can freely change their own password at MH03 after verifying `MatKhauCu`.
 - **Account Management (MH29–MH32 — requires YC12):**
-  - `TenDangNhap` is the natural primary key (`VARCHAR(50)`), unique, immutable after creation, no whitespace and no URL-reserved chars (`/`, `?`, `#`, `%`).
+  - `TenDangNhap` is the natural primary key (`VARCHAR(50)`), **case-sensitive**, unique, immutable after creation, forbidden from being `"."` or `".."`, with no whitespace and no forbidden/URL-reserved chars (`/`, `?`, `#`, `%`, `"\\"`).
   - No FK points from slip tables to `taikhoan`, so unused accounts can be hard-deleted freely.
   - **Self-protection & Last-Admin Invariant:**
     - Cannot delete currently logged-in account (MH29/MH32).

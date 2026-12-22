@@ -1,0 +1,292 @@
+"""Unit & integration tests for YC11: Parameters (MH19) and Master Catalogs (MH20–MH28)."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.constants import MAX_DAILY_FINE_RATE, Messages, ParamKey
+from app.core.errors import AppError
+from app.models import (
+    Author,
+    BookTitle,
+    BookTitleAuthor,
+    Genre,
+    Reader,
+    ReaderType,
+)
+from app.services.settings_service import (
+    parse_compensation_rate,
+    parse_strict_integer,
+    validate_merged_settings,
+)
+from tests.helpers import (
+    create_and_login_librarian as _create_and_login_librarian,
+)
+from tests.helpers import (
+    login_admin as _login_admin,
+)
+
+# --- Pure Unit Tests for Settings Validation ---
+
+
+def test_parse_strict_integer_and_compensation_rate_boundaries() -> None:
+    """Verify strict parsing rejects booleans, floats with fractions, >2 decimals, and overflow."""
+    assert parse_strict_integer(18, error_message="err") == 18
+    assert parse_strict_integer(" 55 ", error_message="err") == 55
+    assert parse_strict_integer(Decimal("1000.00"), error_message="err") == 1000
+
+    for bad_int in (True, False, None, 18.5, "18.5", "abc", "", float("inf")):
+        with pytest.raises(AppError):
+            parse_strict_integer(bad_int, error_message="err")
+
+    assert parse_compensation_rate(0) == Decimal("0.00")
+    assert parse_compensation_rate(1) == Decimal("1.00")
+    assert parse_compensation_rate(1.25) == Decimal("1.25")
+    assert parse_compensation_rate("999.99") == Decimal("999.99")
+
+    for bad_rate in (True, None, -0.01, 1000, "1.234", 1.234, "abc", float("nan")):
+        with pytest.raises(AppError):
+            parse_compensation_rate(bad_rate)
+
+
+def test_validate_merged_settings_edge_cases() -> None:
+    """Verify Table 2.16 & Table 5.38 parameter constraints."""
+    base = {
+        ParamKey.MIN_AGE: Decimal("0"),
+        ParamKey.MAX_AGE: Decimal("1"),
+        ParamKey.CARD_VALIDITY_MONTHS: Decimal("1"),
+        ParamKey.MAX_PUBLISH_YEAR_GAP: Decimal("0"),
+        ParamKey.MAX_BORROW_BOOKS: Decimal("1"),
+        ParamKey.MAX_BORROW_DAYS: Decimal("1"),
+        ParamKey.DAILY_FINE_RATE: Decimal(MAX_DAILY_FINE_RATE),
+        ParamKey.COMPENSATION_RATE: Decimal("999.99"),
+    }
+    validate_merged_settings(base)
+
+    # TuoiToiThieu >= TuoiToiDa fails.
+    bad_age = dict(base, **{ParamKey.MIN_AGE: Decimal("1"), ParamKey.MAX_AGE: Decimal("1")})
+    with pytest.raises(AppError) as exc_info:
+        validate_merged_settings(bad_age)
+    assert exc_info.value.status_code == 400
+
+    # Daily fine above NUMERIC(12,2) integer max (9,999,999,999) fails.
+    bad_fine = dict(base, **{ParamKey.DAILY_FINE_RATE: Decimal(MAX_DAILY_FINE_RATE + 1)})
+    with pytest.raises(AppError) as exc_info:
+        validate_merged_settings(bad_fine)
+    assert exc_info.value.status_code == 400
+
+
+# --- Integration Tests: MH19 Regulation Parameters ---
+
+
+async def test_settings_get_and_put_permissions_validation_and_no_change(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Any logged-in user can GET /settings; only YC11 can PUT with full bounds & no-change."""
+    assert (await client.get("/api/v1/settings")).status_code == 401
+
+    await _create_and_login_librarian(client, db_session)
+    lib_get = await client.get("/api/v1/settings")
+    assert lib_get.status_code == 200
+    assert lib_get.json() == {
+        "TuoiToiThieu": 18,
+        "TuoiToiDa": 55,
+        "ThoiHanThe": 6,
+        "KhoangCachNamXuatBanToiDa": 8,
+        "SoSachMuonToiDa": 5,
+        "SoNgayMuonToiDa": 4,
+        "MucPhatMoiNgay": 1000,
+        "TiLeBoiThuong": 1.0,
+    }
+    lib_put = await client.put("/api/v1/settings", json={"ThoiHanThe": 12})
+    assert lib_put.status_code == 403
+
+    await _login_admin(client)
+
+    # Identical values -> changed=False, "Không có thay đổi".
+    same_res = await client.put(
+        "/api/v1/settings",
+        json={"TuoiToiThieu": 18, "TiLeBoiThuong": 1.0},
+    )
+    assert same_res.status_code == 200
+    assert same_res.json()["changed"] is False
+    assert same_res.json()["message"] == Messages.SETTINGS_NO_CHANGE
+
+    # Unknown parameter key rejected (no insert/delete on THAMSO).
+    extra_res = await client.put("/api/v1/settings", json={"UnknownKey": 1})
+    assert extra_res.status_code == 422
+
+    # Cross-field check on partial update: TuoiToiThieu=55 >= current DB TuoiToiDa=55 -> 400.
+    bad_age_res = await client.put("/api/v1/settings", json={"TuoiToiThieu": 55})
+    assert bad_age_res.status_code == 400
+    assert bad_age_res.json()["message"] == Messages.SETTINGS_MIN_AGE_INVALID
+
+    # Invalid zero card months / >2 decimals compensation -> 400.
+    assert (await client.put("/api/v1/settings", json={"ThoiHanThe": 0})).status_code == 400
+    assert (await client.put("/api/v1/settings", json={"TiLeBoiThuong": 1.234})).status_code == 400
+    assert (await client.put("/api/v1/settings", json={"TuoiToiThieu": None})).status_code == 400
+
+    # Valid partial update persists atomically and returns updated snapshot.
+    ok_res = await client.put(
+        "/api/v1/settings",
+        json={
+            "TuoiToiThieu": 16,
+            "TuoiToiDa": 60,
+            "MucPhatMoiNgay": 2000,
+            "TiLeBoiThuong": 1.25,
+        },
+    )
+    assert ok_res.status_code == 200
+    body = ok_res.json()
+    assert body["changed"] is True
+    assert body["message"] == Messages.SETTINGS_UPDATE_SUCCESS
+    assert body["settings"]["TuoiToiThieu"] == 16
+    assert body["settings"]["TuoiToiDa"] == 60
+    assert body["settings"]["MucPhatMoiNgay"] == 2000
+    assert body["settings"]["TiLeBoiThuong"] == 1.25
+    assert body["settings"]["ThoiHanThe"] == 6
+
+
+# --- Integration Tests: MH20–MH28 Master Catalogs ---
+
+
+async def test_reader_types_crud_and_on_delete_restrict(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify Reader Types CRUD, case-insensitive uniqueness, and ON DELETE RESTRICT on DOCGIA."""
+    await _create_and_login_librarian(client, db_session)
+    assert (await client.get("/api/v1/catalogs/reader-types")).status_code == 200
+    assert (
+        await client.post("/api/v1/catalogs/reader-types", json={"name": "Z"})
+    ).status_code == 403
+
+    await _login_admin(client)
+
+    # Case-insensitive duplicate against seeded "X".
+    dup = await client.post("/api/v1/catalogs/reader-types", json={"name": "  x  "})
+    assert dup.status_code == 409
+    assert dup.json()["message"] == Messages.READER_TYPE_DUPLICATE
+
+    # Empty / >50 chars -> 400.
+    assert (
+        await client.post("/api/v1/catalogs/reader-types", json={"name": "   "})
+    ).status_code == 400
+    assert (
+        await client.post("/api/v1/catalogs/reader-types", json={"name": "A" * 51})
+    ).status_code == 400
+
+    # Create + Detail + Rename.
+    created = await client.post("/api/v1/catalogs/reader-types", json={"name": "  Sinh viên  "})
+    assert created.status_code == 201
+    rt_id = created.json()["id"]
+    assert created.json()["name"] == "Sinh viên"
+
+    detail = await client.get(f"/api/v1/catalogs/reader-types/{rt_id}")
+    assert detail.status_code == 200
+    assert detail.json() == {"id": rt_id, "name": "Sinh viên", "reference_count": 0}
+
+    renamed = await client.put(
+        f"/api/v1/catalogs/reader-types/{rt_id}",
+        json={"name": "Sinh viên đại học"},
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Sinh viên đại học"
+
+    # Reference from DOCGIA blocks hard delete with 409 + reference_count.
+    db_session.add(
+        Reader(
+            full_name="Nguyễn Văn An",
+            reader_type_id=rt_id,
+            birth_date=date(2000, 1, 1),
+            address="123 Lê Lợi",
+            email="an@example.com",
+            card_created_date=date(2026, 1, 1),
+            card_expiry_date=date(2026, 7, 1),
+            total_debt=Decimal("0"),
+        )
+    )
+    await db_session.commit()
+
+    detail_used = await client.get(f"/api/v1/catalogs/reader-types/{rt_id}")
+    assert detail_used.json()["reference_count"] == 1
+
+    blocked = await client.delete(f"/api/v1/catalogs/reader-types/{rt_id}")
+    assert blocked.status_code == 409
+    assert blocked.json()["message"] == Messages.READER_TYPE_DELETE_RESTRICTED
+    assert blocked.json()["details"]["reference_count"] == 1
+
+    # Unreferenced reader type deletes cleanly.
+    temp = await client.post("/api/v1/catalogs/reader-types", json={"name": "Tạm"})
+    temp_id = temp.json()["id"]
+    deleted = await client.delete(f"/api/v1/catalogs/reader-types/{temp_id}")
+    assert deleted.status_code == 200
+    assert deleted.json()["message"] == Messages.READER_TYPE_DELETE_SUCCESS
+    assert (await client.get(f"/api/v1/catalogs/reader-types/{temp_id}")).status_code == 404
+
+
+async def test_genres_and_authors_crud_search_and_restrict(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify Genres (MH23–MH25) and Authors (MH26–MH28) CRUD, search, and ON DELETE RESTRICT."""
+    await _login_admin(client)
+
+    # Genres: create, duplicate, restrict via DAUSACH, delete unreferenced.
+    g_res = await client.post("/api/v1/catalogs/genres", json={"name": "Khoa học"})
+    assert g_res.status_code == 201
+    genre_id = g_res.json()["id"]
+
+    assert (
+        await client.post("/api/v1/catalogs/genres", json={"name": "khoa học"})
+    ).status_code == 409
+
+    # Authors: initial 100 seeded + substring search + create + restrict via CTTACGIA.
+    all_authors = await client.get("/api/v1/catalogs/authors")
+    assert all_authors.status_code == 200
+    assert len(all_authors.json()["items"]) == 100
+
+    search_res = await client.get("/api/v1/catalogs/authors", params={"q": "nhật ánh"})
+    assert search_res.status_code == 200
+    assert any(item["name"] == "Nguyễn Nhật Ánh" for item in search_res.json()["items"])
+
+    a_res = await client.post("/api/v1/catalogs/authors", json={"name": "Tác giả kiểm thử"})
+    assert a_res.status_code == 201
+    author_id = a_res.json()["id"]
+
+    # Link genre and author to a BookTitle so both are protected by ON DELETE RESTRICT.
+    title = BookTitle(title="Lập trình nâng cao", genre_id=genre_id)
+    db_session.add(title)
+    await db_session.flush()
+    db_session.add(BookTitleAuthor(book_title_id=title.id, author_id=author_id))
+    await db_session.commit()
+
+    g_del = await client.delete(f"/api/v1/catalogs/genres/{genre_id}")
+    assert g_del.status_code == 409
+    assert g_del.json()["message"] == Messages.GENRE_DELETE_RESTRICTED
+    assert g_del.json()["details"]["reference_count"] == 1
+
+    a_del = await client.delete(f"/api/v1/catalogs/authors/{author_id}")
+    assert a_del.status_code == 409
+    assert a_del.json()["message"] == Messages.AUTHOR_DELETE_RESTRICTED
+    assert a_del.json()["details"]["reference_count"] == 1
+
+    # Unreferenced genre & author delete cleanly.
+    g2 = await client.post("/api/v1/catalogs/genres", json={"name": "Thể loại xóa"})
+    assert (await client.delete(f"/api/v1/catalogs/genres/{g2.json()['id']}")).status_code == 200
+
+    a2 = await client.post("/api/v1/catalogs/authors", json={"name": "Tác giả xóa"})
+    a2_id = a2.json()["id"]
+    assert (
+        await client.put(f"/api/v1/catalogs/authors/{a2_id}", json={"name": "Tác giả đổi tên"})
+    ).status_code == 200
+    assert (await client.delete(f"/api/v1/catalogs/authors/{a2_id}")).status_code == 200
+
+    # Ensure seeded Genre & Author models remain clean.
+    assert await db_session.get(Genre, genre_id) is not None
+    assert await db_session.get(Author, author_id) is not None
+    assert await db_session.get(ReaderType, 1) is not None

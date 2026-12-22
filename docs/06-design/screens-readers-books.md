@@ -9,7 +9,7 @@ Covers **Module 1: Reader Management (MH04–MH08)** and **Module 2: Book Manage
 ### MH04 — Search Readers ("Màn hình Tra cứu độc giả")
 - **Route:** `/readers` | **Permission:** YC3 | **Form:** BM3 | **APIs:** `GET /catalogs/reader-types`, `GET /readers`
 - **Controls (Table 5.8):**
-  - `txtMaDocGia` (Textbox): Optional; trimmed positive 32-bit integer (`1..2147483647`).
+  - `txtMaDocGia` (Textbox): Optional; trimmed positive 32-bit integer (`1..2147483647`) or optional case-insensitive `DG` prefix (e.g., `DG001`).
   - `txtHoTen` (Textbox): Optional; max 100 chars (case-insensitive substring).
   - `cboLoaiDocGia` (Combobox): Default `"Tất cả"` + dynamic `loaidocgia` items.
   - `cboTinhTrangThe` (Combobox): `"Tất cả"` (default), `"Còn hạn"`, `"Hết hạn"`.
@@ -23,7 +23,7 @@ Covers **Module 1: Reader Management (MH04–MH08)** and **Module 2: Book Manage
   - `lblThongBao` (Label): Neutral count, green flash from MH06/MH07, or `"Không tìm thấy độc giả phù hợp"`.
 - **Events (Table 5.9):**
   - **onLoad:** Check YC3; gate `butLapTheMoi` (YC1), `butGiaHan` (YC2), `butThuPhat` (YC8); load `loaidocgia`; fetch full reader list; display flash from MH06/MH07 if present.
-  - **onChange / Enter (`txtMaDocGia`, `txtHoTen`):** Clear old error, validate positive int if entered, `Enter` triggers `butTimKiem`.
+  - **onChange / Enter (`txtMaDocGia`, `txtHoTen`):** Clear old error, validate positive int (with optional `DG` prefix) if entered, `Enter` triggers `butTimKiem`.
   - **onClick (`butTimKiem`):** Validate `txtMaDocGia` & `txtHoTen <= 100`; call `GET /readers`; populate table (`STT` from 1); toggle `butInDanhSach`; show `"Không tìm thấy độc giả phù hợp"` when empty.
   - **onClick (`butLamMoi`):** Reset all 5 filters to default and reload full list.
   - **onClick (`butInDanhSach`):** Print 6 BM3 columns (excluding `"Thao tác"`).
@@ -58,11 +58,12 @@ Covers **Module 1: Reader Management (MH04–MH08)** and **Module 2: Book Manage
 - **Route:** `/readers/:id/edit` | **Permission:** YC3 | **Rule:** "QĐ1" | **APIs:** `GET /catalogs/reader-types`, `GET /settings`, `GET /readers/:id`, `PUT /readers/:id`
 - **Controls (Table 5.12):**
   - Read-only: `lblMaDocGia`, `lblNgayLapThe`, `lblNgayHetHan`, `lblTongNo`.
-  - Editable: `txtHoTen` (`<= 100`), `cboLoaiDocGia`, `dtpNgaySinh` (age at `NgayLapThe` in `[TuoiToiThieu, TuoiToiDa]`), `txtDiaChi` (`<= 200`), `txtEmail` (`<= 100`, valid email).
+  - Editable: `txtHoTen` (`<= 100`), `cboLoaiDocGia`, `dtpNgaySinh` (unchanged `NgaySinh` skips current `[TuoiToiThieu, TuoiToiDa]` re-validation per "QĐ11"; modified `NgaySinh` validates completed-year age at `NgayLapThe` and all existing `phieugiahan.NgayGiaHan` renewal dates), `txtDiaChi` (`<= 200`), `txtEmail` (`<= 100`, valid email).
   - Buttons: `butLuuCapNhat`, `butHuy` (-> MH04); Banner: `lblThongBao`.
 - **Events (Table 5.13):**
   - **onLoad:** Validate positive integer `:id` (invalid -> redirect MH04 with error); fetch catalogs, `thamso`, and `GET /readers/:id` (`404` -> redirect MH04 with `"Không tìm thấy độc giả"`); save original 5-field snapshot; focus `txtHoTen`.
-  - **onClick (`butLuuCapNhat`):** Trim text fields; if all 5 equal original snapshot -> show `"Không có thay đổi nào để lưu"` and do NOT send `PUT`. Validate constraints -> `PUT /readers/:id` -> on `200`, navigate to MH04 with flash `"Cập nhật thông tin độc giả thành công"`.
+  - **onChange (`dtpNgaySinh`, `txtEmail`):** Decoupled per-field live validation (email checks email syntax only; birth date checks format, `NgaySinh <= NgayLapThe`, and skips current age-bound check while `NgaySinh` equals the original snapshot).
+  - **onClick (`butLuuCapNhat`):** Trim text fields; if all 5 equal original snapshot -> show `"Không có thay đổi nào để lưu"` and do NOT send `PUT`. Validate constraints (skipping age check when `NgaySinh` is unchanged) -> `PUT /readers/:id` -> on `200`, navigate to MH04 with flash `"Cập nhật thông tin độc giả thành công"`.
 
 ---
 
@@ -82,20 +83,20 @@ Covers **Module 1: Reader Management (MH04–MH08)** and **Module 2: Book Manage
 ### MH08 — Renew Reader Card ("Màn hình Gia hạn thẻ độc giả")
 - **Route:** `/readers/renew` (optional `?readerId=:id`) | **Permission:** YC2 | **Form/Rule:** BM2, "QĐ2" | **APIs:** `GET /readers/lookup`, `GET /readers/:id/renewal-context`, `POST /readers/:id/renewals`
 - **Controls (Table 5.16):**
-  - `cboTimDocGia` (Searchable Autocomplete: `MaDG - HoTen - NgaySinh - NgayHetHan`), `butTimDocGia` (Button) — locked after save.
+  - `cboTimDocGia` (Searchable Autocomplete: `MaDG - HoTen - NgaySinh - NgayHetHan`; accepts raw ID, case-insensitive `DG` prefix, or `HoTen`), `butTimDocGia` (Button) — locked after save.
   - Read-only: `lblMaDocGia`, `lblHoTenDocGia`, `lblNgaySinh`, `lblNgayHetHanCu` (preserves slip's old expiry after save for BM2 print).
   - `dtpNgayGiaHan` (DatePicker): Required, defaults to today, `<= today`, `>= NgayLapThe`, `>= last_renewal_date`; locked after save.
   - `lblNgayHetHanMoi` (Label): Computed via **(2.2)** (`NgayGiaHan + ThoiHanThe`).
   - `butGiaHan` (Button): Disabled until valid reader selected; stays disabled after save until `butLamMoi`.
   - `butInPhieu` (Button): Enabled only after save; prints BM2.
   - `butLamMoi` (Button), `butQuayLai` (MH04 if YC3, else MH02), `lblThongBao`.
-  - `dlgCanhBaoConHan` (Modal): Shown when `NgayGiaHan <= NgayHetHanCu`; displays `NgayHetHanCu`, `NgayGiaHan`, `NgayHetHanMoi`, and days forfeited; buttons `butXacNhanGiaHan` and `butHuyGiaHan`.
+  - `dlgCanhBaoConHan` (Modal): Shown when `NgayGiaHan <= NgayHetHanCu` and `NgayHetHanMoi > NgayHetHanCu`; displays `NgayHetHanCu`, `NgayGiaHan`, `NgayHetHanMoi`, and days forfeited; buttons `butXacNhanGiaHan` and `butHuyGiaHan`.
 - **Events (Table 5.17):**
   - **onLoad:** Check YC2; load `thamso`; default `dtpNgayGiaHan = today`; if `?readerId` passed from MH04, auto-load renewal context.
   - **onSearch (`butTimDocGia` / select suggestion):** `0` results -> clear fields & show `"Không tìm thấy độc giả phù hợp"`; `> 1` results -> open dropdown to disambiguate; `1` exact selection -> load `GET /readers/:id/renewal-context` and enable `butGiaHan`.
-  - **onChange (`dtpNgayGiaHan`):** Recompute `lblNgayHetHanMoi` via **(2.2)** and preview date/age checks.
-  - **onClick (`butGiaHan`):** Validate date & age at `NgayGiaHan`. If `NgayGiaHan <= NgayHetHanCu`, open `dlgCanhBaoConHan`; else send `POST /readers/:id/renewals` with `confirmed: false`.
-  - **Modal Actions (`butHuyGiaHan` / `butXacNhanGiaHan`):** Cancel closes modal and displays amber `"Hủy gia hạn"`. Confirm sends `confirmed: true`. If server returns `409 RENEWAL_CONFIRMATION_REQUIRED` (concurrent renewal pushed expiry forward), update `lblNgayHetHanCu` to server's latest date and open `dlgCanhBaoConHan`. On `201`: display final `lblNgayHetHanCu` & `lblNgayHetHanMoi`, lock inputs, disable `butTimDocGia`/`butGiaHan`, enable `butInPhieu`, show green `"Gia hạn thẻ độc giả thành công"`.
+  - **onChange (`dtpNgayGiaHan`):** Recompute `lblNgayHetHanMoi` via **(2.2)** and preview date, age, and `NgayHetHanMoi > NgayHetHanCu` checks.
+  - **onClick (`butGiaHan`):** Validate date, age at `NgayGiaHan`, and `NgayHetHanMoi > NgayHetHanCu` (`400 RENEWAL_NOT_EXTENDING` guard). If `NgayGiaHan <= NgayHetHanCu`, open `dlgCanhBaoConHan` (full early-renewal warning flow, no 30-day cap); else send `POST /readers/:id/renewals` with `confirmed: false`.
+  - **Modal Actions (`butHuyGiaHan` / `butXacNhanGiaHan`):** Cancel closes modal and displays amber `"Hủy gia hạn"`. Confirm sends `confirmed: true` with `expected_old_expiry_date: NgayHetHanCu` as a stale-confirmation race guard. If server returns `409 RENEWAL_CONFIRMATION_REQUIRED` (concurrent renewal changed `NgayHetHanCu`), update `lblNgayHetHanCu` to server's latest date and re-open `dlgCanhBaoConHan`. On `201`: display final `lblNgayHetHanCu` & `lblNgayHetHanMoi`, lock inputs, disable `butTimDocGia`/`butGiaHan`, enable `butInPhieu`, show green `"Gia hạn thẻ độc giả thành công"`.
 
 ---
 
@@ -104,7 +105,7 @@ Covers **Module 1: Reader Management (MH04–MH08)** and **Module 2: Book Manage
 ### MH09 — Search Books ("Màn hình Tra cứu sách")
 - **Route:** `/books` | **Permission:** YC5 | **Form:** BM5 | **APIs:** `GET /catalogs/genres`, `GET /catalogs/authors`, `GET /books/copies`
 - **Controls (Table 5.18):**
-  - Filters: `txtMaCuonSach` (positive int), `txtTenSach` (`<= 200`), `cboTheLoai` (`"Tất cả"` + `theloai`), `cboTacGia` (searchable `"Tất cả"` + `tacgia`), `cboTinhTrang` (`"Tất cả"`, `"Có thể mượn"`, `"Đang được mượn"`, `"Ngừng lưu hành"`).
+  - Filters: `txtMaCuonSach` (positive 32-bit int or optional case-insensitive `CS`/`MS` prefix, e.g., `CS076`, `MS076`), `txtTenSach` (`<= 200`), `cboTheLoai` (`"Tất cả"` + `theloai`), `cboTacGia` (searchable `"Tất cả"` + `tacgia`), `cboTinhTrang` (`"Tất cả"`, `"Có thể mượn"`, `"Đang được mượn"`, `"Ngừng lưu hành"`).
   - Actions: `butTimKiem`, `butLamMoi`, `butThemDauSach` (if YC4 -> MH11), `butLapPhieuNhap` (if YC4 -> MH12), `butInDanhSach` (enabled when `>= 1` row; prints 6 BM5 columns), `butQuayLai` (-> MH02).
   - `tblDanhSachSach` (Table): 6 BM5 columns (`"STT"`, `"Mã Cuốn Sách"`, `"Tên Sách"`, `"Thể Loại"`, `"Tác Giả"`, `"Tình Trạng"`) + `"Thao tác"` column (hidden entirely if user lacks YC9) containing `butNgungLuuHanh`:
     - Enabled when `"Có thể mượn"` (-> MH10 `/books/:copyId/retire`)
@@ -159,7 +160,7 @@ Covers **Module 1: Reader Management (MH04–MH08)** and **Module 2: Book Manage
     - `numTriGia` (NumericInput, integer VND `> 0`).
     - `numSoLuongNhap` (NumericInput, integer `> 0`, default `1`).
     - `butThemDongNhap` (Button, disabled after save).
-  - `tblChiTietNhap` (Table): `>= 1` line, no duplicate `(MaDauSach, normalized NhaXuatBan, NamXuatBan, TriGia)`; columns `"STT"`, `"Đầu Sách"`, `"Nhà Xuất Bản"`, `"Năm XB"`, `"Trị Giá"`, `"Số Lượng Nhập"`, `"Mã Sách / DS Mã Cuốn Sách"` (populated after save), row remove button `butXoaDongNhap` (locked after save).
+  - `tblChiTietNhap` (Table): `>= 1` line, no duplicate `(MaDauSach, LOWER(normalized NhaXuatBan), NamXuatBan, TriGia)` (case-insensitive publisher deduplication matching `uq_sach_edition_lower`); columns `"STT"`, `"Đầu Sách"`, `"Nhà Xuất Bản"`, `"Năm XB"`, `"Trị Giá"`, `"Số Lượng Nhập"`, `"Mã Sách / DS Mã Cuốn Sách"` (populated after save), row remove button `butXoaDongNhap` (locked after save).
   - `butLuuPhieuNhap` (Button): Enabled when `>= 1` line, valid `dtpNgayNhap`, and 0 violating lines; locked after save.
   - `butInPhieuNhap` (Button): Enabled after save; prints BM4 receipt with generated `MaSach` and `MaCuonSach` list.
   - `butLamMoi`, `butQuayLai` (MH09 if YC5, else MH02), `lblThongBao`.
