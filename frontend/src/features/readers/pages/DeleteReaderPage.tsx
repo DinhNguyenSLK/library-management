@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Trash2, UserX } from "lucide-react";
+import { ArrowLeft, Trash2, UserX } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -181,12 +181,23 @@ export function DeleteReaderPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
         icon={<UserX className="h-5 w-5" aria-hidden="true" />}
         title={r.deleteTitle}
         subtitle={r.deleteSubtitle}
         badge="MH07"
+        tone="danger"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/readers")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -198,19 +209,23 @@ export function DeleteReaderPage() {
           ) : null}
 
           {/* Reader Summary */}
-          <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {r.readerIdLabel}
+              </dt>
               <dd
                 id="lblMaDocGia"
                 data-testid="lblMaDocGia"
-                className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
               >
                 {isLoading ? "—" : (detail?.id ?? "—")}
               </dd>
             </div>
             <div className="sm:col-span-2">
-              <dt className="text-xs font-medium text-slate-500">{r.fullNameLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {r.fullNameLabel}
+              </dt>
               <dd
                 id="lblHoTen"
                 data-testid="lblHoTen"
@@ -220,7 +235,9 @@ export function DeleteReaderPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">{r.readerTypeLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {r.readerTypeLabel}
+              </dt>
               <dd
                 id="lblLoaiDocGia"
                 data-testid="lblLoaiDocGia"
@@ -230,7 +247,7 @@ export function DeleteReaderPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {r.cardExpiryDateLabel}
               </dt>
               <dd
@@ -242,7 +259,9 @@ export function DeleteReaderPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">{r.totalDebtLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {r.totalDebtLabel}
+              </dt>
               <dd
                 id="lblTongNo"
                 data-testid="lblTongNo"
@@ -253,38 +272,38 @@ export function DeleteReaderPage() {
             </div>
           </dl>
 
-          {/* Transaction Reference Breakdown */}
+          {/* Transaction Reference Breakdown — aligned bottom baselines */}
           {detail ? (
-            <dl className="grid grid-cols-2 gap-2 rounded-md border border-slate-200 bg-white p-3 sm:grid-cols-4">
-              <div>
-                <dt className="text-[11px] font-medium text-slate-500">
+            <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/85 bg-white p-4 sm:grid-cols-4">
+              <div className="flex flex-col justify-between gap-2">
+                <dt className="text-[11px] font-medium leading-snug text-slate-500">
                   {r.txRenewalsLabel}
                 </dt>
-                <dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">
+                <dd className="text-base font-semibold tabular-nums text-slate-900">
                   {formatIntegerVN(detail.transaction_counts.renewals)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-[11px] font-medium text-slate-500">
+              <div className="flex flex-col justify-between gap-2">
+                <dt className="text-[11px] font-medium leading-snug text-slate-500">
                   {r.txBorrowsLabel}
                 </dt>
-                <dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">
+                <dd className="text-base font-semibold tabular-nums text-slate-900">
                   {formatIntegerVN(detail.transaction_counts.borrows)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-[11px] font-medium text-slate-500">
+              <div className="flex flex-col justify-between gap-2">
+                <dt className="text-[11px] font-medium leading-snug text-slate-500">
                   {r.txReturnsLabel}
                 </dt>
-                <dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">
+                <dd className="text-base font-semibold tabular-nums text-slate-900">
                   {formatIntegerVN(detail.transaction_counts.returns)}
                 </dd>
               </div>
-              <div>
-                <dt className="text-[11px] font-medium text-slate-500">
+              <div className="flex flex-col justify-between gap-2">
+                <dt className="text-[11px] font-medium leading-snug text-slate-500">
                   {r.txFinesLabel}
                 </dt>
-                <dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">
+                <dd className="text-base font-semibold tabular-nums text-slate-900">
                   {formatIntegerVN(detail.transaction_counts.fines)}
                 </dd>
               </div>
@@ -301,7 +320,7 @@ export function DeleteReaderPage() {
             </Alert>
           ) : null}
 
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
             <Button
               id="butHuy"
               data-testid="butHuy"

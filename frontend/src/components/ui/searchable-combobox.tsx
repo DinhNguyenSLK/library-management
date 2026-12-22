@@ -248,7 +248,7 @@ export function SearchableCombobox({
           id={`${id}-listbox`}
           role="listbox"
           data-testid={`${id}-listbox`}
-          className="absolute left-0 z-50 mt-1 max-h-60 w-full divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg"
+          className="flat-popover absolute left-0 z-50 mt-1.5 max-h-60 w-full divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/90 bg-white p-1"
         >
           {allOptionLabel ? (
             <li>
@@ -262,9 +262,9 @@ export function SearchableCombobox({
                 aria-selected={value === ""}
                 data-testid={`${id}-option-all`}
                 className={cn(
-                  "flex w-full items-center px-3 py-2 text-left text-sm hover:bg-blue-50 cursor-pointer",
-                  value === "" && "bg-slate-50 font-semibold text-[#1E3A5F]",
-                  effectiveHighlightedIndex === 0 && "bg-blue-100/80"
+                  "flex w-full items-center rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-[#ECF6F2]/70 cursor-pointer",
+                  value === "" && "bg-[#ECF6F2] font-semibold text-[#1B4D3E]",
+                  effectiveHighlightedIndex === 0 && "bg-[#ECF6F2]"
                 )}
                 onMouseEnter={() => setHighlightedIndex(0)}
                 onClick={() => selectValue("")}
@@ -295,9 +295,9 @@ export function SearchableCombobox({
                     aria-selected={isSelected}
                     data-testid={`${id}-option-${opt.value}`}
                     className={cn(
-                      "flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-blue-50 cursor-pointer",
-                      isSelected && "bg-blue-50/70 font-semibold text-[#1E3A5F]",
-                      isHighlighted && "bg-blue-100/80"
+                      "flex w-full flex-col rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-[#ECF6F2]/70 cursor-pointer",
+                      isSelected && "bg-[#ECF6F2] font-semibold text-[#1B4D3E]",
+                      isHighlighted && "bg-[#ECF6F2]"
                     )}
                     onMouseEnter={() => setHighlightedIndex(entryIndex)}
                     onClick={() => selectValue(opt.value)}

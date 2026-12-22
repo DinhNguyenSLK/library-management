@@ -311,14 +311,14 @@ export function ParametersPage() {
           </CardContent>
         </Card>
 
-        {/* "QĐ4" — Publish Year Gap & "QĐ6" — Borrow Limits */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <Card>
+        {/* "QĐ4" — Publish Year Gap & "QĐ6" — Borrow Limits (1:2 proportional grid matching QĐ1 inputs) */}
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+          <Card className="flex flex-col md:col-span-1">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">{s.sectionBook}</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2">
-              <Label htmlFor="numKhoangCachNamXB">
+            <CardContent className="flex flex-1 flex-col justify-between gap-2">
+              <Label htmlFor="numKhoangCachNamXB" className="leading-snug">
                 {s.publishGapLabel} ({s.publishGapUnit})
               </Label>
               <Input
@@ -336,13 +336,13 @@ export function ParametersPage() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="flex flex-col md:col-span-2">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">{s.sectionBorrow}</CardTitle>
             </CardHeader>
-            <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="numSoSachMuonToiDa">
+            <CardContent className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex flex-col justify-between gap-2">
+                <Label htmlFor="numSoSachMuonToiDa" className="leading-snug">
                   {s.maxBorrowBooksLabel} ({s.maxBorrowBooksUnit})
                 </Label>
                 <Input
@@ -356,8 +356,8 @@ export function ParametersPage() {
                   onChange={(e) => updateField("SoSachMuonToiDa", e.target.value)}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="numSoNgayMuonToiDa">
+              <div className="flex flex-col justify-between gap-2">
+                <Label htmlFor="numSoNgayMuonToiDa" className="leading-snug">
                   {s.maxBorrowDaysLabel} ({s.maxBorrowDaysUnit})
                 </Label>
                 <Input
@@ -413,7 +413,7 @@ export function ParametersPage() {
           </CardContent>
         </Card>
 
-        <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200/80 pt-5">
           <Button
             id="butHuyThayDoi"
             data-testid="butHuyThayDoi"

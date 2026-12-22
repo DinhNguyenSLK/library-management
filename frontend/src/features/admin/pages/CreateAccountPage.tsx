@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, EyeOff, UserPlus } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -137,12 +137,22 @@ export function CreateAccountPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
         icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}
         title={s.createTitle}
         subtitle={s.createSubtitle}
         badge="MH30 · BM12"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/admin/accounts")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -257,6 +267,7 @@ export function CreateAccountPage() {
                     )}
                   </button>
                 </div>
+                <p className="text-xs text-slate-500">{s.passwordRuleHint}</p>
               </div>
 
               <div className="space-y-2">
@@ -300,7 +311,7 @@ export function CreateAccountPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button
                 id="butHuy"
                 data-testid="butHuy"

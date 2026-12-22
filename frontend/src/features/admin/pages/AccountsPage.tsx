@@ -136,7 +136,7 @@ export function AccountsPage() {
         }
       />
 
-      {banner ? (
+      {banner && banner.variant !== "info" ? (
         <Alert id="lblThongBao" data-testid="lblThongBao" variant={banner.variant}>
           {banner.message}
         </Alert>
@@ -190,95 +190,122 @@ export function AccountsPage() {
         </CardContent>
       </Card>
 
-      {/* Accounts Table */}
-      <Table id="tblDanhSachTaiKhoan" data-testid="tblDanhSachTaiKhoan">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-16 text-center">{UI_STRINGS.common.stt}</TableHead>
-            <TableHead>{s.usernameCol}</TableHead>
-            <TableHead>{s.fullNameCol}</TableHead>
-            <TableHead>{s.groupCol}</TableHead>
-            <TableHead className="w-44 text-right">{UI_STRINGS.common.actions}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {isLoading ? (
-            <TableRow>
-              <TableCell colSpan={5} className="py-8 text-center text-slate-500">
-                {UI_STRINGS.app.loading}
-              </TableCell>
-            </TableRow>
-          ) : hasError ? (
-            <TableRow>
-              <TableCell colSpan={5} className="py-8 text-center text-slate-500">
-                —
-              </TableCell>
-            </TableRow>
-          ) : filteredAccounts.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={5} className="py-8 text-center text-slate-500">
-                {s.noMatch}
-              </TableCell>
-            </TableRow>
-          ) : (
-            filteredAccounts.map((acc, index) => {
-              const encoded = encodeURIComponent(acc.username);
-              return (
-                <TableRow key={acc.username}>
-                  <TableCell className="text-center tabular-nums text-slate-600">
-                    {index + 1}
-                  </TableCell>
-                  <TableCell className="font-mono text-sm font-medium text-slate-900">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span>{acc.username}</span>
-                      {acc.is_self ? (
-                        <Badge variant="borrowed">{s.selfBadge}</Badge>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                  <TableCell className="font-medium text-slate-900">
-                    {acc.full_name}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{acc.group_name}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="inline-flex items-center justify-end gap-2">
-                      <Button
-                        id={`butSua-${acc.username}`}
-                        data-testid={`butSua-${acc.username}`}
-                        data-control="butSua"
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => navigate(`/admin/accounts/${encoded}/edit`)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{UI_STRINGS.common.edit}</span>
-                      </Button>
-                      <Button
-                        id={`butXoa-${acc.username}`}
-                        data-testid={`butXoa-${acc.username}`}
-                        data-control="butXoa"
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={acc.is_self}
-                        title={acc.is_self ? s.selfDeleteTooltip : undefined}
-                        className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
-                        onClick={() => navigate(`/admin/accounts/${encoded}/delete`)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{UI_STRINGS.common.delete}</span>
-                      </Button>
-                    </div>
+      {/* Accounts Table Card */}
+      <Card className="overflow-hidden">
+        {banner && banner.variant === "info" ? (
+          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-5 py-3">
+            <p
+              id="lblThongBao"
+              data-testid="lblThongBao"
+              className="text-xs font-medium text-slate-600 tabular-nums"
+            >
+              {banner.message}
+            </p>
+          </div>
+        ) : null}
+        <CardContent className="table-flush p-0">
+          <Table id="tblDanhSachTaiKhoan" data-testid="tblDanhSachTaiKhoan">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-14 text-center">{UI_STRINGS.common.stt}</TableHead>
+                <TableHead>{s.usernameCol}</TableHead>
+                <TableHead>{s.fullNameCol}</TableHead>
+                <TableHead>{s.groupCol}</TableHead>
+                <TableHead className="w-44 text-right">{UI_STRINGS.common.actions}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-8 text-center text-slate-500">
+                    {UI_STRINGS.app.loading}
                   </TableCell>
                 </TableRow>
-              );
-            })
-          )}
-        </TableBody>
-      </Table>
+              ) : hasError ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-8 text-center text-slate-500">
+                    —
+                  </TableCell>
+                </TableRow>
+              ) : filteredAccounts.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-8 text-center text-slate-500">
+                    {s.noMatch}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredAccounts.map((acc, index) => {
+                  const encoded = encodeURIComponent(acc.username);
+                  const isAdminGroup = acc.group_name === "Quản trị viên";
+                  return (
+                    <TableRow key={acc.username}>
+                      <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                        {index + 1}
+                      </TableCell>
+                      <TableCell className="text-sm font-medium text-slate-900">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono">{acc.username}</span>
+                          {acc.is_self ? (
+                            <Badge variant="borrowed" className="font-sans">
+                              {s.selfBadge}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-medium text-slate-900">
+                        {acc.full_name}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant="secondary"
+                          className={
+                            isAdminGroup
+                              ? "border-[#BFE0D4] bg-[#ECF6F2] text-[#1B4D3E]"
+                              : undefined
+                          }
+                        >
+                          {acc.group_name}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <Button
+                            id={`butSua-${acc.username}`}
+                            data-testid={`butSua-${acc.username}`}
+                            data-control="butSua"
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => navigate(`/admin/accounts/${encoded}/edit`)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{UI_STRINGS.common.edit}</span>
+                          </Button>
+                          <Button
+                            id={`butXoa-${acc.username}`}
+                            data-testid={`butXoa-${acc.username}`}
+                            data-control="butXoa"
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={acc.is_self}
+                            title={acc.is_self ? s.selfDeleteTooltip : undefined}
+                            className="border-slate-200 text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 disabled:opacity-100"
+                            onClick={() => navigate(`/admin/accounts/${encoded}/delete`)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{UI_STRINGS.common.delete}</span>
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   );
 }

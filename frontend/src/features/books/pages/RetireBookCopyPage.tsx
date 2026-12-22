@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Ban } from "lucide-react";
+import { ArrowLeft, Ban } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -188,18 +188,24 @@ export function RetireBookCopyPage() {
           ? { variant: "error" as const, text: b.retireBlockedBorrowed }
           : { variant: "error" as const, text: b.retireBlockedAlreadyRetired };
 
-  const editionSummary =
-    detail === null
-      ? "—"
-      : `${b.publisherShortLabel}: ${detail.publisher} · ${b.publishYearShortLabel}: ${detail.publish_year} · ${b.priceShortLabel}: ${formatCurrencyVND(detail.price)} · ${b.receiptDateShortLabel}: ${formatDateVN(detail.receipt_date)}`;
-
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
         icon={<Ban className="h-5 w-5" aria-hidden="true" />}
         title={b.retireTitle}
         subtitle={b.retireSubtitle}
         badge="MH10 · QĐ9"
+        tone="warning"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(backTarget)}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -211,20 +217,22 @@ export function RetireBookCopyPage() {
           ) : null}
 
           {/* Copy Metadata Summary (Table 5.20 #1–#5) */}
-          <dl className="grid grid-cols-1 gap-4 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-2">
             <div>
-              <dt className="text-xs font-medium text-slate-500">{b.copyIdLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {b.copyIdLabel}
+              </dt>
               <dd
                 id="lblMaCuonSach"
                 data-testid="lblMaCuonSach"
-                className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                className="mt-1 text-base font-bold text-slate-900 tabular-nums"
               >
                 {isLoading ? "—" : (detail?.copy_id ?? "—")}
               </dd>
             </div>
 
             <div>
-              <dt className="text-xs font-medium text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {b.currentStatusLabel}
               </dt>
               <dd
@@ -243,7 +251,9 @@ export function RetireBookCopyPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <dt className="text-xs font-medium text-slate-500">{b.titleNameLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {b.titleNameLabel}
+              </dt>
               <dd
                 id="lblTenDauSach"
                 data-testid="lblTenDauSach"
@@ -254,7 +264,7 @@ export function RetireBookCopyPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <dt className="text-xs font-medium text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {b.genreAndAuthorsLabel}
               </dt>
               <dd
@@ -269,15 +279,52 @@ export function RetireBookCopyPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <dt className="text-xs font-medium text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {b.editionInfoLabel}
               </dt>
               <dd
                 id="lblThongTinAnBan"
                 data-testid="lblThongTinAnBan"
-                className="mt-1 text-sm text-slate-800 tabular-nums"
+                className="mt-2 text-sm text-slate-800 tabular-nums"
               >
-                {isLoading ? "—" : editionSummary}
+                {isLoading || !detail ? (
+                  "—"
+                ) : (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-slate-200/75 bg-white px-3.5 py-2.5 sm:grid-cols-4">
+                    <div>
+                      <span className="block text-[11px] text-slate-500">
+                        {b.publisherShortLabel}
+                      </span>
+                      <span className="font-medium text-slate-900">
+                        {detail.publisher}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11px] text-slate-500">
+                        {b.publishYearShortLabel}
+                      </span>
+                      <span className="font-medium text-slate-900">
+                        {detail.publish_year}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11px] text-slate-500">
+                        {b.priceShortLabel}
+                      </span>
+                      <span className="font-medium text-slate-900">
+                        {formatCurrencyVND(detail.price)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11px] text-slate-500">
+                        {b.receiptDateShortLabel}
+                      </span>
+                      <span className="font-medium text-slate-900">
+                        {formatDateVN(detail.receipt_date)}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </dd>
             </div>
           </dl>
@@ -292,7 +339,7 @@ export function RetireBookCopyPage() {
             </Alert>
           ) : null}
 
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
             <Button
               id="butHuy"
               data-testid="butHuy"

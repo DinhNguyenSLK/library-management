@@ -612,7 +612,11 @@ export function CreateBookReceiptPage() {
                 <div
                   id="lblMaPhieuNhap"
                   data-testid="lblMaPhieuNhap"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                  className={
+                    savedReceipt !== null
+                      ? "flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-semibold text-slate-900 tabular-nums"
+                      : "flex h-10 items-center rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 text-xs italic text-slate-500"
+                  }
                 >
                   {savedReceipt !== null
                     ? savedReceipt.receipt_id
@@ -667,9 +671,9 @@ export function CreateBookReceiptPage() {
               </div>
             </div>
 
-            {/* Edition Fields Row */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1.5">
+            {/* Edition Fields Row — weighted 12-col grid prevents publisher placeholder clipping */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="space-y-1.5 lg:col-span-5">
                 <Label htmlFor="txtNhaXuatBan">{b.publisherLabel}</Label>
                 <Input
                   id="txtNhaXuatBan"
@@ -688,7 +692,7 @@ export function CreateBookReceiptPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 lg:col-span-2">
                 <Label htmlFor="numNamXuatBan">{b.publishYearLabel}</Label>
                 <Input
                   id="numNamXuatBan"
@@ -709,7 +713,7 @@ export function CreateBookReceiptPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 lg:col-span-3">
                 <Label htmlFor="numTriGia">{b.priceLabel}</Label>
                 <Input
                   id="numTriGia"
@@ -735,7 +739,7 @@ export function CreateBookReceiptPage() {
                 ) : null}
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 lg:col-span-2">
                 <Label htmlFor="numSoLuongNhap">{b.quantityLabel}</Label>
                 <Input
                   id="numSoLuongNhap"
@@ -756,12 +760,13 @@ export function CreateBookReceiptPage() {
               </div>
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end pt-1">
               <Button
                 id="butThemDongNhap"
                 data-testid="butThemDongNhap"
                 type="button"
-                variant="secondary"
+                variant="outline"
+                className="border-[#2D7A62]/55 bg-[#ECF6F2]/60 text-[#1B4D3E] hover:border-[#2D7A62] hover:bg-[#ECF6F2]"
                 disabled={
                   isLocked ||
                   isSubmitting ||
@@ -779,24 +784,24 @@ export function CreateBookReceiptPage() {
         </Card>
 
         {/* Receipt Detail Table (`tblChiTietNhap`) */}
-        <Card>
-          <CardHeader className="pb-3">
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
             <CardTitle className="text-base">{b.receiptLinesSectionTitle}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4 p-0">
+          <CardContent className="table-flush space-y-0 p-0">
             <Table id="tblChiTietNhap" data-testid="tblChiTietNhap">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-14 text-center">
+                  <TableHead className="w-12 px-3 text-center">
                     {UI_STRINGS.common.stt}
                   </TableHead>
-                  <TableHead>{b.colBookTitleMeta}</TableHead>
-                  <TableHead className="w-36">{b.colPublisher}</TableHead>
-                  <TableHead className="w-24 text-center">{b.colPublishYear}</TableHead>
-                  <TableHead className="w-32 text-right">{b.colPrice}</TableHead>
-                  <TableHead className="w-28 text-right">{b.colQuantity}</TableHead>
-                  <TableHead className="w-52">{b.colEditionAndCopies}</TableHead>
-                  <TableHead className="w-28 text-right">
+                  <TableHead className="px-3">{b.colBookTitleMeta}</TableHead>
+                  <TableHead className="w-36 px-3">{b.colPublisher}</TableHead>
+                  <TableHead className="w-24 px-3 text-center">{b.colPublishYear}</TableHead>
+                  <TableHead className="w-32 px-3 text-right">{b.colPrice}</TableHead>
+                  <TableHead className="w-32 px-3 text-right">{b.colQuantity}</TableHead>
+                  <TableHead className="w-48 px-3">{b.colEditionAndCopies}</TableHead>
+                  <TableHead className="w-24 px-3 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -847,7 +852,7 @@ export function CreateBookReceiptPage() {
                         <TableCell className="font-mono text-xs tabular-nums text-slate-700">
                           {line.edition_id !== undefined && line.copy_ids ? (
                             <div>
-                              <div className="font-semibold text-[#1E3A5F]">
+                              <div className="font-semibold text-[#2D7A62]">
                                 {b.editionIdPrefix}: #{line.edition_id}
                               </div>
                               <div className="text-slate-600">
@@ -866,7 +871,7 @@ export function CreateBookReceiptPage() {
                             variant="outline"
                             size="sm"
                             disabled={isLocked || isSubmitting}
-                            className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                            className="border-red-200/90 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
                             onClick={() => handleRemoveLine(line.key)}
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

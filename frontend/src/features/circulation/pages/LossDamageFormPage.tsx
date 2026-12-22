@@ -213,7 +213,7 @@ export function LossDamageFormPage() {
 
   return (
     <>
-      <div className="mx-auto max-w-3xl space-y-6 print:hidden">
+      <div className="mx-auto max-w-4xl space-y-6 print:hidden">
         <PageHeader
           icon={<FileWarning className="h-5 w-5" aria-hidden="true" />}
           title={c.lossFormTitle}
@@ -252,9 +252,9 @@ export function LossDamageFormPage() {
             ) : displayData ? (
               <>
                 {/* Header Row: MaPhieuXuLy & Mode Badge */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 px-4 py-3">
                   <div>
-                    <span className="text-xs font-medium text-slate-500">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                       {c.lossRecordIdLabel}
                     </span>
                     <div
@@ -271,41 +271,41 @@ export function LossDamageFormPage() {
                 </div>
 
                 {/* Exact 9 BM9 Fields Grid (Table 2.13 & Table 5.30) */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+                  <div className="space-y-1.5 sm:col-span-3">
                     <Label className="text-xs text-slate-500">{b.copyIdLabel}</Label>
                     <div
                       id="lblMaCuonSach"
                       data-testid="lblMaCuonSach"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                      className="flex min-h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 py-2 text-sm font-semibold text-slate-900 tabular-nums"
                     >
                       {displayData.copyId}
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-6">
                     <Label className="text-xs text-slate-500">{b.colBookTitle}</Label>
                     <div
                       id="lblTenSach"
                       data-testid="lblTenSach"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900"
+                      className="flex min-h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 py-2 text-sm font-semibold text-slate-900"
                     >
                       {displayData.title}
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-3">
                     <Label className="text-xs text-slate-500">{c.returnDateLabel}</Label>
                     <div
                       id="lblNgayTra"
                       data-testid="lblNgayTra"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums"
+                      className="flex min-h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 py-2 text-sm font-semibold text-slate-900 tabular-nums"
                     >
                       {formatDateVN(displayData.returnDateIso)}
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-4">
                     <Label htmlFor="cboTinhTrangSach" className="text-xs text-slate-500">
                       {c.lossBookConditionLabel}
                     </Label>
@@ -313,6 +313,7 @@ export function LossDamageFormPage() {
                       id="cboTinhTrangSach"
                       data-testid="cboTinhTrangSach"
                       disabled={isPostSaveMode}
+                      className="disabled:border-slate-200/85 disabled:bg-slate-50/80 disabled:font-semibold disabled:text-slate-900 disabled:opacity-100"
                       value={displayData.bookCondition}
                       onChange={(e) =>
                         setSelectedCondition(e.target.value as LossBookCondition)
@@ -323,64 +324,68 @@ export function LossDamageFormPage() {
                     </Select>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-4">
                     <Label className="text-xs text-slate-500">{r.fullNameLabel}</Label>
                     <div
                       id="lblHoTenDocGia"
                       data-testid="lblHoTenDocGia"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900"
+                      className="flex min-h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 py-2 text-sm font-semibold text-slate-900"
                     >
                       {displayData.readerFullName}
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-4">
                     <Label className="text-xs text-slate-500">
                       {c.lossBookPriceLabel}
                     </Label>
                     <div
                       id="lblTriGia"
                       data-testid="lblTriGia"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums"
+                      className="flex min-h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 py-2 text-sm font-semibold text-slate-900 tabular-nums"
                     >
                       {formatCurrencyVND(displayData.appliedPrice)}
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-4">
                     <Label className="text-xs text-slate-500">
                       {c.lossCompRateLabel}
                     </Label>
                     <div
                       id="lblTiLeBoiThuong"
                       data-testid="lblTiLeBoiThuong"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums"
+                      className="flex min-h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 py-2 text-sm font-semibold text-slate-900 tabular-nums"
                     >
                       {formatCompensationRatePercent(displayData.appliedCompRate)}
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-4">
                     <Label className="text-xs text-slate-500">
                       {c.lossCompAmountLabel}
                     </Label>
                     <div
                       id="lblTienBoiThuong"
                       data-testid="lblTienBoiThuong"
-                      className="rounded-md border border-slate-200 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 tabular-nums"
+                      className="flex min-h-10 items-center rounded-lg border border-amber-200/90 bg-amber-50/90 px-3.5 py-2 text-sm font-bold text-amber-900 tabular-nums"
                     >
                       {formatCurrencyVND(displayData.compensationAmount)}
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 sm:col-span-4">
                     <Label className="text-xs text-slate-500">
                       {c.lossNewDebtLabel}
                     </Label>
                     <div
                       id="lblTongNoMoi"
                       data-testid="lblTongNoMoi"
-                      className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-[#1E3A5F] tabular-nums"
+                      className={
+                        displayData.newTotalDebt > 0
+                          ? "flex min-h-10 items-center rounded-lg border border-red-200/90 bg-red-50/80 px-3.5 py-2 text-sm font-bold text-red-700 tabular-nums"
+                          : "flex min-h-10 items-center rounded-lg border border-[#BFE0D4] bg-[#ECF6F2]/60 px-3.5 py-2 text-sm font-bold text-[#1B4D3E] tabular-nums"
+                      }
                     >
                       {formatCurrencyVND(displayData.newTotalDebt)}
                     </div>
@@ -388,12 +393,12 @@ export function LossDamageFormPage() {
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
+                <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-5">
                   <Button
                     id="butInBM9"
                     data-testid="butInBM9"
                     type="button"
-                    variant="outline"
+                    variant={isPostSaveMode ? "default" : "outline"}
                     disabled={!isPostSaveMode || !savedRecord}
                     onClick={handlePrintBM9}
                   >

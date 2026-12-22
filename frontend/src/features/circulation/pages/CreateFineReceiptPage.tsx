@@ -127,24 +127,27 @@ export function CreateFineReceiptPage() {
   const parsedAmount = parsePositiveVndInput(amountInput);
 
   // Formula (2.10): `ConLai = TongNo - SoTienThu`.
-  const remainingDisplay = useMemo(() => {
+  const remainingBalance = useMemo(() => {
     if (savedReceipt) {
-      return formatCurrencyVND(savedReceipt.remaining_debt);
+      return savedReceipt.remaining_debt;
     }
     if (!context) {
-      return "—";
+      return null;
     }
     if (context.total_debt === 0) {
-      return formatCurrencyVND(0);
+      return 0;
     }
     if (!amountInput.trim()) {
-      return formatCurrencyVND(context.total_debt);
+      return context.total_debt;
     }
     if (parsedAmount === null || parsedAmount > context.total_debt) {
-      return "—";
+      return null;
     }
-    return formatCurrencyVND(context.total_debt - parsedAmount);
+    return context.total_debt - parsedAmount;
   }, [amountInput, context, parsedAmount, savedReceipt]);
+
+  const remainingDisplay =
+    remainingBalance !== null ? formatCurrencyVND(remainingBalance) : "—";
 
   const debtDisplay = savedReceipt
     ? formatCurrencyVND(savedReceipt.debt_before)
@@ -314,7 +317,7 @@ export function CreateFineReceiptPage() {
 
   return (
     <>
-      <div className="mx-auto max-w-3xl space-y-6 print:hidden">
+      <div className="mx-auto max-w-4xl space-y-6 print:hidden">
         <PageHeader
           icon={<ReceiptText className="h-5 w-5" aria-hidden="true" />}
           title={c.fineTitle}
@@ -353,7 +356,11 @@ export function CreateFineReceiptPage() {
                 <div
                   id="lblMaPhieuThu"
                   data-testid="lblMaPhieuThu"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                  className={
+                    savedReceipt !== null
+                      ? "flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-semibold text-slate-900 tabular-nums"
+                      : "flex h-10 items-center rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 text-xs italic text-slate-500"
+                  }
                 >
                   {savedReceipt !== null
                     ? savedReceipt.fine_receipt_id
@@ -366,7 +373,7 @@ export function CreateFineReceiptPage() {
                 <div
                   id="lblNgayThu"
                   data-testid="lblNgayThu"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                  className="flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-semibold text-slate-800 tabular-nums"
                 >
                   {collectionDateDisplay}
                 </div>
@@ -422,18 +429,18 @@ export function CreateFineReceiptPage() {
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"
-                  className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-md"
+                  className="flat-popover max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/90 bg-white p-1"
                 >
                   {suggestions.map((item) => (
                     <li key={item.id}>
                       <button
                         type="button"
                         data-testid={`optDocGia-${item.id}`}
-                        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-blue-50 cursor-pointer"
+                        className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#ECF6F2]/75 cursor-pointer"
                         onClick={() => void loadFineContext(item.id)}
                       >
                         <span className="font-medium text-slate-900">
-                          <span className="font-mono text-[#1E3A5F] tabular-nums">
+                          <span className="font-mono text-[#2D7A62] tabular-nums">
                             #{item.id}
                           </span>{" "}
                           – {item.full_name}
@@ -449,19 +456,23 @@ export function CreateFineReceiptPage() {
             </div>
 
             {/* Selected Reader Summary */}
-            <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-3">
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.readerIdLabel}
+                </dt>
                 <dd
                   id="lblMaDocGia"
                   data-testid="lblMaDocGia"
-                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                  className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
                 >
                   {context ? context.reader_id : "—"}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.fullNameLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.fullNameLabel}
+                </dt>
                 <dd
                   id="lblHoTenDocGia"
                   data-testid="lblHoTenDocGia"
@@ -471,7 +482,7 @@ export function CreateFineReceiptPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {c.fineDebtBeforeLabel}
                 </dt>
                 <dd
@@ -519,7 +530,11 @@ export function CreateFineReceiptPage() {
                 <div
                   id="lblConLai"
                   data-testid="lblConLai"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-[#1E3A5F] tabular-nums"
+                  className={
+                    remainingBalance === 0
+                      ? "flex h-10 items-center rounded-lg border border-[#BFE0D4] bg-[#ECF6F2]/70 px-3.5 text-sm font-bold text-[#1B4D3E] tabular-nums"
+                      : "flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-bold text-slate-900 tabular-nums"
+                  }
                 >
                   {remainingDisplay}
                 </div>
@@ -527,7 +542,7 @@ export function CreateFineReceiptPage() {
             </div>
 
             {/* Footer Actions */}
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-5">
               <Button
                 id="butLamMoi"
                 data-testid="butLamMoi"

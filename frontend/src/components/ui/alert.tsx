@@ -1,16 +1,17 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
-  "relative w-full rounded-md border px-4 py-3 text-sm leading-relaxed",
+  "relative flex w-full items-start gap-2.5 rounded-xl border px-4 py-3 text-sm leading-relaxed",
   {
     variants: {
       variant: {
-        info: "bg-slate-50 border-slate-200 text-slate-700",
-        success: "bg-emerald-50 border-emerald-200 text-emerald-800",
-        warning: "bg-amber-50 border-amber-300 text-amber-900",
-        error: "bg-red-50 border-red-200 text-red-700",
+        info: "border-[#C7E3D8] bg-[#F2F9F6] text-slate-700",
+        success: "border-emerald-200/90 bg-emerald-50/85 text-emerald-800",
+        warning: "border-amber-200/90 bg-amber-50/85 text-amber-900",
+        error: "border-red-200/90 bg-red-50/85 text-red-700",
       },
     },
     defaultVariants: {
@@ -19,18 +20,35 @@ const alertVariants = cva(
   }
 );
 
+const ALERT_ICONS = {
+  info: { Icon: Info, className: "text-[#2D7A62]" },
+  success: { Icon: CheckCircle2, className: "text-emerald-600" },
+  warning: { Icon: AlertTriangle, className: "text-amber-600" },
+  error: { Icon: AlertCircle, className: "text-red-600" },
+} as const;
+
 export interface AlertProps
   extends React.HTMLAttributes<HTMLDivElement>,
     VariantProps<typeof alertVariants> {}
 
 export const Alert = React.forwardRef<HTMLDivElement, AlertProps>(
-  ({ className, variant, ...props }, ref) => (
-    <div
-      ref={ref}
-      role="alert"
-      className={cn(alertVariants({ variant }), className)}
-      {...props}
-    />
-  )
+  ({ className, variant = "info", children, ...props }, ref) => {
+    const resolvedVariant = variant ?? "info";
+    const { Icon, className: iconClassName } = ALERT_ICONS[resolvedVariant];
+    return (
+      <div
+        ref={ref}
+        role="alert"
+        className={cn(alertVariants({ variant: resolvedVariant }), className)}
+        {...props}
+      >
+        <Icon
+          className={cn("mt-0.5 h-4 w-4 shrink-0", iconClassName)}
+          aria-hidden="true"
+        />
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
+    );
+  }
 );
 Alert.displayName = "Alert";

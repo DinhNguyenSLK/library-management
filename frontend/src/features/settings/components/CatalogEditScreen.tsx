@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Save } from "lucide-react";
+import { ArrowLeft, Save } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -189,12 +189,22 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         icon={config.icon}
         title={config.title}
         subtitle={config.subtitle}
         badge={config.screenCode}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(config.parentRoute)}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -211,14 +221,14 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
           ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-            <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 {config.idLabel}
               </p>
               <p
                 id={config.idControlId}
                 data-testid={config.idControlId}
-                className="mt-1 tabular-nums font-mono text-sm font-semibold text-slate-900"
+                className="tabular-nums text-sm font-semibold text-slate-900"
               >
                 {itemId ?? "—"}
               </p>
@@ -242,7 +252,7 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
               />
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-1">
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button
                 id="butHuy"
                 data-testid="butHuy"

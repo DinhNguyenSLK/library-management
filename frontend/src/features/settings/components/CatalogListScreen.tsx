@@ -223,7 +223,7 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
         <CardContent>
           <form
             onSubmit={handleAddSubmit}
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            className="flex max-w-2xl flex-col gap-3 sm:flex-row sm:items-end"
             noValidate
           >
             <div className="flex-1 space-y-1.5">
@@ -259,117 +259,125 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
         </CardContent>
       </Card>
 
-      {/* Optional Search Card (MH26 Authors) */}
-      {config.searchable ? (
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex-1 space-y-1.5">
-                <Label htmlFor={config.searchable.searchControlId}>
-                  {config.searchable.searchLabel}
-                </Label>
-                <div className="relative">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    id={config.searchable.searchControlId}
-                    data-testid={config.searchable.searchControlId}
-                    type="text"
-                    maxLength={100}
-                    placeholder={config.searchable.searchPlaceholder}
-                    className="pl-9"
-                    value={searchKeyword}
-                    onChange={(e) => {
-                      setSearchKeyword(e.target.value);
-                      setPage(1);
-                      setLocalBanner(null);
-                      setFlash(null);
-                    }}
-                  />
-                </div>
+      {/* Unified Data Table Card (with integrated search toolbar on MH26) */}
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/55 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          {config.searchable ? (
+            <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+              <Label
+                htmlFor={config.searchable.searchControlId}
+                className="sr-only"
+              >
+                {config.searchable.searchLabel}
+              </Label>
+              <div className="relative w-full max-w-md">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <Input
+                  id={config.searchable.searchControlId}
+                  data-testid={config.searchable.searchControlId}
+                  type="text"
+                  maxLength={100}
+                  placeholder={config.searchable.searchPlaceholder}
+                  className="h-9 bg-white pl-9"
+                  value={searchKeyword}
+                  onChange={(e) => {
+                    setSearchKeyword(e.target.value);
+                    setPage(1);
+                    setLocalBanner(null);
+                    setFlash(null);
+                  }}
+                />
               </div>
-              <p className="tabular-nums text-xs font-medium text-slate-500">
-                {config.searchable.totalSummary(
+            </div>
+          ) : (
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              {config.title}
+            </p>
+          )}
+          <span className="inline-flex w-fit items-center rounded-full border border-slate-200/85 bg-white px-3 py-1 text-xs font-medium text-slate-600 tabular-nums">
+            {config.searchable
+              ? config.searchable.totalSummary(
                   formatIntegerVN(filteredItems.length),
                   formatIntegerVN(allItems.length)
-                )}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+                )
+              : UI_STRINGS.common.totalRecords(formatIntegerVN(allItems.length))}
+          </span>
+        </div>
 
-      {/* Data Table */}
-      <Table id={config.tableControlId} data-testid={config.tableControlId}>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-16 text-center">{UI_STRINGS.common.stt}</TableHead>
-            <TableHead className="w-40">{config.idColumnHeader}</TableHead>
-            <TableHead>{config.nameColumnHeader}</TableHead>
-            <TableHead className="w-44 text-right">{UI_STRINGS.common.actions}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {isLoading ? (
-            <TableRow>
-              <TableCell colSpan={4} className="py-8 text-center text-slate-500">
-                {UI_STRINGS.app.loading}
-              </TableCell>
-            </TableRow>
-          ) : visibleItems.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={4} className="py-8 text-center text-slate-500">
-                {config.searchable && normalizedSearch !== ""
-                  ? config.searchable.noMatchMessage
-                  : config.emptyListMessage}
-              </TableCell>
-            </TableRow>
-          ) : (
-            visibleItems.map((item, idx) => (
-              <TableRow key={item.id}>
-                <TableCell className="text-center tabular-nums text-slate-600">
-                  {startIndex + idx + 1}
-                </TableCell>
-                <TableCell className="tabular-nums font-mono text-xs text-slate-600">
-                  {item.id}
-                </TableCell>
-                <TableCell className="font-medium text-slate-900">{item.name}</TableCell>
-                <TableCell className="text-right">
-                  <div className="inline-flex items-center justify-end gap-2">
-                    <Button
-                      id={`butSua-${item.id}`}
-                      data-testid={`butSua-${item.id}`}
-                      data-control="butSua"
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => navigate(`${config.baseRoute}/${item.id}/edit`)}
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{UI_STRINGS.common.edit}</span>
-                    </Button>
-                    <Button
-                      id={`butXoa-${item.id}`}
-                      data-testid={`butXoa-${item.id}`}
-                      data-control="butXoa"
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
-                      onClick={() => navigate(`${config.baseRoute}/${item.id}/delete`)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{UI_STRINGS.common.delete}</span>
-                    </Button>
-                  </div>
-                </TableCell>
+        <CardContent className="table-flush p-0">
+          <Table id={config.tableControlId} data-testid={config.tableControlId}>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-14 text-center">{UI_STRINGS.common.stt}</TableHead>
+                <TableHead className="w-40">{config.idColumnHeader}</TableHead>
+                <TableHead>{config.nameColumnHeader}</TableHead>
+                <TableHead className="w-44 text-right">{UI_STRINGS.common.actions}</TableHead>
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="py-8 text-center text-slate-500">
+                    {UI_STRINGS.app.loading}
+                  </TableCell>
+                </TableRow>
+              ) : visibleItems.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="py-8 text-center text-slate-500">
+                    {config.searchable && normalizedSearch !== ""
+                      ? config.searchable.noMatchMessage
+                      : config.emptyListMessage}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                visibleItems.map((item, idx) => (
+                  <TableRow key={item.id}>
+                    <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                      {startIndex + idx + 1}
+                    </TableCell>
+                    <TableCell className="tabular-nums text-sm font-medium text-slate-700">
+                      {item.id}
+                    </TableCell>
+                    <TableCell className="font-medium text-slate-900">{item.name}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right">
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <Button
+                          id={`butSua-${item.id}`}
+                          data-testid={`butSua-${item.id}`}
+                          data-control="butSua"
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => navigate(`${config.baseRoute}/${item.id}/edit`)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{UI_STRINGS.common.edit}</span>
+                        </Button>
+                        <Button
+                          id={`butXoa-${item.id}`}
+                          data-testid={`butXoa-${item.id}`}
+                          data-control="butXoa"
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="border-slate-200 text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                          onClick={() => navigate(`${config.baseRoute}/${item.id}/delete`)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{UI_STRINGS.common.delete}</span>
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       {/* Pagination Bar (MH26 Authors) */}
       {config.searchable && totalPages > 1 ? (

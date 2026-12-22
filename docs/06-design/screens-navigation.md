@@ -106,24 +106,26 @@ flowchart TD
 
 ---
 
-## 4. MH02 — Main Dashboard & Fixed Navigation ("Màn hình Chính")
+## 4. MH02 — Main Dashboard & Vertical Sidebar Navigation ("Màn hình Chính")
 - **Route:** `/` | **Rule:** Table 2.20, "QĐ12" | **API:** `GET /auth/me`, `GET /dashboard/summary`, `POST /auth/logout`
+- **Layout Architecture:** Fixed left Forest Emerald (`#2D7A62`) vertical sidebar (`w-[276px]` expanded, collapsible to `w-[74px]` icon rail with flyout submenus, mobile slide-over drawer `< lg`) paired with a minimal white sticky top utility bar (breadcrumb trail + right-side user identity pill).
 - **Controls (Table 5.4):**
-  - `lblNguoiDung` (Label): Displays logged-in `HoTen` and `TenNhom` in header.
-  - `mnuTrangChu` (MenuItem): Visible to all logged-in users -> `/`.
-  - `mnuQuanLyDocGia` (Dropdown): Shown if user has ANY of YC1, YC2, YC3; sub-items gated individually: `"Tra cứu độc giả"` (MH04, YC3), `"Lập thẻ độc giả"` (MH05, YC1), `"Gia hạn thẻ độc giả"` (MH08, YC2).
-  - `mnuQuanLySach` (Dropdown): Shown if ANY of YC4, YC5; sub-items: `"Tra cứu sách"` (MH09, YC5), `"Thêm mới đầu sách"` (MH11, YC4), `"Lập phiếu nhập sách"` (MH12, YC4).
-  - `mnuMuonTraThuPhat` (Dropdown): Shown if ANY of YC6, YC7, YC8; sub-items: `"Lập phiếu mượn sách"` (MH13, YC6), `"Lập phiếu trả sách"` (MH14, YC7), `"Lập phiếu thu tiền phạt"` (MH16, YC8). *(YC9 is accessed via MH14/MH15 when YC7+YC9, and MH09/MH10 when YC5+YC9.)*
-  - `mnuBaoCao` (Dropdown): Shown if YC10; sub-items: `"Báo cáo mượn sách theo thể loại"` (MH17), `"Báo cáo sách trả trễ"` (MH18).
-  - `mnuQuiDinh` (Dropdown): Shown if YC11; sub-items: `"Thay đổi tham số qui định"` (MH19), `"Quản lý loại độc giả"` (MH20), `"Quản lý thể loại"` (MH23), `"Quản lý tác giả"` (MH26).
-  - `mnuTaiKhoanPhanQuyen` (Dropdown): Shown if YC12; sub-items: `"Quản lý tài khoản"` (MH29), `"Quản lý nhóm người dùng"` (MH33).
-  - `butDoiMatKhau` (MenuItem/Button): Always visible -> MH03 (`/change-password`).
-  - `butDangXuat` (MenuItem/Button): Opens `dlgXacNhanDangXuat`.
-  - `lblThongKeNhanh` (KPI Panel): 4 dot-formatted non-negative integer cards:
+  - `lblNguoiDung` (Label/Trigger): Compact top-bar user identity pill with initials avatar, `HoTen`, `TenNhom`, and quick account menu.
+  - `mnuTrangChu` (Sidebar Item): Visible to all logged-in users -> `/`, displaying active translucent pill and white dot indicator.
+  - `mnuQuanLyDocGia` (Accordion / Rail Flyout): Shown if user has ANY of YC1, YC2, YC3; sub-items gated individually: `"Tra cứu độc giả"` (MH04, YC3), `"Lập thẻ độc giả"` (MH05, YC1), `"Gia hạn thẻ độc giả"` (MH08, YC2).
+  - `mnuQuanLySach` (Accordion / Rail Flyout): Shown if ANY of YC4, YC5; sub-items: `"Tra cứu sách"` (MH09, YC5), `"Thêm mới đầu sách"` (MH11, YC4), `"Lập phiếu nhập sách"` (MH12, YC4).
+  - `mnuMuonTraThuPhat` (Accordion / Rail Flyout): Shown if ANY of YC6, YC7, YC8; sub-items: `"Lập phiếu mượn sách"` (MH13, YC6), `"Lập phiếu trả sách"` (MH14, YC7), `"Lập phiếu thu tiền phạt"` (MH16, YC8). *(YC9 is accessed via MH14/MH15 when YC7+YC9, and MH09/MH10 when YC5+YC9.)*
+  - `mnuBaoCao` (Accordion / Rail Flyout): Shown if YC10; sub-items: `"Báo cáo mượn sách theo thể loại"` (MH17), `"Báo cáo sách trả trễ"` (MH18).
+  - `mnuQuiDinh` (Accordion / Rail Flyout): Shown if YC11; sub-items: `"Thay đổi tham số qui định"` (MH19), `"Quản lý loại độc giả"` (MH20), `"Quản lý thể loại"` (MH23), `"Quản lý tác giả"` (MH26).
+  - `mnuTaiKhoanPhanQuyen` (Accordion / Rail Flyout): Shown if YC12; sub-items: `"Quản lý tài khoản"` (MH29), `"Quản lý nhóm người dùng"` (MH33).
+  - `butDoiMatKhau` (Sidebar Footer Button): Always visible -> MH03 (`/change-password`).
+  - `butDangXuat` (Sidebar Footer Pill Button): Always visible; opens `dlgXacNhanDangXuat`.
+  - `lblThongKeNhanh` (KPI Panel): 4 dot-formatted non-negative integer Flat 2.0 cards:
     1. Total readers (`COUNT(*) FROM docgia`)
     2. Circulating copies (`COUNT(*) FROM cuonsach WHERE TinhTrang <> :retired`, where `:retired = "Ngừng lưu hành"`)
     3. Currently borrowed copies (`COUNT(*) FROM cuonsach WHERE TinhTrang = :borrowed`, where `:borrowed = "Đang được mượn"`)
     4. Currently overdue copies (`COUNT(*) FROM ctmuon JOIN phieumuon WHERE MaPhieuTra IS NULL AND HanTra < today`)
+  - **Pure-UI Circulation Overview Card (`"Tình trạng lưu thông kho sách"`):** Client-only SVG ring chart and horizontal breakdown bars derived strictly from the 4 `/dashboard/summary` counts (available vs. on-time borrowed vs. overdue share; zero extra API calls).
   - 4 Shortcut Buttons (permission-gated): `butLoiTatMuonSach` (YC6 -> MH13), `butLoiTatTraSach` (YC7 -> MH14), `butLoiTatTraCuuSach` (YC5 -> MH09), `butLoiTatTraCuuDocGia` (YC3 -> MH04).
   - `dlgXacNhanDangXuat` (Modal): `"Bạn có chắc chắn muốn đăng xuất?"` with `butXacNhanDangXuat` and `butHuyDangXuat`.
   - `lblThongBao` (Label): Hidden by default; red banner for `403` redirects or KPI load failures.

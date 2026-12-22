@@ -366,15 +366,19 @@ export function CreateReaderPage() {
             ) : null}
 
             {/* System-computed Read-only Summary Row */}
-            <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-3">
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {r.readerIdLabel}
                 </dt>
                 <dd
                   id="lblMaDocGia"
                   data-testid="lblMaDocGia"
-                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                  className={
+                    savedReader
+                      ? "mt-1 text-sm font-semibold text-slate-900 tabular-nums"
+                      : "mt-1 text-xs font-normal italic text-slate-500"
+                  }
                 >
                   {savedReader
                     ? savedReader.id
@@ -382,19 +386,19 @@ export function CreateReaderPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {r.cardExpiryDateLabel}
                 </dt>
                 <dd
                   id="lblNgayHetHan"
                   data-testid="lblNgayHetHan"
-                  className="mt-1 text-sm font-semibold text-[#1E3A5F] tabular-nums"
+                  className="mt-1 text-sm font-semibold text-[#2D7A62] tabular-nums"
                 >
                   {computedExpiryDisplay}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {r.totalDebtLabel}
                 </dt>
                 <dd
@@ -477,6 +481,20 @@ export function CreateReaderPage() {
                 </div>
 
                 <div className="space-y-1.5">
+                  <Label htmlFor="txtEmail">{r.emailLabel}</Label>
+                  <Input
+                    id="txtEmail"
+                    data-testid="txtEmail"
+                    type="email"
+                    maxLength={105}
+                    placeholder={r.emailPlaceholder}
+                    disabled={isSubmitting || isLocked}
+                    value={email}
+                    onChange={(e) => handleEmailChange(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
                   <Label htmlFor="txtDiaChi">{r.addressLabel}</Label>
                   <Input
                     id="txtDiaChi"
@@ -494,23 +512,9 @@ export function CreateReaderPage() {
                     }}
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="txtEmail">{r.emailLabel}</Label>
-                  <Input
-                    id="txtEmail"
-                    data-testid="txtEmail"
-                    type="email"
-                    maxLength={105}
-                    placeholder={r.emailPlaceholder}
-                    disabled={isSubmitting || isLocked}
-                    value={email}
-                    onChange={(e) => handleEmailChange(e.target.value)}
-                  />
-                </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-5">
                 <Button
                   id="butLamMoi"
                   data-testid="butLamMoi"

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckSquare, Lock, Save, ShieldCheck, Square } from "lucide-react";
+import { ArrowLeft, CheckSquare, Lock, Save, ShieldCheck, Square } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -202,6 +202,16 @@ export function GroupPermissionsPage() {
         title={s.permissionsTitle}
         subtitle={s.permissionsSubtitle}
         badge="MH35"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/admin/groups")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -212,21 +222,21 @@ export function GroupPermissionsPage() {
             </Alert>
           ) : null}
 
-          <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-2">
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {s.idCol}
               </dt>
               <dd
                 id="lblMaNhom"
                 data-testid="lblMaNhom"
-                className="mt-1 tabular-nums font-mono text-sm font-semibold text-slate-900"
+                className="mt-1 tabular-nums text-sm font-semibold text-slate-900"
               >
                 {isLoading ? "—" : (group?.id ?? "—")}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {s.nameCol}
               </dt>
               <dd
@@ -298,10 +308,10 @@ export function GroupPermissionsPage() {
                     <label
                       key={fn.id}
                       htmlFor={`chkChucNang-${fn.id}`}
-                      className={`flex items-start gap-3 rounded-md border p-3 transition-colors ${
+                      className={`flex items-start gap-3 rounded-xl border p-3.5 transition-all ${
                         checked
-                          ? "border-[#1E3A5F]/40 bg-blue-50/40"
-                          : "border-slate-200 bg-white hover:bg-slate-50"
+                          ? "border-[#2D7A62]/45 bg-[#ECF6F2]/55"
+                          : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
                       } ${isLockedItem || actionsDisabled ? "cursor-not-allowed opacity-85" : "cursor-pointer"}`}
                     >
                       <Checkbox
@@ -313,8 +323,8 @@ export function GroupPermissionsPage() {
                         onChange={() => togglePermission(fn.id)}
                       />
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="tabular-nums font-mono text-xs font-semibold text-slate-500">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex min-w-[44px] shrink-0 justify-center rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 tabular-nums font-mono text-[11px] font-semibold text-slate-600">
                             YC{fn.id}
                           </span>
                           <span className="text-sm font-medium text-slate-900">
@@ -334,7 +344,7 @@ export function GroupPermissionsPage() {
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button
                 id="butHuy"
                 data-testid="butHuy"

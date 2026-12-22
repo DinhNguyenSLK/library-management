@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { UserCog } from "lucide-react";
+import { ArrowLeft, UserCog } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -333,6 +333,16 @@ export function EditReaderPage() {
         title={r.editTitle}
         subtitle={r.editSubtitle}
         badge="MH06"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/readers")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -344,19 +354,21 @@ export function EditReaderPage() {
           ) : null}
 
           {/* Immutable Reader Summary Row */}
-          <dl className="grid grid-cols-2 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-4">
             <div>
-              <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {r.readerIdLabel}
+              </dt>
               <dd
                 id="lblMaDocGia"
                 data-testid="lblMaDocGia"
-                className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
               >
                 {isLoading ? "—" : (detail?.id ?? "—")}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {r.cardCreatedDateLabel}
               </dt>
               <dd
@@ -368,19 +380,21 @@ export function EditReaderPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {r.cardExpiryDateLabel}
               </dt>
               <dd
                 id="lblNgayHetHan"
                 data-testid="lblNgayHetHan"
-                className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
+                className="mt-1 text-sm font-semibold text-[#2D7A62] tabular-nums"
               >
                 {isLoading || !detail ? "—" : formatDateVN(detail.card_expiry_date)}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">{r.totalDebtLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {r.totalDebtLabel}
+              </dt>
               <dd
                 id="lblTongNo"
                 data-testid="lblTongNo"
@@ -482,7 +496,7 @@ export function EditReaderPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button
                 id="butHuy"
                 data-testid="butHuy"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ShieldPlus } from "lucide-react";
+import { ArrowLeft, ShieldPlus } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -70,12 +70,22 @@ export function CreateGroupPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         icon={<ShieldPlus className="h-5 w-5" aria-hidden="true" />}
         title={s.createTitle}
         subtitle={s.createSubtitle}
         badge="MH34"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/admin/groups")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -109,7 +119,7 @@ export function CreateGroupPage() {
               />
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-1">
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button
                 id="butHuy"
                 data-testid="butHuy"

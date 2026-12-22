@@ -8,13 +8,13 @@ export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 export const DropdownMenuContent = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 6, ...props }, ref) => (
+>(({ className, sideOffset = 8, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        "z-50 min-w-[230px] overflow-hidden rounded-md border border-slate-200 bg-white p-1.5 text-slate-900 shadow-lg",
+        "flat-popover z-50 min-w-[228px] overflow-hidden rounded-xl border border-slate-200/90 bg-white p-1.5 text-slate-900",
         className
       )}
       {...props}
@@ -30,7 +30,7 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center rounded-sm px-3 py-2 text-sm text-slate-700 outline-none transition-colors hover:bg-slate-100 hover:text-[#1E3A5F] focus:bg-slate-100 focus:text-[#1E3A5F] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex cursor-pointer select-none items-center rounded-lg px-3 py-2 text-sm text-slate-700 outline-none transition-colors hover:bg-[#ECF6F2] hover:text-[#1B4D3E] focus:bg-[#ECF6F2] focus:text-[#1B4D3E] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}
@@ -44,7 +44,7 @@ export const DropdownMenuSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Separator
     ref={ref}
-    className={cn("-mx-1 my-1 h-px bg-slate-200", className)}
+    className={cn("-mx-1 my-1.5 h-px bg-slate-100", className)}
     {...props}
   />
 ));

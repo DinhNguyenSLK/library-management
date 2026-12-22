@@ -674,7 +674,11 @@ export function CreateBorrowSlipPage() {
                 <div
                   id="lblMaPhieuMuon"
                   data-testid="lblMaPhieuMuon"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                  className={
+                    savedSlip !== null
+                      ? "flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-semibold text-slate-900 tabular-nums"
+                      : "flex h-10 items-center rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 text-xs italic text-slate-500"
+                  }
                 >
                   {savedSlip !== null
                     ? savedSlip.borrow_slip_id
@@ -699,7 +703,7 @@ export function CreateBorrowSlipPage() {
                 <div
                   id="lblHanTra"
                   data-testid="lblHanTra"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-[#1E3A5F] tabular-nums"
+                  className="flex h-10 items-center rounded-lg border border-[#BFE0D4] bg-[#ECF6F2]/60 px-3.5 text-sm font-semibold text-[#1B4D3E] tabular-nums"
                 >
                   {dueDateDisplay}
                 </div>
@@ -757,18 +761,18 @@ export function CreateBorrowSlipPage() {
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"
-                  className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-md"
+                  className="flat-popover max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/90 bg-white p-1"
                 >
                   {suggestions.map((item) => (
                     <li key={item.id}>
                       <button
                         type="button"
                         data-testid={`optDocGia-${item.id}`}
-                        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-blue-50 cursor-pointer"
+                        className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#ECF6F2]/75 cursor-pointer"
                         onClick={() => void loadReaderContext(item.id)}
                       >
                         <span className="font-medium text-slate-900">
-                          <span className="font-mono text-[#1E3A5F] tabular-nums">
+                          <span className="font-mono text-[#2D7A62] tabular-nums">
                             #{item.id}
                           </span>{" "}
                           – {item.full_name}
@@ -784,19 +788,23 @@ export function CreateBorrowSlipPage() {
             </div>
 
             {/* Reader Status Summary (`lblMaDocGia`, `lblHoTenDocGia`, `lblTinhTrangDocGia`) */}
-            <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">
+            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-4">
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.readerIdLabel}
+                </dt>
                 <dd
                   id="lblMaDocGia"
                   data-testid="lblMaDocGia"
-                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                  className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
                 >
                   {context ? context.reader.id : "—"}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.fullNameLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.fullNameLabel}
+                </dt>
                 <dd
                   id="lblHoTenDocGia"
                   data-testid="lblHoTenDocGia"
@@ -806,7 +814,7 @@ export function CreateBorrowSlipPage() {
                 </dd>
               </div>
               <div className="sm:col-span-2">
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {c.readerStatusLabel}
                 </dt>
                 <dd
@@ -887,22 +895,22 @@ export function CreateBorrowSlipPage() {
         </Card>
 
         {/* Borrowed Books Table (`tblSachMuon`, BM6) */}
-        <Card>
-          <CardHeader className="pb-3">
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
             <CardTitle className="text-base">{c.borrowTableTitle}</CardTitle>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="table-flush p-0">
             <Table id="tblSachMuon" data-testid="tblSachMuon">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-16 text-center">
+                  <TableHead className="w-12 text-center">
                     {UI_STRINGS.common.stt}
                   </TableHead>
-                  <TableHead className="w-32">{b.colCopyId}</TableHead>
+                  <TableHead className="w-28">{b.colCopyId}</TableHead>
                   <TableHead>{b.colBookTitle}</TableHead>
-                  <TableHead className="w-32">{b.colGenre}</TableHead>
-                  <TableHead className="w-56">{b.colAuthors}</TableHead>
-                  <TableHead className="w-28 text-right">
+                  <TableHead className="w-24 text-center">{b.colGenre}</TableHead>
+                  <TableHead>{b.colAuthors}</TableHead>
+                  <TableHead className="w-24 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -923,10 +931,10 @@ export function CreateBorrowSlipPage() {
                         data-testid={`rowSachMuon-${row.copy_id}`}
                         className={violation ? "bg-red-50/70" : undefined}
                       >
-                        <TableCell className="text-center tabular-nums text-slate-500">
+                        <TableCell className="text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
-                        <TableCell className="font-mono font-medium text-slate-900 tabular-nums">
+                        <TableCell className="text-sm font-medium text-slate-700 tabular-nums">
                           {row.copy_id}
                         </TableCell>
                         <TableCell>
@@ -938,8 +946,12 @@ export function CreateBorrowSlipPage() {
                             </div>
                           ) : null}
                         </TableCell>
-                        <TableCell>{row.genre_name}</TableCell>
-                        <TableCell>{row.authors.join(", ")}</TableCell>
+                        <TableCell className="text-center">
+                          <Badge variant="secondary">{row.genre_name}</Badge>
+                        </TableCell>
+                        <TableCell className="text-slate-700">
+                          {row.authors.join(", ")}
+                        </TableCell>
                         <TableCell className="text-right">
                           <Button
                             id={`butXoaSachMuon-${row.copy_id}`}
@@ -947,7 +959,7 @@ export function CreateBorrowSlipPage() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                            className="border-red-200/90 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
                             disabled={isLocked || isSubmitting}
                             onClick={() => handleRemoveRow(row.copy_id)}
                           >

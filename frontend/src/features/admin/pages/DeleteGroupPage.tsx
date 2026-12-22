@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowLeft, ShieldAlert, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -154,12 +154,23 @@ export function DeleteGroupPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         icon={<ShieldAlert className="h-5 w-5" aria-hidden="true" />}
         title={s.deleteTitle}
         subtitle={s.deleteSubtitle}
         badge="MH36"
+        tone="danger"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/admin/groups")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -170,35 +181,39 @@ export function DeleteGroupPage() {
             </Alert>
           ) : null}
 
-          <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-xs font-medium text-slate-500">{s.idCol}</dt>
+          <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-3">
+            <div className="flex flex-col justify-between gap-2">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {s.idCol}
+              </dt>
               <dd
                 id="lblMaNhom"
                 data-testid="lblMaNhom"
-                className="mt-1 tabular-nums font-mono text-sm font-semibold text-slate-900"
+                className="tabular-nums text-sm font-semibold text-slate-900"
               >
                 {isLoading ? "—" : (detail?.id ?? "—")}
               </dd>
             </div>
-            <div>
-              <dt className="text-xs font-medium text-slate-500">{s.nameCol}</dt>
+            <div className="flex flex-col justify-between gap-2">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {s.nameCol}
+              </dt>
               <dd
                 id="lblTenNhom"
                 data-testid="lblTenNhom"
-                className="mt-1 text-sm font-semibold text-slate-900"
+                className="text-sm font-semibold text-slate-900"
               >
                 {isLoading ? "—" : (detail?.name ?? "—")}
               </dd>
             </div>
-            <div>
-              <dt className="text-xs font-medium text-slate-500">
+            <div className="flex flex-col justify-between gap-2">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {s.accountCountLabel}
               </dt>
               <dd
                 id="lblSoTaiKhoanThuocNhom"
                 data-testid="lblSoTaiKhoanThuocNhom"
-                className="mt-1 tabular-nums text-sm font-semibold text-slate-900"
+                className="tabular-nums text-sm font-semibold text-slate-900"
               >
                 {isLoading || detail === null
                   ? "—"
@@ -221,7 +236,7 @@ export function DeleteGroupPage() {
             </Alert>
           ) : null}
 
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
             <Button
               id="butHuy"
               data-testid="butHuy"

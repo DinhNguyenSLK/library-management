@@ -194,7 +194,7 @@ export function DatePickerVN({
         <div
           role="dialog"
           aria-label={UI_STRINGS.common.openCalendarAria}
-          className="absolute left-0 z-50 mt-1.5 w-72 rounded-lg border border-slate-200 bg-white p-3 shadow-lg"
+          className="flat-popover absolute left-0 z-50 mt-1.5 w-72 rounded-xl border border-slate-200/90 bg-white p-3.5"
         >
           <div className="mb-2 flex items-center justify-between gap-1">
             <button
@@ -265,11 +265,11 @@ export function DatePickerVN({
                   disabled={isFutureBlocked}
                   onClick={() => selectDay(day)}
                   className={cn(
-                    "h-8 w-full rounded-md text-xs tabular-nums transition-colors cursor-pointer",
+                    "h-8 w-full rounded-lg text-xs tabular-nums transition-colors cursor-pointer",
                     isSelected
-                      ? "bg-[#1E3A5F] font-semibold text-white"
+                      ? "bg-[#2D7A62] font-semibold text-white"
                       : isToday
-                        ? "border border-[#1E3A5F] font-semibold text-[#1E3A5F] hover:bg-blue-50"
+                        ? "border border-[#2D7A62] font-semibold text-[#2D7A62] hover:bg-[#ECF6F2]"
                         : "text-slate-800 hover:bg-slate-100",
                     isFutureBlocked && "cursor-not-allowed opacity-35 hover:bg-transparent"
                   )}
@@ -286,7 +286,7 @@ export function DatePickerVN({
               disabled={isTodayBlocked}
               onClick={selectToday}
               className={cn(
-                "text-xs font-medium text-[#1E3A5F] hover:underline cursor-pointer",
+                "text-xs font-medium text-[#2D7A62] hover:underline cursor-pointer",
                 isTodayBlocked && "cursor-not-allowed opacity-40 hover:no-underline"
               )}
             >

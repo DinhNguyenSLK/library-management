@@ -618,18 +618,18 @@ export function RenewReaderCardPage() {
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"
-                  className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-md"
+                  className="flat-popover max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/90 bg-white p-1"
                 >
                   {suggestions.map((item) => (
                     <li key={item.id}>
                       <button
                         type="button"
                         data-testid={`optDocGia-${item.id}`}
-                        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-blue-50 cursor-pointer"
+                        className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#ECF6F2]/75 cursor-pointer"
                         onClick={() => void loadReaderContext(item.id, renewalDateText)}
                       >
                         <span className="font-medium text-slate-900">
-                          <span className="font-mono text-[#1E3A5F] tabular-nums">
+                          <span className="font-mono text-[#2D7A62] tabular-nums">
                             #{item.id}
                           </span>{" "}
                           – {item.full_name}
@@ -646,19 +646,23 @@ export function RenewReaderCardPage() {
             </div>
 
             {/* Selected Reader Summary (BM2 fields) */}
-            <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.readerIdLabel}
+                </dt>
                 <dd
                   id="lblMaDocGia"
                   data-testid="lblMaDocGia"
-                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                  className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
                 >
                   {context ? context.reader.id : "—"}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.fullNameLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.fullNameLabel}
+                </dt>
                 <dd
                   id="lblHoTenDocGia"
                   data-testid="lblHoTenDocGia"
@@ -668,7 +672,9 @@ export function RenewReaderCardPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.birthDateLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.birthDateLabel}
+                </dt>
                 <dd
                   id="lblNgaySinh"
                   data-testid="lblNgaySinh"
@@ -678,7 +684,7 @@ export function RenewReaderCardPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {r.oldExpiryLabel}
                 </dt>
                 <dd
@@ -710,7 +716,7 @@ export function RenewReaderCardPage() {
                 <div
                   id="lblNgayHetHanMoi"
                   data-testid="lblNgayHetHanMoi"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-[#1E3A5F] tabular-nums"
+                  className="flex h-10 items-center rounded-lg border border-[#BFE0D4] bg-[#ECF6F2]/60 px-3.5 text-sm font-semibold text-[#1B4D3E] tabular-nums"
                 >
                   {computedNewExpiryDisplay}
                 </div>
@@ -718,7 +724,7 @@ export function RenewReaderCardPage() {
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-5">
               <Button
                 id="butLamMoi"
                 data-testid="butLamMoi"

@@ -379,27 +379,38 @@ export function ReadersPage() {
           </CardContent>
         </Card>
 
-        {bannerText && bannerVariant ? (
+        {bannerText && bannerVariant && bannerVariant !== "info" ? (
           <Alert id="lblThongBao" data-testid="lblThongBao" variant={bannerVariant}>
             {bannerText}
           </Alert>
         ) : null}
 
         {/* BM3 Results Table */}
-        <Card>
-          <CardContent className="p-0">
+        <Card className="overflow-hidden">
+          {bannerText && bannerVariant === "info" ? (
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-5 py-3">
+              <p
+                id="lblThongBao"
+                data-testid="lblThongBao"
+                className="text-xs font-medium text-slate-600 tabular-nums"
+              >
+                {bannerText}
+              </p>
+            </div>
+          ) : null}
+          <CardContent className="table-flush p-0">
             <Table id="tblDanhSachDocGia" data-testid="tblDanhSachDocGia">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-16 text-center">
+                  <TableHead className="w-12 px-3 text-center">
                     {UI_STRINGS.common.stt}
                   </TableHead>
-                  <TableHead className="w-28">{r.colReaderId}</TableHead>
-                  <TableHead>{r.colFullName}</TableHead>
-                  <TableHead className="w-32">{r.colReaderType}</TableHead>
-                  <TableHead className="w-40">{r.colExpiryDate}</TableHead>
-                  <TableHead className="w-36 text-right">{r.colTotalDebt}</TableHead>
-                  <TableHead className="w-72 text-right">
+                  <TableHead className="w-20 px-3">{r.colReaderId}</TableHead>
+                  <TableHead className="min-w-[172px] px-3">{r.colFullName}</TableHead>
+                  <TableHead className="w-20 px-3 text-center">{r.colReaderType}</TableHead>
+                  <TableHead className="w-40 px-3">{r.colExpiryDate}</TableHead>
+                  <TableHead className="w-28 px-3 text-right">{r.colTotalDebt}</TableHead>
+                  <TableHead className="w-auto px-3 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -423,17 +434,19 @@ export function ReadersPage() {
                     const hasDebt = reader.total_debt > 0;
                     return (
                       <TableRow key={reader.id}>
-                        <TableCell className="text-center tabular-nums text-slate-500">
+                        <TableCell className="px-3 text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
-                        <TableCell className="font-mono tabular-nums font-medium text-slate-800">
+                        <TableCell className="px-3 tabular-nums text-sm font-medium text-slate-700">
                           {reader.id}
                         </TableCell>
-                        <TableCell className="font-medium text-slate-900">
+                        <TableCell className="min-w-[172px] px-3 font-medium text-slate-900">
                           {reader.full_name}
                         </TableCell>
-                        <TableCell>{reader.reader_type_name}</TableCell>
-                        <TableCell>
+                        <TableCell className="px-3 text-center">
+                          <Badge variant="secondary">{reader.reader_type_name}</Badge>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-3">
                           <div className="flex items-center gap-2">
                             <span className="tabular-nums">
                               {formatDateVN(reader.card_expiry_date)}
@@ -446,36 +459,25 @@ export function ReadersPage() {
                         <TableCell
                           className={
                             hasDebt
-                              ? "text-right tabular-nums font-semibold text-red-700"
-                              : "text-right tabular-nums text-slate-700"
+                              ? "whitespace-nowrap px-3 text-right tabular-nums font-semibold text-red-700"
+                              : "whitespace-nowrap px-3 text-right tabular-nums text-slate-600"
                           }
                         >
                           {formatCurrencyVND(reader.total_debt)}
                         </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <TableCell className="whitespace-nowrap px-3 text-right">
+                          <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
                             <Button
                               id={`butSua-${reader.id}`}
                               data-testid={`butSua-${reader.id}`}
                               type="button"
                               variant="outline"
                               size="sm"
+                              className="h-8 px-2.5 text-xs"
                               onClick={() => navigate(`/readers/${reader.id}/edit`)}
                             >
                               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>{UI_STRINGS.common.edit}</span>
-                            </Button>
-                            <Button
-                              id={`butXoa-${reader.id}`}
-                              data-testid={`butXoa-${reader.id}`}
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="text-red-700 hover:bg-red-50 hover:text-red-800"
-                              onClick={() => navigate(`/readers/${reader.id}/delete`)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>{UI_STRINGS.common.delete}</span>
                             </Button>
                             {canRenewReader ? (
                               <Button
@@ -484,6 +486,7 @@ export function ReadersPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                className="h-8 px-2.5 text-xs"
                                 onClick={() =>
                                   navigate(`/readers/renew?readerId=${reader.id}`)
                                 }
@@ -502,6 +505,7 @@ export function ReadersPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                className="h-8 px-2.5 text-xs disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
                                 disabled={!hasDebt}
                                 title={!hasDebt ? r.noDebtTooltip : undefined}
                                 onClick={() =>
@@ -517,6 +521,18 @@ export function ReadersPage() {
                                 <span>{r.collectFineButton}</span>
                               </Button>
                             ) : null}
+                            <Button
+                              id={`butXoa-${reader.id}`}
+                              data-testid={`butXoa-${reader.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 border-slate-200 px-2.5 text-xs text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                              onClick={() => navigate(`/readers/${reader.id}/delete`)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{UI_STRINGS.common.delete}</span>
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>

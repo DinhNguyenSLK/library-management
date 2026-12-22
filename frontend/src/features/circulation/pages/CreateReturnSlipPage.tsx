@@ -648,7 +648,11 @@ export function CreateReturnSlipPage() {
                 <div
                   id="lblMaPhieuTra"
                   data-testid="lblMaPhieuTra"
-                  className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800 tabular-nums"
+                  className={
+                    savedSlip !== null
+                      ? "flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-semibold text-slate-900 tabular-nums"
+                      : "flex h-10 items-center rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 text-xs italic text-slate-500"
+                  }
                 >
                   {savedSlip !== null
                     ? savedSlip.return_slip_id
@@ -718,18 +722,18 @@ export function CreateReturnSlipPage() {
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"
-                  className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-md"
+                  className="flat-popover max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/90 bg-white p-1"
                 >
                   {suggestions.map((item) => (
                     <li key={item.id}>
                       <button
                         type="button"
                         data-testid={`optDocGia-${item.id}`}
-                        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-blue-50 cursor-pointer"
+                        className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#ECF6F2]/75 cursor-pointer"
                         onClick={() => void loadReaderContext(item.id)}
                       >
                         <span className="font-medium text-slate-900">
-                          <span className="font-mono text-[#1E3A5F] tabular-nums">
+                          <span className="font-mono text-[#2D7A62] tabular-nums">
                             #{item.id}
                           </span>{" "}
                           – {item.full_name}
@@ -745,19 +749,23 @@ export function CreateReturnSlipPage() {
             </div>
 
             {/* Reader Debt & Period Fine Summary (BM7 fields) */}
-            <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-5">
+            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-2 lg:grid-cols-5">
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.readerIdLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.readerIdLabel}
+                </dt>
                 <dd
                   id="lblMaDocGia"
                   data-testid="lblMaDocGia"
-                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                  className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
                 >
                   {context ? context.reader.id : "—"}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">{r.fullNameLabel}</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.fullNameLabel}
+                </dt>
                 <dd
                   id="lblHoTenDocGia"
                   data-testid="lblHoTenDocGia"
@@ -767,7 +775,7 @@ export function CreateReturnSlipPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {c.currentDebtLabel}
                 </dt>
                 <dd
@@ -779,7 +787,7 @@ export function CreateReturnSlipPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {c.periodFineLabel}
                 </dt>
                 <dd
@@ -791,13 +799,17 @@ export function CreateReturnSlipPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-slate-500">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {c.newTotalDebtLabel}
                 </dt>
                 <dd
                   id="lblTongNoMoi"
                   data-testid="lblTongNoMoi"
-                  className="mt-1 text-sm font-bold text-[#1E3A5F] tabular-nums"
+                  className={
+                    context && newTotalDebt > 0
+                      ? "mt-1 text-sm font-bold text-red-700 tabular-nums"
+                      : "mt-1 text-sm font-bold text-[#2D7A62] tabular-nums"
+                  }
                 >
                   {context ? formatCurrencyVND(newTotalDebt) : "—"}
                 </dd>
@@ -807,29 +819,41 @@ export function CreateReturnSlipPage() {
         </Card>
 
         {/* Active Loans Table (`tblSachDangMuon`, BM7) */}
-        <Card>
-          <CardHeader className="pb-3">
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
             <CardTitle className="text-base">{c.returnTableTitle}</CardTitle>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="table-flush p-0">
             <Table id="tblSachDangMuon" data-testid="tblSachDangMuon">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-20 text-center">
+                  <TableHead className="w-12 px-2 text-center whitespace-normal leading-tight">
                     {c.colSelectReturn}
                   </TableHead>
-                  <TableHead className="w-12 text-center">
+                  <TableHead className="w-10 px-2 text-center">
                     {UI_STRINGS.common.stt}
                   </TableHead>
-                  <TableHead className="w-24">{b.colCopyId}</TableHead>
-                  <TableHead>{b.colBookTitle}</TableHead>
-                  <TableHead className="w-28 text-center">{c.colBorrowDate}</TableHead>
-                  <TableHead className="w-28 text-center">{c.colDueDate}</TableHead>
-                  <TableHead className="w-24 text-right">{c.colBorrowDays}</TableHead>
-                  <TableHead className="w-36">{c.colReturnCondition}</TableHead>
-                  <TableHead className="w-28 text-right">{c.colLateFine}</TableHead>
-                  <TableHead className="w-32 text-right">{c.colCompensation}</TableHead>
-                  <TableHead className="w-32 text-right">
+                  <TableHead className="w-16 px-2 whitespace-normal leading-tight">
+                    {b.colCopyId}
+                  </TableHead>
+                  <TableHead className="min-w-[180px] px-2.5">{b.colBookTitle}</TableHead>
+                  <TableHead className="w-24 px-2 text-center whitespace-normal leading-tight">
+                    {c.colBorrowDate}
+                  </TableHead>
+                  <TableHead className="w-24 px-2 text-center whitespace-normal leading-tight">
+                    {c.colDueDate}
+                  </TableHead>
+                  <TableHead className="w-16 px-2 text-right whitespace-normal leading-tight">
+                    {c.colBorrowDays}
+                  </TableHead>
+                  <TableHead className="w-36 px-2.5">{c.colReturnCondition}</TableHead>
+                  <TableHead className="w-24 px-2 text-right whitespace-normal leading-tight">
+                    {c.colLateFine}
+                  </TableHead>
+                  <TableHead className="w-28 px-2 text-right whitespace-normal leading-tight">
+                    {c.colCompensation}
+                  </TableHead>
+                  <TableHead className="w-24 px-2.5 text-right whitespace-nowrap">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -865,9 +889,9 @@ export function CreateReturnSlipPage() {
                       <TableRow
                         key={loan.copy_id}
                         data-testid={`rowSachDangMuon-${loan.copy_id}`}
-                        className={sel.checked ? "bg-blue-50/40" : undefined}
+                        className={sel.checked ? "bg-[#ECF6F2]/55" : undefined}
                       >
-                        <TableCell className="text-center">
+                        <TableCell className="px-2 py-3 text-center">
                           <div className="flex justify-center">
                             <Checkbox
                               id={`chkChonTra-${loan.copy_id}`}
@@ -881,29 +905,29 @@ export function CreateReturnSlipPage() {
                             />
                           </div>
                         </TableCell>
-                        <TableCell className="text-center tabular-nums text-slate-500">
+                        <TableCell className="px-2 py-3 text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
-                        <TableCell className="font-mono font-medium text-slate-900 tabular-nums">
+                        <TableCell className="px-2 py-3 text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
                           {loan.copy_id}
                         </TableCell>
-                        <TableCell className="font-medium text-slate-900">
+                        <TableCell className="min-w-[180px] px-2.5 py-3 font-medium leading-snug text-slate-900">
                           {loan.title}
                         </TableCell>
-                        <TableCell className="text-center tabular-nums">
+                        <TableCell className="px-2 py-3 text-center text-xs tabular-nums whitespace-nowrap text-slate-700">
                           {formatDateVN(loan.borrow_date)}
                         </TableCell>
-                        <TableCell className="text-center tabular-nums">
+                        <TableCell className="px-2 py-3 text-center text-xs tabular-nums whitespace-nowrap text-slate-700">
                           {formatDateVN(loan.due_date)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="px-2 py-3 text-right text-sm tabular-nums whitespace-nowrap">
                           {metrics.borrowDays !== null ? metrics.borrowDays : "—"}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="min-w-[136px] px-2.5 py-3">
                           <Select
                             id={`cboTinhTrangTra-${loan.copy_id}`}
                             data-testid={`cboTinhTrangTra-${loan.copy_id}`}
-                            className="h-8 text-xs"
+                            className="h-8 min-w-[126px] pl-2.5 pr-8 text-xs"
                             disabled={!sel.checked || isLocked || isSubmitting}
                             title={
                               !canHandleLostDamaged ? c.yc9RequiredTooltip : undefined
@@ -928,13 +952,13 @@ export function CreateReturnSlipPage() {
                             </option>
                           </Select>
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="px-2 py-3 text-right text-xs font-medium tabular-nums whitespace-nowrap text-slate-800">
                           {formatCurrencyVND(metrics.lateFine)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="px-2 py-3 text-right text-xs font-medium tabular-nums whitespace-nowrap text-slate-800">
                           {formatCurrencyVND(metrics.compensationAmount)}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="px-2.5 py-3 text-right whitespace-nowrap">
                           {isLossOrDamaged ? (
                             <Button
                               id={`butChiTietBM9-${loan.copy_id}`}

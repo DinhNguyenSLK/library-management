@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UI_STRINGS } from "@/constants/ui-strings";
@@ -157,38 +158,34 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl">
-      <div className="mb-6 flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#1E3A5F] text-white">
-          <KeyRound className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            {UI_STRINGS.changePassword.pageTitle}
-          </h1>
-          <p className="text-sm text-slate-500">{UI_STRINGS.changePassword.subtitle}</p>
-        </div>
-      </div>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <PageHeader
+        icon={<KeyRound className="h-5 w-5" aria-hidden="true" />}
+        title={UI_STRINGS.changePassword.pageTitle}
+        subtitle={UI_STRINGS.changePassword.subtitle}
+        badge="MH03 · BM12"
+      />
 
       <Card>
-        <CardHeader className="pb-4">
-          <CardTitle className="text-base">{UI_STRINGS.changePassword.usernameLabel}</CardTitle>
-          <CardDescription
-            id="lblTenDangNhap"
-            data-testid="lblTenDangNhap"
-            className="text-sm font-semibold text-slate-900"
-          >
-            {user?.username ?? "—"}
-          </CardDescription>
-        </CardHeader>
+        <CardContent className="space-y-5 pt-6">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              {UI_STRINGS.changePassword.usernameLabel}
+            </p>
+            <p
+              id="lblTenDangNhap"
+              data-testid="lblTenDangNhap"
+              className="font-mono text-sm font-semibold text-slate-900"
+            >
+              {user?.username ?? "—"}
+            </p>
+          </div>
 
-        <CardContent>
           {banner ? (
             <Alert
               id="lblThongBao"
               data-testid="lblThongBao"
               variant={banner.variant}
-              className="mb-5"
             >
               {banner.message}
             </Alert>
@@ -273,6 +270,9 @@ export function ChangePasswordPage() {
                   {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              <p className="text-xs text-slate-500">
+                {UI_STRINGS.changePassword.newPasswordHint}
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -318,7 +318,7 @@ export function ChangePasswordPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button
                 id="butHuy"
                 data-testid="butHuy"

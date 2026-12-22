@@ -268,6 +268,8 @@ export function BooksPage() {
                     id="butLapPhieuNhap"
                     data-testid="butLapPhieuNhap"
                     type="button"
+                    variant="outline"
+                    className="border-[#BFE0D4] bg-[#ECF6F2]/70 text-[#1B4D3E] hover:border-[#2D7A62]/60 hover:bg-[#ECF6F2]"
                     onClick={() => navigate("/books/receipts/new")}
                   >
                     <PackagePlus className="h-4 w-4" aria-hidden="true" />
@@ -421,28 +423,39 @@ export function BooksPage() {
           </CardContent>
         </Card>
 
-        {bannerText && bannerVariant ? (
+        {bannerText && bannerVariant && bannerVariant !== "info" ? (
           <Alert id="lblThongBao" data-testid="lblThongBao" variant={bannerVariant}>
             {bannerText}
           </Alert>
         ) : null}
 
         {/* BM5 Results Table */}
-        <Card>
-          <CardContent className="p-0">
+        <Card className="overflow-hidden">
+          {bannerText && bannerVariant === "info" ? (
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-5 py-3">
+              <p
+                id="lblThongBao"
+                data-testid="lblThongBao"
+                className="text-xs font-medium text-slate-600 tabular-nums"
+              >
+                {bannerText}
+              </p>
+            </div>
+          ) : null}
+          <CardContent className="table-flush p-0">
             <Table id="tblDanhSachSach" data-testid="tblDanhSachSach">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-16 text-center">
+                  <TableHead className="w-12 text-center">
                     {UI_STRINGS.common.stt}
                   </TableHead>
-                  <TableHead className="w-32">{b.colCopyId}</TableHead>
+                  <TableHead className="w-28">{b.colCopyId}</TableHead>
                   <TableHead>{b.colBookTitle}</TableHead>
-                  <TableHead className="w-32">{b.colGenre}</TableHead>
-                  <TableHead className="w-56">{b.colAuthors}</TableHead>
-                  <TableHead className="w-40">{b.colStatus}</TableHead>
+                  <TableHead className="w-24 text-center">{b.colGenre}</TableHead>
+                  <TableHead>{b.colAuthors}</TableHead>
+                  <TableHead className="w-36">{b.colStatus}</TableHead>
                   {canHandleLostDamaged ? (
-                    <TableHead className="w-44 text-right">
+                    <TableHead className="w-40 text-right">
                       {UI_STRINGS.common.actions}
                     </TableHead>
                   ) : null}
@@ -475,16 +488,18 @@ export function BooksPage() {
                       copy.status === UI_STRINGS.bookCopyStatus.borrowed;
                     return (
                       <TableRow key={copy.copy_id}>
-                        <TableCell className="text-center tabular-nums text-slate-500">
+                        <TableCell className="text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
-                        <TableCell className="font-mono tabular-nums font-medium text-slate-800">
+                        <TableCell className="tabular-nums text-sm font-medium text-slate-700">
                           {copy.copy_id}
                         </TableCell>
                         <TableCell className="font-medium text-slate-900">
                           {copy.title}
                         </TableCell>
-                        <TableCell>{copy.genre_name}</TableCell>
+                        <TableCell className="text-center">
+                          <Badge variant="secondary">{copy.genre_name}</Badge>
+                        </TableCell>
                         <TableCell className="text-slate-700">
                           {copy.authors.join(", ")}
                         </TableCell>
@@ -494,7 +509,7 @@ export function BooksPage() {
                           </Badge>
                         </TableCell>
                         {canHandleLostDamaged ? (
-                          <TableCell className="text-right">
+                          <TableCell className="whitespace-nowrap text-right">
                             {isAvailable ? (
                               <Button
                                 id={`butNgungLuuHanh-${copy.copy_id}`}
@@ -502,7 +517,7 @@ export function BooksPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="text-amber-800 hover:bg-amber-50 hover:text-amber-900"
+                                className="border-amber-200/90 text-amber-800 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
                                 onClick={() =>
                                   navigate(`/books/${copy.copy_id}/retire`)
                                 }
@@ -518,6 +533,7 @@ export function BooksPage() {
                                 variant="outline"
                                 size="sm"
                                 disabled
+                                className="disabled:border-slate-200/75 disabled:bg-slate-50 disabled:text-slate-400"
                                 title={b.borrowedRetireTooltip}
                               >
                                 <Ban className="h-3.5 w-3.5" aria-hidden="true" />

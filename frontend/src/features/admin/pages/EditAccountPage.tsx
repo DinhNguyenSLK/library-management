@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Eye, EyeOff, Save, UserCog } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Save, UserCog } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -235,12 +235,22 @@ export function EditAccountPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
         icon={<UserCog className="h-5 w-5" aria-hidden="true" />}
         title={s.editTitle}
         subtitle={s.editSubtitle}
         badge="MH31 · BM12"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/admin/accounts")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -257,14 +267,14 @@ export function EditAccountPage() {
           ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-            <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 {s.usernameLabel}
               </p>
               <p
                 id="lblTenDangNhap"
                 data-testid="lblTenDangNhap"
-                className="mt-1 font-mono text-sm font-semibold text-slate-900"
+                className="font-mono text-sm font-semibold text-slate-900"
               >
                 {isLoading ? "—" : (detail?.username ?? "—")}
               </p>
@@ -410,7 +420,7 @@ export function EditAccountPage() {
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-3 pt-1">
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button
                 id="butHuy"
                 data-testid="butHuy"

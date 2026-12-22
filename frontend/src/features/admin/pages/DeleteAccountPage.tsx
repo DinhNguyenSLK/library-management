@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Trash2, UserX } from "lucide-react";
+import { ArrowLeft, Trash2, UserX } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -149,12 +149,23 @@ export function DeleteAccountPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         icon={<UserX className="h-5 w-5" aria-hidden="true" />}
         title={s.deleteTitle}
         subtitle={s.deleteSubtitle}
         badge="MH32"
+        tone="danger"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate("/admin/accounts")}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{UI_STRINGS.common.back}</span>
+          </Button>
+        }
       />
 
       <Card>
@@ -165,9 +176,11 @@ export function DeleteAccountPage() {
             </Alert>
           ) : null}
 
-          <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-3">
             <div>
-              <dt className="text-xs font-medium text-slate-500">{s.usernameLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {s.usernameLabel}
+              </dt>
               <dd
                 id="lblTenDangNhap"
                 data-testid="lblTenDangNhap"
@@ -177,7 +190,9 @@ export function DeleteAccountPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">{s.fullNameLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {s.fullNameLabel}
+              </dt>
               <dd
                 id="lblHoTen"
                 data-testid="lblHoTen"
@@ -187,7 +202,9 @@ export function DeleteAccountPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">{s.groupLabel}</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {s.groupLabel}
+              </dt>
               <dd
                 id="lblNhomNguoiDung"
                 data-testid="lblNhomNguoiDung"
@@ -212,7 +229,7 @@ export function DeleteAccountPage() {
             </Alert>
           ) : null}
 
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
             <Button
               id="butHuy"
               data-testid="butHuy"

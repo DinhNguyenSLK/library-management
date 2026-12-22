@@ -325,8 +325,8 @@ export function BorrowsByGenreReportPage() {
         ) : null}
 
         {/* BM10.1 Report Card (`lblKyBaoCao`, `tblBaoCaoTheLoai`, `lblTongSoLuotMuon`) */}
-        <Card>
-          <CardHeader className="flex flex-col gap-2 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <Card className="overflow-hidden">
+          <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle className="text-base">{rep.bm10_1PrintTitle}</CardTitle>
               <p className="mt-1 text-sm text-slate-600">
@@ -340,21 +340,21 @@ export function BorrowsByGenreReportPage() {
                 </span>
               </p>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-right">
-              <p className="text-xs font-medium text-slate-500">
+            <div className="rounded-xl border border-[#BFE0D4] bg-[#ECF6F2]/70 px-4 py-2.5 text-right">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#23614E]">
                 {rep.totalBorrowsLabel}
               </p>
               <p
                 id="lblTongSoLuotMuon"
                 data-testid="lblTongSoLuotMuon"
-                className="text-xl font-bold text-[#1E3A5F] tabular-nums"
+                className="text-xl font-bold text-[#1B4D3E] tabular-nums"
               >
                 {report ? formatIntegerVN(report.total_borrows) : "—"}
               </p>
             </div>
           </CardHeader>
 
-          <CardContent className="p-0">
+          <CardContent className="table-flush p-0">
             <Table id="tblBaoCaoTheLoai" data-testid="tblBaoCaoTheLoai">
               <TableHeader>
                 <TableRow>
@@ -365,7 +365,7 @@ export function BorrowsByGenreReportPage() {
                   <TableHead className="w-44 text-right">
                     {rep.colBorrowCount}
                   </TableHead>
-                  <TableHead className="w-36 text-right">{rep.colRatio}</TableHead>
+                  <TableHead className="w-60 text-right">{rep.colRatio}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -400,7 +400,22 @@ export function BorrowsByGenreReportPage() {
                         {formatIntegerVN(item.borrow_count)}
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-slate-700">
-                        {formatPercentVN(item.ratio)}
+                        <div className="inline-flex items-center justify-end gap-3">
+                          <div
+                            className="hidden h-2 w-24 overflow-hidden rounded-full bg-slate-100 sm:block"
+                            aria-hidden="true"
+                          >
+                            <div
+                              className="h-full rounded-full bg-[#2D7A62]"
+                              style={{
+                                width: `${Math.min(100, Math.max(0, item.ratio))}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="min-w-[56px] font-medium">
+                            {formatPercentVN(item.ratio)}
+                          </span>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))
@@ -412,7 +427,7 @@ export function BorrowsByGenreReportPage() {
                     <TableCell colSpan={2} className="text-right font-semibold">
                       {rep.totalBorrowsLabel}
                     </TableCell>
-                    <TableCell className="text-right font-bold tabular-nums text-[#1E3A5F]">
+                    <TableCell className="text-right font-bold tabular-nums text-[#1B4D3E]">
                       {formatIntegerVN(report.total_borrows)}
                     </TableCell>
                     <TableCell />

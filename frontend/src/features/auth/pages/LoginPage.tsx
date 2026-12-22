@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, Eye, EyeOff } from "lucide-react";
+import { BookOpen, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UI_STRINGS } from "@/constants/ui-strings";
@@ -117,46 +116,95 @@ export function LoginPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-4">
         <p className="text-sm text-slate-600">{UI_STRINGS.app.loading}</p>
       </div>
     );
   }
 
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="w-full max-w-md">
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="space-y-2 pb-6 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#1E3A5F] text-white shadow-xs">
-              <BookOpen className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <CardTitle
-              id="lblTieuDe"
-              data-testid="lblTieuDe"
-              className="text-2xl font-bold tracking-tight text-[#1E3A5F]"
-            >
-              {UI_STRINGS.app.title}
-            </CardTitle>
-            <CardDescription className="text-sm font-medium text-slate-600">
-              {UI_STRINGS.login.subtitle}
-            </CardDescription>
-          </CardHeader>
+  const highlights = [
+    UI_STRINGS.login.heroFeatureReaders,
+    UI_STRINGS.login.heroFeatureCirculation,
+    UI_STRINGS.login.heroFeatureReports,
+  ];
 
-          <CardContent>
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-4 py-10">
+      <div className="flat-card grid w-full max-w-[960px] overflow-hidden rounded-2xl border border-slate-200/90 bg-white md:grid-cols-12">
+        {/* Left Forest Emerald Brand Panel */}
+        <section className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-[#2E7E65] via-[#2B765F] to-[#1D5444] p-9 text-white md:col-span-5 md:flex">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 rounded-full bg-white/8"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-20 -left-14 h-64 w-64 rounded-full bg-white/6"
+          />
+
+          <div className="relative space-y-6">
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25">
+              <BookOpen className="h-6 w-6 text-white" aria-hidden="true" />
+            </div>
+
+            <div className="space-y-3">
+              <span className="inline-flex items-center rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-medium text-white">
+                {UI_STRINGS.login.heroBadge}
+              </span>
+              <h2 className="text-2xl font-bold leading-snug tracking-tight text-white">
+                {UI_STRINGS.app.shortTitle}
+              </h2>
+              <p className="text-sm leading-relaxed text-emerald-50/85">
+                {UI_STRINGS.login.heroDescription}
+              </p>
+            </div>
+          </div>
+
+          <ul className="relative space-y-3 pt-8">
+            {highlights.map((item) => (
+              <li
+                key={item}
+                className="flex items-start gap-2.5 text-xs leading-relaxed text-emerald-50/90"
+              >
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-200"
+                  aria-hidden="true"
+                />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* Right Clean White Login Form Panel */}
+        <section className="flex flex-col justify-center p-8 sm:p-11 md:col-span-7">
+          <div className="mx-auto w-full max-w-[380px] space-y-6">
+            <div className="space-y-2 text-center md:text-left">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[#BFE0D4] bg-[#ECF6F2] text-[#2D7A62] md:hidden">
+                <BookOpen className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h1
+                id="lblTieuDe"
+                data-testid="lblTieuDe"
+                className="text-2xl font-bold tracking-tight text-slate-900"
+              >
+                {UI_STRINGS.app.title}
+              </h1>
+              <p className="text-sm text-slate-500">{UI_STRINGS.login.subtitle}</p>
+            </div>
+
             {errorMessage ? (
               <Alert
                 id="lblThongBaoLoi"
                 data-testid="lblThongBaoLoi"
                 variant="error"
-                className="mb-5"
               >
                 {errorMessage}
               </Alert>
             ) : null}
 
-            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-              <div className="space-y-2">
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              <div className="space-y-1.5">
                 <Label htmlFor="txtTenDangNhap">{UI_STRINGS.login.usernameLabel}</Label>
                 <Input
                   ref={usernameRef}
@@ -178,7 +226,7 @@ export function LoginPage() {
                 />
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <Label htmlFor="txtMatKhau">{UI_STRINGS.login.passwordLabel}</Label>
                 <div className="relative">
                   <Input
@@ -210,7 +258,7 @@ export function LoginPage() {
                         ? UI_STRINGS.login.hidePasswordAria
                         : UI_STRINGS.login.showPasswordAria
                     }
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700 cursor-pointer"
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition-colors hover:text-slate-700 cursor-pointer"
                     onClick={() => setShowPassword((prev) => !prev)}
                   >
                     {showPassword ? (
@@ -226,16 +274,17 @@ export function LoginPage() {
                 id="butDangNhap"
                 data-testid="butDangNhap"
                 type="submit"
+                size="lg"
                 disabled={isSubmitting}
-                className="mt-2 w-full"
+                className="mt-1 w-full"
               >
                 {isSubmitting
                   ? UI_STRINGS.login.submittingButton
                   : UI_STRINGS.login.submitButton}
               </Button>
             </form>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
     </main>
   );

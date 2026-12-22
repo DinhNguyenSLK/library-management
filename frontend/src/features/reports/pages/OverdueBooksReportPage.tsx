@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, CalendarClock, FileSpreadsheet, Printer } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
@@ -256,29 +257,44 @@ export function OverdueBooksReportPage() {
           </CardContent>
         </Card>
 
-        {banner ? (
+        {banner && banner.variant !== "info" ? (
           <Alert id="lblThongBao" data-testid="lblThongBao" variant={banner.variant}>
             {banner.message}
           </Alert>
         ) : null}
 
         {/* BM10.2 Report Card (`lblNgayBaoCao`, `tblSachTraTre`) */}
-        <Card>
-          <CardHeader className="border-b border-slate-100 pb-4">
-            <CardTitle className="text-base">{rep.bm10_2PrintTitle}</CardTitle>
-            <p className="mt-1 text-sm text-slate-600">
-              <span>{rep.reportDateHeaderLabel}: </span>
-              <span
-                id="lblNgayBaoCao"
-                data-testid="lblNgayBaoCao"
-                className="font-semibold text-slate-900 tabular-nums"
+        <Card className="overflow-hidden">
+          <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="text-base">{rep.bm10_2PrintTitle}</CardTitle>
+              <p className="mt-1 text-sm text-slate-600">
+                <span>{rep.reportDateHeaderLabel}: </span>
+                <span
+                  id="lblNgayBaoCao"
+                  data-testid="lblNgayBaoCao"
+                  className="font-semibold text-slate-900 tabular-nums"
+                >
+                  {report ? formatDateVN(report.report_date) : "—"}
+                </span>
+              </p>
+            </div>
+            {banner && banner.variant === "info" ? (
+              <div
+                id="lblThongBao"
+                data-testid="lblThongBao"
+                className={
+                  report && report.total_overdue > 0
+                    ? "rounded-xl border border-red-200/85 bg-red-50/75 px-4 py-2.5 text-right text-sm font-semibold text-red-700 tabular-nums"
+                    : "rounded-xl border border-[#BFE0D4] bg-[#ECF6F2]/70 px-4 py-2.5 text-right text-sm font-semibold text-[#1B4D3E] tabular-nums"
+                }
               >
-                {report ? formatDateVN(report.report_date) : "—"}
-              </span>
-            </p>
+                {banner.message}
+              </div>
+            ) : null}
           </CardHeader>
 
-          <CardContent className="p-0">
+          <CardContent className="table-flush p-0">
             <Table id="tblSachTraTre" data-testid="tblSachTraTre">
               <TableHeader>
                 <TableRow>
@@ -325,8 +341,10 @@ export function OverdueBooksReportPage() {
                       <TableCell className="text-center tabular-nums text-slate-700">
                         {formatDateVN(item.borrow_date)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums font-semibold text-red-700">
-                        {formatIntegerVN(item.overdue_days)}
+                      <TableCell className="text-right tabular-nums">
+                        <Badge variant="danger" className="tabular-nums font-semibold">
+                          {formatIntegerVN(item.overdue_days)}
+                        </Badge>
                       </TableCell>
                     </TableRow>
                   ))

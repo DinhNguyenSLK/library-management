@@ -303,7 +303,11 @@ export function AddBookTitlePage() {
               <div
                 id="lblMaDauSach"
                 data-testid="lblMaDauSach"
-                className="flex h-10 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 tabular-nums"
+                className={
+                  createdTitleId !== null
+                    ? "flex h-10 items-center rounded-lg border border-slate-200/85 bg-slate-50/80 px-3.5 text-sm font-semibold text-slate-900 tabular-nums"
+                    : "flex h-10 items-center rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 text-xs italic text-slate-500"
+                }
               >
                 {createdTitleId !== null
                   ? createdTitleId
@@ -352,8 +356,8 @@ export function AddBookTitlePage() {
             </div>
           </div>
 
-          {/* Multi-Author Picker (`cboChonTacGia` + `butThemTacGiaVaoDS`) */}
-          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50/70 p-4">
+          {/* Multi-Author Picker (`cboChonTacGia` + `butThemTacGiaVaoDS`) — clean single border layer */}
+          <div className="space-y-3 border-t border-slate-100 pt-5">
             <Label htmlFor="cboChonTacGia">{b.chooseAuthorLabel}</Label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <SearchableCombobox
@@ -390,7 +394,7 @@ export function AddBookTitlePage() {
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
                 {b.selectedAuthorsTitle}
               </p>
-              <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+              <div className="table-flush overflow-hidden rounded-xl border border-slate-200/90 bg-white">
                 <Table id="tblTacGiaDaChon" data-testid="tblTacGiaDaChon">
                   <TableHeader>
                     <TableRow>
@@ -430,7 +434,7 @@ export function AddBookTitlePage() {
                               variant="outline"
                               size="sm"
                               disabled={isSaving}
-                              className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                              className="border-red-200/90 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
                               onClick={() => handleRemoveAuthor(author.id)}
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -446,7 +450,7 @@ export function AddBookTitlePage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-5">
             <Button
               id="butLamMoi"
               data-testid="butLamMoi"
@@ -479,11 +483,11 @@ export function AddBookTitlePage() {
       </Card>
 
       {/* Existing Book Titles Reference Table (`tblDanhSachDauSach`) */}
-      <Card>
-        <CardHeader className="pb-3">
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-slate-100 pb-3">
           <CardTitle className="text-base">{b.existingTitlesSectionTitle}</CardTitle>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent className="table-flush p-0">
           <Table id="tblDanhSachDauSach" data-testid="tblDanhSachDauSach">
             <TableHeader>
               <TableRow>
@@ -512,10 +516,10 @@ export function AddBookTitlePage() {
               ) : (
                 existingTitles.map((title, idx) => (
                   <TableRow key={title.id}>
-                    <TableCell className="text-center tabular-nums text-slate-500">
+                    <TableCell className="text-center text-xs tabular-nums text-slate-400">
                       {idx + 1}
                     </TableCell>
-                    <TableCell className="font-mono tabular-nums font-medium text-slate-800">
+                    <TableCell className="tabular-nums text-sm font-medium text-slate-700">
                       {title.id}
                     </TableCell>
                     <TableCell className="font-medium text-slate-900">
