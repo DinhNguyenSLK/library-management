@@ -142,7 +142,7 @@ export function BorrowsByGenreReportPage() {
   // Table 5.35 #3: Validate period -> clear stale table/labels on invalid input -> fetch API.
   function handleGenerateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isLoadingReport) {
+    if (isLoadingReport || isExporting) {
       return;
     }
 
@@ -186,6 +186,7 @@ export function BorrowsByGenreReportPage() {
     if (!canPrintOrExport || !report || isExporting) {
       return;
     }
+    const reqId = requestSeqRef.current;
     setIsExporting(true);
     setBanner(null);
     try {
@@ -196,14 +197,18 @@ export function BorrowsByGenreReportPage() {
       const fallbackName = `BM10_1_MuonSachTheoTheLoai_${String(report.month).padStart(2, "0")}_${String(report.year).padStart(4, "0")}.xlsx`;
       const resolvedName = filename || fallbackName;
       triggerBrowserDownload(blob, resolvedName);
-      setBanner({
-        variant: "success",
-        message: rep.exportSuccessMessage(resolvedName),
-      });
+      if (reqId === requestSeqRef.current) {
+        setBanner({
+          variant: "success",
+          message: rep.exportSuccessMessage(resolvedName),
+        });
+      }
     } catch (err) {
-      const msg =
-        err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError;
-      setBanner({ variant: "error", message: msg });
+      if (reqId === requestSeqRef.current) {
+        const msg =
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError;
+        setBanner({ variant: "error", message: msg });
+      }
     } finally {
       setIsExporting(false);
     }
@@ -301,7 +306,7 @@ export function BorrowsByGenreReportPage() {
                   id="butLapBaoCao"
                   data-testid="butLapBaoCao"
                   type="submit"
-                  disabled={isLoadingReport}
+                  disabled={isLoadingReport || isExporting}
                 >
                   <BarChart3 className="h-4 w-4" aria-hidden="true" />
                   <span>

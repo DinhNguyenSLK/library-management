@@ -81,7 +81,10 @@ function makeEditionTupleKey(
   publishYear: number,
   price: number
 ): string {
-  return `${bookTitleId}|${normalizedPublisher}|${publishYear}|${price}`;
+  const canonicalPublisher = normalizeCollapsedWhitespace(
+    normalizedPublisher
+  ).toLowerCase();
+  return `${bookTitleId}|${canonicalPublisher}|${publishYear}|${price}`;
 }
 
 function getPublishYearViolation(
@@ -307,7 +310,7 @@ export function CreateBookReceiptPage() {
   }
 
   function handleQuickAddTitle() {
-    if (!isLocked && lines.length > 0) {
+    if (!isLocked) {
       try {
         const draft: StoredReceiptDraft = {
           receiptDateText,
@@ -387,7 +390,17 @@ export function CreateBookReceiptPage() {
       publishYear,
       price
     );
-    if (lines.some((existing) => existing.key === tupleKey)) {
+    if (
+      lines.some(
+        (existing) =>
+          makeEditionTupleKey(
+            existing.book_title_id,
+            existing.publisher,
+            existing.publish_year,
+            existing.price
+          ) === tupleKey
+      )
+    ) {
       setFeedback({ type: "error", message: b.errors.duplicateEditionLine });
       return;
     }

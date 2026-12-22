@@ -49,7 +49,11 @@ import {
   formatIntegerVN,
   getTodayIsoVN,
 } from "@/lib/formatters";
-import { parsePositiveIntId } from "@/lib/validation";
+import {
+  normalizeTrimmedText,
+  parsePrefixedPositiveIntId,
+  READER_ID_PREFIXES,
+} from "@/lib/validation";
 
 /**
  * MH04 — Search Readers ("Màn hình Tra cứu độc giả", BM3, Tables 5.8–5.9).
@@ -109,8 +113,8 @@ export function ReadersPage() {
   function handleReaderIdChange(next: string) {
     setReaderIdInput(next);
     clearTransientErrors();
-    const trimmed = next.trim();
-    if (trimmed && parsePositiveIntId(trimmed) === null) {
+    const trimmed = normalizeTrimmedText(next);
+    if (trimmed && parsePrefixedPositiveIntId(trimmed, READER_ID_PREFIXES) === null) {
       setValidationError(r.errors.readerIdInvalid);
     }
   }
@@ -121,10 +125,10 @@ export function ReadersPage() {
       return;
     }
 
-    const trimmedId = readerIdInput.trim();
+    const trimmedId = normalizeTrimmedText(readerIdInput);
     let parsedId: number | undefined;
     if (trimmedId) {
-      const validId = parsePositiveIntId(trimmedId);
+      const validId = parsePrefixedPositiveIntId(trimmedId, READER_ID_PREFIXES);
       if (validId === null) {
         setValidationError(r.errors.readerIdInvalid);
         return;
@@ -132,7 +136,7 @@ export function ReadersPage() {
       parsedId = validId;
     }
 
-    const trimmedName = fullNameInput.trim();
+    const trimmedName = normalizeTrimmedText(fullNameInput);
     if (trimmedName.length > 100) {
       setValidationError(r.errors.fullNameFilterTooLong);
       return;
@@ -271,7 +275,6 @@ export function ReadersPage() {
                     id="txtMaDocGia"
                     data-testid="txtMaDocGia"
                     type="text"
-                    inputMode="numeric"
                     placeholder={r.filterReaderIdPlaceholder}
                     value={readerIdInput}
                     onChange={(e) => handleReaderIdChange(e.target.value)}

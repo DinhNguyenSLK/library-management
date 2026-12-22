@@ -64,6 +64,7 @@ import {
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
+import { normalizeReaderLookupQuery } from "@/lib/validation";
 
 interface ComputedRowMetrics {
   borrowDays: number | null;
@@ -110,6 +111,8 @@ export function CreateReturnSlipPage() {
   });
 
   // Restore MH14 context when returning from MH15 (Table 5.29 #1).
+  // Keep `useState` initializer pure so React 19 `<StrictMode>` double-invocation preserves it;
+  // clear storage in `useEffect` once mounted.
   const [restoredFlow] = useState<StoredReturnFlowState | null>(() => {
     const stored = readReturnFlowState();
     if (stored && stored.pendingRestore) {
@@ -119,8 +122,8 @@ export function CreateReturnSlipPage() {
   });
 
   useEffect(() => {
-    if (restoredFlow) {
-      saveReturnFlowState({ ...restoredFlow, pendingRestore: false, activeLossCopyId: null });
+    if (restoredFlow !== null) {
+      clearReturnFlowState();
     }
   }, [restoredFlow]);
 
@@ -364,8 +367,8 @@ export function CreateReturnSlipPage() {
     if (isLocked || isLookingUp || isSubmitting) {
       return;
     }
-    const trimmed = searchInput.trim();
-    if (!trimmed) {
+    const normalizedQuery = normalizeReaderLookupQuery(searchInput);
+    if (!normalizedQuery) {
       clearReturnFlowState();
       setContext(null);
       setSuggestions([]);
@@ -378,7 +381,7 @@ export function CreateReturnSlipPage() {
     setFeedback(null);
 
     try {
-      const res = await lookupReadersApi(trimmed);
+      const res = await lookupReadersApi(normalizedQuery);
       if (res.items.length === 0) {
         clearReturnFlowState();
         setContext(null);

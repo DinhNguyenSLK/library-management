@@ -12,6 +12,7 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import { createGroupApi, GROUPS_QUERY_KEY } from "@/features/admin/api/admin-api";
 import type { FlashMessage } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
+import { normalizeCollapsedWhitespace } from "@/lib/validation";
 
 /**
  * MH34 — Add User Group ("Màn hình Thêm mới nhóm người dùng", Tables 5.68–5.69).
@@ -38,8 +39,8 @@ export function CreateGroupPage() {
       return;
     }
 
-    const trimmed = name.trim();
-    if (!trimmed || trimmed.length > 50) {
+    const normalized = normalizeCollapsedWhitespace(name);
+    if (!normalized || normalized.length > 50) {
       setErrorMessage(s.nameInvalid);
       return;
     }
@@ -48,7 +49,7 @@ export function CreateGroupPage() {
     setErrorMessage(null);
 
     try {
-      await createGroupApi(trimmed);
+      await createGroupApi(normalized);
       await queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
       navigate("/admin/groups", {
         replace: true,

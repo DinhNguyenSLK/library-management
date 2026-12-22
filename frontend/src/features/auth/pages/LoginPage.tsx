@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth, type FlashMessage } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
+import { MAX_PASSWORD_LENGTH, normalizeTrimmedText } from "@/lib/validation";
 
 interface LocationState {
   flash?: FlashMessage;
@@ -18,7 +19,8 @@ interface LocationState {
  * MH01 — Login ("Màn hình Đăng nhập") matching Tables 5.2–5.3.
  */
 export function LoginPage() {
-  const { user, isLoading, login } = useAuth();
+  const { user, isLoading, pendingLoginFlash, clearPendingLoginFlash, login } =
+    useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = location.state as LocationState | null;
@@ -28,7 +30,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>(
-    () => locationState?.flash?.message ?? ""
+    () => locationState?.flash?.message ?? pendingLoginFlash?.message ?? ""
   );
 
   const usernameRef = useRef<HTMLInputElement>(null);
@@ -41,12 +43,22 @@ export function LoginPage() {
   }, [isLoading, user, navigate]);
 
   useEffect(() => {
-    if (locationState?.flash) {
-      setErrorMessage(locationState.flash.message);
-      // Clear flash state so browser refresh does not replay it.
-      navigate(location.pathname, { replace: true, state: null });
+    const incomingFlash = locationState?.flash ?? pendingLoginFlash;
+    if (incomingFlash) {
+      setErrorMessage(incomingFlash.message);
+      clearPendingLoginFlash?.();
+      if (locationState?.flash) {
+        // Clear flash state so browser refresh does not replay it.
+        navigate(location.pathname, { replace: true, state: null });
+      }
     }
-  }, [location.pathname, locationState, navigate]);
+  }, [
+    clearPendingLoginFlash,
+    location.pathname,
+    locationState,
+    navigate,
+    pendingLoginFlash,
+  ]);
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -60,13 +72,13 @@ export function LoginPage() {
       return;
     }
 
-    const trimmedUsername = username.trim();
-    if (!trimmedUsername) {
+    const normalizedUsername = normalizeTrimmedText(username);
+    if (!normalizedUsername) {
       setErrorMessage(UI_STRINGS.login.usernameRequired);
       usernameRef.current?.focus();
       return;
     }
-    if (trimmedUsername.length > 50) {
+    if (normalizedUsername.length > 50) {
       setErrorMessage(UI_STRINGS.login.usernameTooLong);
       usernameRef.current?.focus();
       return;
@@ -76,11 +88,16 @@ export function LoginPage() {
       passwordRef.current?.focus();
       return;
     }
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      setErrorMessage(UI_STRINGS.login.passwordTooLong);
+      passwordRef.current?.focus();
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMessage("");
     try {
-      await login({ username: trimmedUsername, password });
+      await login({ username: normalizedUsername, password });
       navigate("/", { replace: true });
     } catch (error) {
       if (error instanceof ApiError) {
@@ -171,6 +188,7 @@ export function LoginPage() {
                     name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
+                    maxLength={MAX_PASSWORD_LENGTH}
                     placeholder={UI_STRINGS.login.passwordPlaceholder}
                     value={password}
                     disabled={isSubmitting}

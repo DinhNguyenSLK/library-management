@@ -33,6 +33,7 @@ import {
   renewReaderCardApi,
   type ReaderLookupItem,
   type RenewalContextResponse,
+  type RenewalCreatePayload,
   type RenewalSlipResponse,
 } from "@/features/readers/api/readers-api";
 import { RenewalSlipPrintBM2 } from "@/features/readers/components/ReaderPrintTemplates";
@@ -47,7 +48,7 @@ import {
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { parsePositiveIntId } from "@/lib/validation";
+import { normalizeReaderLookupQuery, parsePositiveIntId } from "@/lib/validation";
 
 interface EarlyRenewalModalState {
   oldExpiryIso: string;
@@ -154,6 +155,15 @@ export function RenewReaderCardPage() {
             return r.errors.ageOutOfRangeRenew(minAge, maxAge, age);
           }
         }
+        if (cardMonths !== null) {
+          const newExpiryIso = addMonthsClamped(renewalIso, cardMonths);
+          if (newExpiryIso && newExpiryIso <= targetContext.reader.card_expiry_date) {
+            return r.errors.renewalDoesNotExtendExpiry(
+              formatDateVN(newExpiryIso),
+              formatDateVN(targetContext.reader.card_expiry_date)
+            );
+          }
+        }
       }
       return null;
     },
@@ -236,13 +246,26 @@ export function RenewReaderCardPage() {
       ? formatDateVN(context.reader.card_expiry_date)
       : "—";
 
+  const renewalValidationError = useMemo(() => {
+    if (isLocked || !context || !activeParams) {
+      return null;
+    }
+    return validateRenewalDateForContext(
+      renewalDateText,
+      context,
+      activeParams.card_validity_months,
+      activeParams.min_age,
+      activeParams.max_age
+    );
+  }, [activeParams, context, isLocked, renewalDateText, validateRenewalDateForContext]);
+
   async function handleLookupReader() {
     if (isLocked || isLookingUp || isSubmitting) {
       return;
     }
 
-    const trimmed = searchInput.trim();
-    if (!trimmed) {
+    const normalizedQuery = normalizeReaderLookupQuery(searchInput);
+    if (!normalizedQuery) {
       setContext(null);
       setSuggestions([]);
       setFeedback({ type: "error", message: r.noMatchMessage });
@@ -253,7 +276,7 @@ export function RenewReaderCardPage() {
     setFeedback(null);
 
     try {
-      const res = await lookupReadersApi(trimmed);
+      const res = await lookupReadersApi(normalizedQuery);
       if (res.items.length === 0) {
         setContext(null);
         setSuggestions([]);
@@ -294,7 +317,11 @@ export function RenewReaderCardPage() {
     setFeedback(errMsg ? { type: "error", message: errMsg } : null);
   }
 
-  async function submitRenewal(renewalIso: string, confirmed: boolean) {
+  async function submitRenewal(
+    renewalIso: string,
+    confirmed: boolean,
+    expectedOldExpiryDate?: string
+  ) {
     if (!context || isSubmitting || isLocked) {
       return;
     }
@@ -303,10 +330,14 @@ export function RenewReaderCardPage() {
     setFeedback(null);
 
     try {
-      const slip = await renewReaderCardApi(context.reader.id, {
+      const payload: RenewalCreatePayload = {
         renewal_date: renewalIso,
         confirmed,
-      });
+      };
+      if (expectedOldExpiryDate !== undefined) {
+        payload.expected_old_expiry_date = expectedOldExpiryDate;
+      }
+      const slip = await renewReaderCardApi(context.reader.id, payload);
       setSavedSlip(slip);
       setContext((prev) =>
         prev
@@ -359,6 +390,16 @@ export function RenewReaderCardPage() {
               }
             : prev
         );
+        if (latestNewExpiry <= latestOldExpiry) {
+          setFeedback({
+            type: "error",
+            message: r.errors.renewalDoesNotExtendExpiry(
+              formatDateVN(latestNewExpiry),
+              formatDateVN(latestOldExpiry)
+            ),
+          });
+          return;
+        }
         setEarlyModal({
           oldExpiryIso: latestOldExpiry,
           renewalIso,
@@ -406,8 +447,24 @@ export function RenewReaderCardPage() {
     }
 
     const oldExpiryIso = context.reader.card_expiry_date;
-    const newExpiryIso =
-      addMonthsClamped(renewalIso, activeParams.card_validity_months) ?? renewalIso;
+    const newExpiryIso = addMonthsClamped(
+      renewalIso,
+      activeParams.card_validity_months
+    );
+    if (!newExpiryIso) {
+      setFeedback({ type: "error", message: r.errors.renewalDateInvalid });
+      return;
+    }
+    if (newExpiryIso <= oldExpiryIso) {
+      setFeedback({
+        type: "error",
+        message: r.errors.renewalDoesNotExtendExpiry(
+          formatDateVN(newExpiryIso),
+          formatDateVN(oldExpiryIso)
+        ),
+      });
+      return;
+    }
 
     // Section 2.2.3 B7 & Table 5.17 #4: warn if card is still valid (`NgayGiaHan <= NgayHetHanCu`).
     if (renewalIso <= oldExpiryIso) {
@@ -434,8 +491,9 @@ export function RenewReaderCardPage() {
       return;
     }
     const targetRenewalIso = earlyModal.renewalIso;
+    const targetOldExpiryIso = earlyModal.oldExpiryIso;
     setEarlyModal(null);
-    void submitRenewal(targetRenewalIso, true);
+    void submitRenewal(targetRenewalIso, true, targetOldExpiryIso);
   }
 
   function handleResetForm() {
@@ -692,7 +750,8 @@ export function RenewReaderCardPage() {
                   isLocked ||
                   isSubmitting ||
                   settingsQuery.isLoading ||
-                  Boolean(settingsError)
+                  Boolean(settingsError) ||
+                  Boolean(renewalValidationError)
                 }
                 onClick={handleClickRenew}
               >

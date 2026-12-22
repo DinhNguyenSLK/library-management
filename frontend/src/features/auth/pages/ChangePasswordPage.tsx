@@ -10,6 +10,7 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import { changePasswordApi } from "@/features/auth/api/auth-api";
 import { useAuth } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
+import { isValidNewPassword, MAX_PASSWORD_LENGTH } from "@/lib/validation";
 
 interface BannerState {
   variant: "success" | "warning" | "error";
@@ -41,7 +42,14 @@ export function ChangePasswordPage() {
   }, []);
 
   function evaluateInlineValidation(nextNew: string, nextConfirm: string) {
-    if (nextNew.length > 0 && (nextNew.length < 6 || nextNew.trim() === "")) {
+    if (nextNew.length > MAX_PASSWORD_LENGTH) {
+      setBanner({
+        variant: "warning",
+        message: UI_STRINGS.changePassword.passwordTooLong,
+      });
+      return;
+    }
+    if (nextNew.length > 0 && !isValidNewPassword(nextNew)) {
       setBanner({
         variant: "warning",
         message: UI_STRINGS.changePassword.newPasswordInvalid,
@@ -55,7 +63,9 @@ export function ChangePasswordPage() {
       });
       return;
     }
-    setBanner((current) => (current?.variant === "warning" ? null : current));
+    setBanner((current) =>
+      current?.variant === "warning" || current?.variant === "error" ? null : current
+    );
   }
 
   function handleCancel() {
@@ -80,11 +90,20 @@ export function ChangePasswordPage() {
       oldPasswordRef.current?.focus();
       return;
     }
+    if (oldPassword.length > MAX_PASSWORD_LENGTH) {
+      setBanner({ variant: "error", message: UI_STRINGS.changePassword.passwordTooLong });
+      oldPasswordRef.current?.focus();
+      return;
+    }
     if (!newPassword) {
       setBanner({ variant: "error", message: UI_STRINGS.changePassword.newPasswordRequired });
       return;
     }
-    if (newPassword.length < 6 || newPassword.trim() === "") {
+    if (newPassword.length > MAX_PASSWORD_LENGTH) {
+      setBanner({ variant: "error", message: UI_STRINGS.changePassword.passwordTooLong });
+      return;
+    }
+    if (!isValidNewPassword(newPassword)) {
       setBanner({ variant: "error", message: UI_STRINGS.changePassword.newPasswordInvalid });
       return;
     }
@@ -187,6 +206,7 @@ export function ChangePasswordPage() {
                   data-testid="txtMatKhauCu"
                   type={showOld ? "text" : "password"}
                   autoComplete="current-password"
+                  maxLength={MAX_PASSWORD_LENGTH}
                   placeholder={UI_STRINGS.changePassword.oldPasswordPlaceholder}
                   value={oldPassword}
                   disabled={isSubmitting}
@@ -226,6 +246,7 @@ export function ChangePasswordPage() {
                   data-testid="txtMatKhauMoi"
                   type={showNew ? "text" : "password"}
                   autoComplete="new-password"
+                  maxLength={MAX_PASSWORD_LENGTH}
                   placeholder={UI_STRINGS.changePassword.newPasswordPlaceholder}
                   value={newPassword}
                   disabled={isSubmitting}
@@ -264,6 +285,7 @@ export function ChangePasswordPage() {
                   data-testid="txtXacNhanMatKhauMoi"
                   type={showConfirm ? "text" : "password"}
                   autoComplete="new-password"
+                  maxLength={MAX_PASSWORD_LENGTH}
                   placeholder={UI_STRINGS.changePassword.confirmPasswordPlaceholder}
                   value={confirmPassword}
                   disabled={isSubmitting}

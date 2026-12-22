@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { normalizeTrimmedText } from "@/lib/validation";
 
 export type BookCopyStatus = "Có thể mượn" | "Đang được mượn" | "Ngừng lưu hành";
 
@@ -114,8 +115,11 @@ export function searchBookCopiesApi(
   if (filters.copy_id !== undefined) {
     params.set("copy_id", String(filters.copy_id));
   }
-  if (filters.title && filters.title.trim()) {
-    params.set("title", filters.title.trim());
+  if (filters.title) {
+    const normalizedTitle = normalizeTrimmedText(filters.title);
+    if (normalizedTitle) {
+      params.set("title", normalizedTitle);
+    }
   }
   if (filters.genre_id !== undefined) {
     params.set("genre_id", String(filters.genre_id));
@@ -146,8 +150,11 @@ export function retireBookCopyApi(copyId: number): Promise<BookCopyRetireRespons
 
 export function listBookTitlesApi(q?: string): Promise<BookTitleListResponse> {
   const params = new URLSearchParams();
-  if (q && q.trim()) {
-    params.set("q", q.trim());
+  if (q) {
+    const normalizedQ = normalizeTrimmedText(q);
+    if (normalizedQ) {
+      params.set("q", normalizedQ);
+    }
   }
   const qs = params.toString();
   return apiRequest<BookTitleListResponse>(`/book-titles${qs ? `?${qs}` : ""}`, {

@@ -10,6 +10,8 @@ export interface FlashMessage {
 export interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
+  pendingLoginFlash?: FlashMessage | null;
+  clearPendingLoginFlash?: () => void;
   login: (payload: LoginPayload) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<AuthUser | null>;

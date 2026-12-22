@@ -31,7 +31,11 @@ import {
   formatDateVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { isValidEmail, parsePositiveIntId } from "@/lib/validation";
+import {
+  isValidEmail,
+  normalizeTrimmedText,
+  parsePositiveIntId,
+} from "@/lib/validation";
 
 interface OriginalSnapshot {
   full_name: string;
@@ -112,11 +116,11 @@ export function EditReaderPage() {
         setAddress(readerRes.address);
         setEmail(readerRes.email);
         setSnapshot({
-          full_name: readerRes.full_name,
+          full_name: normalizeTrimmedText(readerRes.full_name),
           reader_type_id: readerRes.reader_type_id,
           birth_date: readerRes.birth_date,
-          address: readerRes.address,
-          email: readerRes.email,
+          address: normalizeTrimmedText(readerRes.address),
+          email: normalizeTrimmedText(readerRes.email),
         });
 
         setTimeout(() => {
@@ -156,8 +160,8 @@ export function EditReaderPage() {
     };
   }, [navigate, r.notFoundMessage, readerId]);
 
-  function runEarlyWarning(nextBirthText: string, nextEmail: string) {
-    if (!detail || !settings) {
+  function validateBirthDateLive(nextBirthText: string) {
+    if (!detail || !settings || !snapshot) {
       return;
     }
     if (nextBirthText.trim().length === 10) {
@@ -170,24 +174,31 @@ export function EditReaderPage() {
         setFeedback({ type: "error", message: r.errors.birthAfterCreated });
         return;
       }
-      const age = calculateCompletedAge(birthIso, detail.card_created_date);
-      if (
-        age !== null &&
-        (age < settings.TuoiToiThieu || age > settings.TuoiToiDa)
-      ) {
-        setFeedback({
-          type: "error",
-          message: r.errors.ageOutOfRangeCreate(
-            settings.TuoiToiThieu,
-            settings.TuoiToiDa,
-            age
-          ),
-        });
-        return;
+      if (birthIso !== snapshot.birth_date) {
+        const age = calculateCompletedAge(birthIso, detail.card_created_date);
+        if (
+          age !== null &&
+          (age < settings.TuoiToiThieu || age > settings.TuoiToiDa)
+        ) {
+          setFeedback({
+            type: "error",
+            message: r.errors.ageOutOfRangeCreate(
+              settings.TuoiToiThieu,
+              settings.TuoiToiDa,
+              age
+            ),
+          });
+          return;
+        }
       }
     }
 
-    if (nextEmail.trim() && !isValidEmail(nextEmail)) {
+    setFeedback(null);
+  }
+
+  function validateEmailLive(nextEmail: string) {
+    const trimmed = normalizeTrimmedText(nextEmail);
+    if (trimmed && !isValidEmail(trimmed)) {
       setFeedback({ type: "error", message: r.errors.emailInvalid });
       return;
     }
@@ -209,9 +220,9 @@ export function EditReaderPage() {
       return;
     }
 
-    const trimmedName = fullName.trim();
-    const trimmedAddress = address.trim();
-    const trimmedEmail = email.trim();
+    const trimmedName = normalizeTrimmedText(fullName);
+    const trimmedAddress = normalizeTrimmedText(address);
+    const trimmedEmail = normalizeTrimmedText(email);
     const birthIso = parseDateVN(birthDateText);
     const parsedTypeId = Number(readerTypeId);
 
@@ -244,21 +255,23 @@ export function EditReaderPage() {
       setFeedback({ type: "error", message: r.errors.birthAfterCreated });
       return;
     }
-    const age = calculateCompletedAge(birthIso, detail.card_created_date);
-    if (
-      age === null ||
-      age < settings.TuoiToiThieu ||
-      age > settings.TuoiToiDa
-    ) {
-      setFeedback({
-        type: "error",
-        message: r.errors.ageOutOfRangeCreate(
-          settings.TuoiToiThieu,
-          settings.TuoiToiDa,
-          age ?? 0
-        ),
-      });
-      return;
+    if (birthIso !== snapshot.birth_date) {
+      const age = calculateCompletedAge(birthIso, detail.card_created_date);
+      if (
+        age === null ||
+        age < settings.TuoiToiThieu ||
+        age > settings.TuoiToiDa
+      ) {
+        setFeedback({
+          type: "error",
+          message: r.errors.ageOutOfRangeCreate(
+            settings.TuoiToiThieu,
+            settings.TuoiToiDa,
+            age ?? 0
+          ),
+        });
+        return;
+      }
     }
     if (!trimmedAddress || trimmedAddress.length > 200) {
       setFeedback({ type: "error", message: r.errors.addressInvalid });
@@ -429,7 +442,7 @@ export function EditReaderPage() {
                   value={birthDateText}
                   onChange={(next) => {
                     setBirthDateText(next);
-                    runEarlyWarning(next, email);
+                    validateBirthDateLive(next);
                   }}
                 />
               </div>
@@ -446,7 +459,7 @@ export function EditReaderPage() {
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
-                    runEarlyWarning(birthDateText, e.target.value);
+                    validateEmailLive(e.target.value);
                   }}
                 />
               </div>

@@ -33,7 +33,7 @@ import {
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { isValidEmail } from "@/lib/validation";
+import { isValidEmail, normalizeTrimmedText } from "@/lib/validation";
 
 /**
  * MH05 — Create Reader Card ("Màn hình Lập thẻ độc giả", BM1, "QĐ1", Tables 5.10–5.11).
@@ -155,7 +155,8 @@ export function CreateReaderPage() {
       }
     }
 
-    if (nextEmail.trim() && !isValidEmail(nextEmail)) {
+    const normalizedEmail = normalizeTrimmedText(nextEmail);
+    if (normalizedEmail && !isValidEmail(normalizedEmail)) {
       setFeedback({ type: "error", message: r.errors.emailInvalid });
       return;
     }
@@ -190,9 +191,9 @@ export function CreateReaderPage() {
       return;
     }
 
-    const trimmedName = fullName.trim();
-    const trimmedAddress = address.trim();
-    const trimmedEmail = email.trim();
+    const trimmedName = normalizeTrimmedText(fullName);
+    const trimmedAddress = normalizeTrimmedText(address);
+    const trimmedEmail = normalizeTrimmedText(email);
     const currentTodayIso = getTodayIsoVN();
 
     if (!trimmedName || trimmedName.length > 100) {

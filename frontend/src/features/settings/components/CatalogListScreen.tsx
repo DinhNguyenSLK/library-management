@@ -26,6 +26,11 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
 import { formatIntegerVN } from "@/lib/formatters";
+import {
+  normalizeCollapsedWhitespace,
+  normalizeNfc,
+  normalizeTrimmedText,
+} from "@/lib/validation";
 
 export interface CatalogListScreenConfig {
   resource: CatalogResource;
@@ -84,17 +89,20 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
   });
 
   const allItems = useMemo(() => data?.items ?? [], [data?.items]);
+  const normalizedSearch = normalizeTrimmedText(searchKeyword);
 
   const filteredItems = useMemo(() => {
     if (!config.searchable) {
       return allItems;
     }
-    const trimmed = searchKeyword.trim().toLowerCase();
-    if (!trimmed) {
+    const lowered = normalizedSearch.toLowerCase();
+    if (!lowered) {
       return allItems;
     }
-    return allItems.filter((item) => item.name.toLowerCase().includes(trimmed));
-  }, [allItems, config.searchable, searchKeyword]);
+    return allItems.filter((item) =>
+      normalizeNfc(item.name).toLowerCase().includes(lowered)
+    );
+  }, [allItems, config.searchable, normalizedSearch]);
 
   const pageSize = config.searchable?.pageSize ?? filteredItems.length;
   const totalPages =
@@ -116,8 +124,6 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
   let activeBanner: BannerState | null = null;
   if (localBanner) {
     activeBanner = localBanner;
-  } else if (flash) {
-    activeBanner = { variant: flash.type, message: flash.message };
   } else if (isError) {
     activeBanner = {
       variant: "error",
@@ -126,10 +132,12 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
           ? error.message
           : UI_STRINGS.errors.unexpectedError,
     };
+  } else if (flash) {
+    activeBanner = { variant: flash.type, message: flash.message };
   } else if (
     config.searchable &&
     !isLoading &&
-    searchKeyword.trim() !== "" &&
+    normalizedSearch !== "" &&
     filteredItems.length === 0
   ) {
     activeBanner = {
@@ -144,8 +152,8 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
       return;
     }
 
-    const trimmed = newName.trim();
-    if (!trimmed || trimmed.length > config.maxLength) {
+    const normalized = normalizeCollapsedWhitespace(newName);
+    if (!normalized || normalized.length > config.maxLength) {
       setFlash(null);
       setLocalBanner({ variant: "error", message: config.nameInvalidMessage });
       return;
@@ -156,7 +164,7 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
     setLocalBanner(null);
 
     try {
-      await createCatalogItemApi(config.resource, trimmed);
+      await createCatalogItemApi(config.resource, normalized);
       setNewName("");
       await queryClient.invalidateQueries({
         queryKey: catalogQueryKey(config.resource),
@@ -276,6 +284,8 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
                     onChange={(e) => {
                       setSearchKeyword(e.target.value);
                       setPage(1);
+                      setLocalBanner(null);
+                      setFlash(null);
                     }}
                   />
                 </div>
@@ -311,7 +321,7 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
           ) : visibleItems.length === 0 ? (
             <TableRow>
               <TableCell colSpan={4} className="py-8 text-center text-slate-500">
-                {config.searchable && searchKeyword.trim() !== ""
+                {config.searchable && normalizedSearch !== ""
                   ? config.searchable.noMatchMessage
                   : config.emptyListMessage}
               </TableCell>

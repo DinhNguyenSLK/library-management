@@ -13,7 +13,7 @@ export function ProtectedRoute({
   children,
   requiredPermissions,
 }: ProtectedRouteProps) {
-  const { user, isLoading, hasPermission } = useAuth();
+  const { user, isLoading, pendingLoginFlash, hasPermission } = useAuth();
 
   if (isLoading) {
     return (
@@ -24,7 +24,13 @@ export function ProtectedRoute({
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={pendingLoginFlash ? { flash: pendingLoginFlash } : undefined}
+      />
+    );
   }
 
   if (

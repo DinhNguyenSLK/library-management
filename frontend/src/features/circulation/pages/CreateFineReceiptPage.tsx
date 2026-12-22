@@ -36,7 +36,11 @@ import {
   formatDateVN,
   getTodayIsoVN,
 } from "@/lib/formatters";
-import { parsePositiveIntId, parsePositiveVndInput } from "@/lib/validation";
+import {
+  normalizeReaderLookupQuery,
+  parsePositiveIntId,
+  parsePositiveVndInput,
+} from "@/lib/validation";
 
 /**
  * MH16 — Create Fine Receipt ("Màn hình Lập phiếu thu tiền phạt", BM8, "QĐ8", Formula 2.10,
@@ -168,8 +172,8 @@ export function CreateFineReceiptPage() {
     if (isLocked || isLookingUp || isSubmitting) {
       return;
     }
-    const trimmed = searchInput.trim();
-    if (!trimmed) {
+    const normalizedQuery = normalizeReaderLookupQuery(searchInput);
+    if (!normalizedQuery) {
       setContext(null);
       setSuggestions([]);
       setAmountInput("");
@@ -181,7 +185,7 @@ export function CreateFineReceiptPage() {
     setFeedback(null);
 
     try {
-      const res = await lookupReadersApi(trimmed);
+      const res = await lookupReadersApi(normalizedQuery);
       if (res.items.length === 0) {
         setContext(null);
         setSuggestions([]);

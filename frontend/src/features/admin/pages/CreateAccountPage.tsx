@@ -18,7 +18,12 @@ import {
 } from "@/features/admin/api/admin-api";
 import type { FlashMessage } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
-import { isValidNewPassword, isValidNewUsername } from "@/lib/validation";
+import {
+  isValidNewPassword,
+  isValidNewUsername,
+  MAX_PASSWORD_LENGTH,
+  normalizeTrimmedText,
+} from "@/lib/validation";
 
 /**
  * MH30 — Add Account ("Màn hình Thêm mới tài khoản", BM12, Tables 5.60–5.61).
@@ -66,7 +71,7 @@ export function CreateAccountPage() {
       return;
     }
 
-    const trimmedFullName = fullName.trim();
+    const trimmedFullName = normalizeTrimmedText(fullName);
     if (!trimmedFullName || trimmedFullName.length > 100) {
       setErrorMessage(s.errors.fullNameInvalid);
       return;
@@ -75,8 +80,13 @@ export function CreateAccountPage() {
       setErrorMessage(s.errors.groupRequired);
       return;
     }
-    if (!isValidNewUsername(username)) {
+    const normalizedUsername = normalizeTrimmedText(username);
+    if (!isValidNewUsername(normalizedUsername)) {
       setErrorMessage(s.errors.usernameInvalid);
+      return;
+    }
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      setErrorMessage(s.errors.passwordTooLong);
       return;
     }
     if (!isValidNewPassword(password)) {
@@ -95,7 +105,7 @@ export function CreateAccountPage() {
       await createAccountApi({
         full_name: trimmedFullName,
         group_id: Number(groupId),
-        username,
+        username: normalizedUsername,
         password,
       });
       await Promise.all([
@@ -217,6 +227,7 @@ export function CreateAccountPage() {
                     data-testid="txtMatKhau"
                     type={showPassword ? "text" : "password"}
                     autoComplete="new-password"
+                    maxLength={MAX_PASSWORD_LENGTH}
                     placeholder={s.passwordPlaceholder}
                     disabled={isSubmitting}
                     className="pr-10"
@@ -256,6 +267,7 @@ export function CreateAccountPage() {
                     data-testid="txtXacNhanMatKhau"
                     type={showConfirm ? "text" : "password"}
                     autoComplete="new-password"
+                    maxLength={MAX_PASSWORD_LENGTH}
                     placeholder={s.confirmPasswordPlaceholder}
                     disabled={isSubmitting}
                     className="pr-10"

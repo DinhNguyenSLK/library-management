@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { normalizeTrimmedText } from "@/lib/validation";
 
 export type CardStatusFilter = "valid" | "expired";
 export type DebtStatusFilter = "has_debt" | "no_debt";
@@ -103,6 +104,7 @@ export interface RenewalContextResponse {
 export interface RenewalCreatePayload {
   renewal_date: string;
   confirmed: boolean;
+  expected_old_expiry_date?: string;
 }
 
 export interface RenewalSlipResponse {
@@ -131,8 +133,11 @@ export function searchReadersApi(
   if (filters.reader_id !== undefined) {
     params.set("reader_id", String(filters.reader_id));
   }
-  if (filters.full_name && filters.full_name.trim()) {
-    params.set("full_name", filters.full_name.trim());
+  if (filters.full_name) {
+    const normalizedName = normalizeTrimmedText(filters.full_name);
+    if (normalizedName) {
+      params.set("full_name", normalizedName);
+    }
   }
   if (filters.reader_type_id !== undefined) {
     params.set("reader_type_id", String(filters.reader_type_id));
@@ -151,7 +156,7 @@ export function searchReadersApi(
 
 export function lookupReadersApi(q: string): Promise<ReaderLookupListResponse> {
   const params = new URLSearchParams();
-  params.set("q", q);
+  params.set("q", normalizeTrimmedText(q));
   return apiRequest<ReaderLookupListResponse>(`/readers/lookup?${params.toString()}`, {
     method: "GET",
   });

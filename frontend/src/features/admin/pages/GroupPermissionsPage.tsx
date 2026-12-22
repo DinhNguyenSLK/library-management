@@ -159,7 +159,10 @@ export function GroupPermissionsPage() {
       const response = await updateGroupPermissionsApi(groupId, payloadIds);
       await queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
       if (group.is_current_user_group) {
-        await refreshUser();
+        const refreshed = await refreshUser();
+        if (!refreshed) {
+          return;
+        }
       }
       navigate("/admin/groups", {
         replace: true,
@@ -236,11 +239,13 @@ export function GroupPermissionsPage() {
             </div>
           </dl>
 
-          {yc12Locked ? (
-            <Alert variant="warning">{s.yc12LockNotice}</Alert>
-          ) : (
-            <Alert variant="info">{s.emptyPermsAllowedNote}</Alert>
-          )}
+          {group ? (
+            yc12Locked ? (
+              <Alert variant="warning">{s.yc12LockNotice}</Alert>
+            ) : (
+              <Alert variant="info">{s.emptyPermsAllowedNote}</Alert>
+            )
+          ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             <div className="flex flex-wrap items-center justify-between gap-2">

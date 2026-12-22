@@ -116,7 +116,10 @@ export function DeleteAccountPage() {
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY }),
+        ]);
         navigate("/admin/accounts", {
           replace: true,
           state: {

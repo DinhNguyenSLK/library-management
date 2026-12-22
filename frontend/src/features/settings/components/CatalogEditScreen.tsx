@@ -17,7 +17,11 @@ import {
   type CatalogResource,
 } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
-import { parsePositiveIntId } from "@/lib/validation";
+import {
+  normalizeCollapsedWhitespace,
+  normalizeNfc,
+  parsePositiveIntId,
+} from "@/lib/validation";
 
 export interface CatalogEditScreenConfig {
   resource: CatalogResource;
@@ -82,8 +86,9 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
         if (!active) {
           return;
         }
-        setOriginalName(detail.name);
-        setName(detail.name);
+        const normalizedDetailName = normalizeNfc(detail.name);
+        setOriginalName(normalizedDetailName);
+        setName(normalizedDetailName);
         setTimeout(() => inputRef.current?.focus(), 0);
       } catch (err) {
         if (!active) {
@@ -123,13 +128,13 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
       return;
     }
 
-    const trimmed = name.trim();
-    if (!trimmed || trimmed.length > config.maxLength) {
+    const normalized = normalizeCollapsedWhitespace(name);
+    if (!normalized || normalized.length > config.maxLength) {
       setErrorMessage(config.nameInvalidMessage);
       return;
     }
 
-    if (trimmed === originalName) {
+    if (normalized === originalName) {
       navigate(config.parentRoute, {
         replace: true,
         state: {
@@ -146,7 +151,7 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
     setErrorMessage(null);
 
     try {
-      await updateCatalogItemApi(config.resource, itemId, trimmed);
+      await updateCatalogItemApi(config.resource, itemId, normalized);
       await queryClient.invalidateQueries({
         queryKey: catalogQueryKey(config.resource),
       });

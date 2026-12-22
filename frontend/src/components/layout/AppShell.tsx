@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -28,6 +28,7 @@ import {
 import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
+import { clearReturnFlowState } from "@/features/circulation/lib/return-draft";
 import { cn } from "@/lib/utils";
 
 interface NavSubItem {
@@ -200,6 +201,15 @@ export function AppShell() {
 
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  useEffect(() => {
+    if (
+      !location.pathname.startsWith("/circulation/returns") &&
+      !location.pathname.startsWith("/circulation/loss-records/")
+    ) {
+      clearReturnFlowState();
+    }
+  }, [location.pathname]);
 
   const isHomeActive = location.pathname === "/";
 

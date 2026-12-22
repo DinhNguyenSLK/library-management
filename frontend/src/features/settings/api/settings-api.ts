@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { normalizeTrimmedText } from "@/lib/validation";
 
 export interface SystemSettings {
   TuoiToiThieu: number;
@@ -64,8 +65,11 @@ export function listCatalogApi(
   q?: string
 ): Promise<CatalogListResponse> {
   const params = new URLSearchParams();
-  if (q && q.trim()) {
-    params.set("q", q.trim());
+  if (q) {
+    const normalized = normalizeTrimmedText(q);
+    if (normalized) {
+      params.set("q", normalized);
+    }
   }
   const qs = params.toString();
   return apiRequest<CatalogListResponse>(

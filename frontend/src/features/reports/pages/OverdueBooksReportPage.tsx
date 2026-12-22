@@ -112,7 +112,7 @@ export function OverdueBooksReportPage() {
   // Table 5.37 #3: Validate calendar date -> clear stale table/label on invalid input -> fetch API.
   function handleGenerateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isLoadingReport) {
+    if (isLoadingReport || isExporting) {
       return;
     }
 
@@ -147,6 +147,7 @@ export function OverdueBooksReportPage() {
     if (!canPrintOrExport || !report || isExporting) {
       return;
     }
+    const reqId = requestSeqRef.current;
     setIsExporting(true);
     setBanner(null);
     try {
@@ -155,14 +156,18 @@ export function OverdueBooksReportPage() {
       const fallbackName = `BM10_2_SachTraTre_${dateTokens}.xlsx`;
       const resolvedName = filename || fallbackName;
       triggerBrowserDownload(blob, resolvedName);
-      setBanner({
-        variant: "success",
-        message: rep.exportSuccessMessage(resolvedName),
-      });
+      if (reqId === requestSeqRef.current) {
+        setBanner({
+          variant: "success",
+          message: rep.exportSuccessMessage(resolvedName),
+        });
+      }
     } catch (err) {
-      const msg =
-        err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError;
-      setBanner({ variant: "error", message: msg });
+      if (reqId === requestSeqRef.current) {
+        const msg =
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError;
+        setBanner({ variant: "error", message: msg });
+      }
     } finally {
       setIsExporting(false);
     }
@@ -239,7 +244,7 @@ export function OverdueBooksReportPage() {
                   id="butLapBaoCao"
                   data-testid="butLapBaoCao"
                   type="submit"
-                  disabled={isLoadingReport}
+                  disabled={isLoadingReport || isExporting}
                 >
                   <CalendarClock className="h-4 w-4" aria-hidden="true" />
                   <span>

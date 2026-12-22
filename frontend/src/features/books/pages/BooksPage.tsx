@@ -42,7 +42,11 @@ import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/setting
 import { ApiError } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
 import { formatIntegerVN } from "@/lib/formatters";
-import { parsePositiveIntId } from "@/lib/validation";
+import {
+  BOOK_COPY_ID_PREFIXES,
+  normalizeTrimmedText,
+  parsePrefixedPositiveIntId,
+} from "@/lib/validation";
 
 function getStatusBadgeVariant(
   status: BookCopyStatus
@@ -131,8 +135,8 @@ export function BooksPage() {
   function handleCopyIdChange(next: string) {
     setCopyIdInput(next);
     clearTransientErrors();
-    const trimmed = next.trim();
-    if (trimmed && parsePositiveIntId(trimmed) === null) {
+    const trimmed = normalizeTrimmedText(next);
+    if (trimmed && parsePrefixedPositiveIntId(trimmed, BOOK_COPY_ID_PREFIXES) === null) {
       setValidationError(b.errors.copyIdInvalid);
     }
   }
@@ -143,10 +147,10 @@ export function BooksPage() {
       return;
     }
 
-    const trimmedId = copyIdInput.trim();
+    const trimmedId = normalizeTrimmedText(copyIdInput);
     let parsedId: number | undefined;
     if (trimmedId) {
-      const validId = parsePositiveIntId(trimmedId);
+      const validId = parsePrefixedPositiveIntId(trimmedId, BOOK_COPY_ID_PREFIXES);
       if (validId === null) {
         setValidationError(b.errors.copyIdInvalid);
         return;
@@ -154,7 +158,7 @@ export function BooksPage() {
       parsedId = validId;
     }
 
-    const trimmedTitle = titleInput.trim();
+    const trimmedTitle = normalizeTrimmedText(titleInput);
     if (trimmedTitle.length > 200) {
       setValidationError(b.errors.titleFilterTooLong);
       return;
@@ -307,7 +311,6 @@ export function BooksPage() {
                     id="txtMaCuonSach"
                     data-testid="txtMaCuonSach"
                     type="text"
-                    inputMode="numeric"
                     placeholder={b.filterCopyIdPlaceholder}
                     value={copyIdInput}
                     onChange={(e) => handleCopyIdChange(e.target.value)}

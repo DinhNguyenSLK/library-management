@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -19,25 +20,60 @@ import {
   type AuthContextValue,
   type FlashMessage,
 } from "@/features/auth/context/use-auth";
-import { registerApiInterceptors } from "@/lib/api-client";
+import { clearReturnFlowState } from "@/features/circulation/lib/return-draft";
+import { ApiError, registerApiInterceptors } from "@/lib/api-client";
 import { UI_STRINGS } from "@/constants/ui-strings";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [pendingLoginFlash, setPendingLoginFlash] =
+    useState<FlashMessage | null>(null);
+  const userRef = useRef<AuthUser | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  const clearPendingLoginFlash = useCallback(() => {
+    setPendingLoginFlash(null);
+  }, []);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  const handleUnauthorizedRedirect = useCallback(
+    (message?: string) => {
+      const flash: FlashMessage = {
+        type: "error",
+        message: message || UI_STRINGS.errors.sessionExpired,
+      };
+      setPendingLoginFlash(flash);
+      userRef.current = null;
+      setUser(null);
+      queryClient.clear();
+      clearReturnFlowState();
+      navigate("/login", {
+        replace: true,
+        state: { flash },
+      });
+    },
+    [navigate, queryClient]
+  );
 
   const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     try {
       const me = await getMeApi({ skipAuthRedirect: true });
+      userRef.current = me;
       setUser(me);
       return me;
-    } catch {
-      setUser(null);
-      return null;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        handleUnauthorizedRedirect(error.message);
+        return null;
+      }
+      return userRef.current;
     }
-  }, []);
+  }, [handleUnauthorizedRedirect]);
 
   useEffect(() => {
     let active = true;
@@ -45,10 +81,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const me = await getMeApi({ skipAuthRedirect: true });
         if (active) {
+          userRef.current = me;
           setUser(me);
         }
       } catch {
         if (active) {
+          userRef.current = null;
           setUser(null);
         }
       } finally {
@@ -65,17 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return registerApiInterceptors({
       onUnauthorized: (message) => {
-        setUser(null);
-        queryClient.clear();
-        navigate("/login", {
-          replace: true,
-          state: {
-            flash: {
-              type: "error",
-              message: message || UI_STRINGS.errors.sessionExpired,
-            } satisfies FlashMessage,
-          },
-        });
+        handleUnauthorizedRedirect(message);
       },
       onForbidden: (message) => {
         navigate("/", {
@@ -90,12 +118,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       },
     });
-  }, [navigate, queryClient]);
+  }, [handleUnauthorizedRedirect, navigate]);
 
   const login = useCallback(
     async (payload: LoginPayload): Promise<AuthUser> => {
       const authenticated = await loginApi(payload);
+      setPendingLoginFlash(null);
       queryClient.clear();
+      userRef.current = authenticated;
       setUser(authenticated);
       return authenticated;
     },
@@ -108,8 +138,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear local session state even if cookie was already expired server-side.
     } finally {
+      setPendingLoginFlash(null);
+      userRef.current = null;
       setUser(null);
       queryClient.clear();
+      clearReturnFlowState();
       navigate("/login", { replace: true });
     }
   }, [navigate, queryClient]);
@@ -134,13 +167,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       isLoading,
+      pendingLoginFlash,
+      clearPendingLoginFlash,
       login,
       logout,
       refreshUser,
       hasPermission,
       hasAnyPermission,
     }),
-    [user, isLoading, login, logout, refreshUser, hasPermission, hasAnyPermission]
+    [
+      user,
+      isLoading,
+      pendingLoginFlash,
+      clearPendingLoginFlash,
+      login,
+      logout,
+      refreshUser,
+      hasPermission,
+      hasAnyPermission,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

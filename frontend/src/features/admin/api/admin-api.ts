@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { normalizeTrimmedText } from "@/lib/validation";
 
 export interface AccountSummary {
   username: string;
@@ -89,15 +90,17 @@ export interface AdminMessageResponse {
 
 export const ACCOUNTS_QUERY_KEY = ["admin", "accounts"] as const;
 export const GROUPS_QUERY_KEY = ["admin", "groups"] as const;
-export const FUNCTIONS_QUERY_KEY = ["admin", "functions"] as const;
 
 export function listAccountsApi(params?: {
   q?: string;
   group_id?: number;
 }): Promise<AccountListResponse> {
   const search = new URLSearchParams();
-  if (params?.q && params.q.trim()) {
-    search.set("q", params.q.trim());
+  if (params?.q) {
+    const normalized = normalizeTrimmedText(params.q);
+    if (normalized) {
+      search.set("q", normalized);
+    }
   }
   if (params?.group_id !== undefined) {
     search.set("group_id", String(params.group_id));

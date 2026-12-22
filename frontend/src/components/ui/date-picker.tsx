@@ -146,6 +146,8 @@ export function DatePickerVN({
     return years;
   }, [minYear, resolvedMaxYear]);
 
+  const isTodayBlocked = Boolean(maxIso && todayIso > maxIso);
+
   function selectDay(day: number) {
     const iso = toIso(viewYear, viewMonth, day);
     onChange(formatDateVN(iso));
@@ -153,6 +155,9 @@ export function DatePickerVN({
   }
 
   function selectToday() {
+    if (isTodayBlocked) {
+      return;
+    }
     onChange(formatDateVN(todayIso));
     setOpen(false);
   }
@@ -278,8 +283,12 @@ export function DatePickerVN({
           <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2">
             <button
               type="button"
+              disabled={isTodayBlocked}
               onClick={selectToday}
-              className="text-xs font-medium text-[#1E3A5F] hover:underline cursor-pointer"
+              className={cn(
+                "text-xs font-medium text-[#1E3A5F] hover:underline cursor-pointer",
+                isTodayBlocked && "cursor-not-allowed opacity-40 hover:no-underline"
+              )}
             >
               {UI_STRINGS.common.today}
             </button>

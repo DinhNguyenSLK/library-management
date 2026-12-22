@@ -74,6 +74,7 @@ export function ParametersPage() {
   const { data, isLoading, isError, error } = useQuery({
     queryKey: SETTINGS_QUERY_KEY,
     queryFn: getSettingsApi,
+    staleTime: 0,
     retry: false,
   });
 

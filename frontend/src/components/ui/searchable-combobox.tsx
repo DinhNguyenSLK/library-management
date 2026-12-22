@@ -41,9 +41,11 @@ export function SearchableCombobox({
   className,
 }: SearchableComboboxProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.value === value) ?? null,
@@ -62,15 +64,38 @@ export function SearchableCombobox({
     !selectedOption && allOptionLabel ? allOptionLabel : placeholder;
 
   const filteredOptions = useMemo(() => {
-    const trimmed = query.trim().toLowerCase();
+    const trimmed = query.normalize("NFC").trim().toLowerCase();
     if (!isTyping || !trimmed) {
       return options;
     }
     return options.filter((opt) => {
-      const haystack = `${opt.label} ${opt.sublabel ?? ""} ${opt.searchText ?? ""}`.toLowerCase();
+      const haystack = `${opt.label} ${opt.sublabel ?? ""} ${opt.searchText ?? ""}`
+        .normalize("NFC")
+        .toLowerCase();
       return haystack.includes(trimmed);
     });
   }, [isTyping, options, query]);
+
+  const visibleEntries = useMemo(() => {
+    const entries: Array<{ value: string; optionId: string }> = [];
+    if (allOptionLabel) {
+      entries.push({ value: "", optionId: `${id}-option-all` });
+    }
+    for (const opt of filteredOptions) {
+      entries.push({ value: opt.value, optionId: `${id}-option-${opt.value}` });
+    }
+    return entries;
+  }, [allOptionLabel, filteredOptions, id]);
+
+  const effectiveHighlightedIndex =
+    open && highlightedIndex >= 0 && highlightedIndex < visibleEntries.length
+      ? highlightedIndex
+      : -1;
+
+  const activeDescendantId =
+    effectiveHighlightedIndex >= 0
+      ? visibleEntries[effectiveHighlightedIndex]?.optionId
+      : undefined;
 
   useEffect(() => {
     if (!open) {
@@ -84,6 +109,7 @@ export function SearchableCombobox({
         setOpen(false);
         setIsTyping(false);
         setQuery("");
+        setHighlightedIndex(-1);
       }
     }
     document.addEventListener("mousedown", handleOutsideClick);
@@ -92,11 +118,20 @@ export function SearchableCombobox({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (open && effectiveHighlightedIndex >= 0) {
+      optionRefs.current[effectiveHighlightedIndex]?.scrollIntoView?.({
+        block: "nearest",
+      });
+    }
+  }, [open, effectiveHighlightedIndex]);
+
   function selectValue(nextValue: string) {
     onChange(nextValue);
     setOpen(false);
     setIsTyping(false);
     setQuery("");
+    setHighlightedIndex(-1);
   }
 
   return (
@@ -109,6 +144,8 @@ export function SearchableCombobox({
           role="combobox"
           aria-expanded={open}
           aria-autocomplete="list"
+          aria-controls={open ? `${id}-listbox` : undefined}
+          aria-activedescendant={activeDescendantId}
           autoComplete="off"
           disabled={disabled}
           placeholder={effectivePlaceholder}
@@ -117,6 +154,7 @@ export function SearchableCombobox({
           onFocus={() => {
             if (!disabled) {
               setOpen(true);
+              setHighlightedIndex(-1);
             }
           }}
           onChange={(e) => {
@@ -124,18 +162,47 @@ export function SearchableCombobox({
             setQuery(nextText);
             setIsTyping(true);
             setOpen(true);
+            setHighlightedIndex(-1);
             if (!nextText.trim() && value !== "") {
               onChange("");
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              if (!open) {
+                setOpen(true);
+                setHighlightedIndex(visibleEntries.length > 0 ? 0 : -1);
+              } else if (visibleEntries.length > 0) {
+                setHighlightedIndex((prev) =>
+                  prev < 0 || prev >= visibleEntries.length - 1 ? 0 : prev + 1
+                );
+              }
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              if (!open) {
+                setOpen(true);
+                setHighlightedIndex(
+                  visibleEntries.length > 0 ? visibleEntries.length - 1 : -1
+                );
+              } else if (visibleEntries.length > 0) {
+                setHighlightedIndex((prev) =>
+                  prev <= 0 ? visibleEntries.length - 1 : prev - 1
+                );
+              }
+            } else if (e.key === "Escape") {
               setOpen(false);
               setIsTyping(false);
               setQuery("");
+              setHighlightedIndex(-1);
             } else if (e.key === "Enter" && open) {
               e.preventDefault();
-              if (filteredOptions.length > 0) {
+              if (
+                effectiveHighlightedIndex >= 0 &&
+                visibleEntries[effectiveHighlightedIndex]
+              ) {
+                selectValue(visibleEntries[effectiveHighlightedIndex].value);
+              } else if (filteredOptions.length > 0) {
                 selectValue(filteredOptions[0].value);
               } else if (allOptionLabel && !query.trim()) {
                 selectValue("");
@@ -166,6 +233,7 @@ export function SearchableCombobox({
                 setOpen((prev) => !prev);
                 setIsTyping(false);
                 setQuery("");
+                setHighlightedIndex(-1);
               }
             }}
             className="rounded p-1 text-slate-400 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
@@ -177,6 +245,7 @@ export function SearchableCombobox({
 
       {open && !disabled ? (
         <ul
+          id={`${id}-listbox`}
           role="listbox"
           data-testid={`${id}-listbox`}
           className="absolute left-0 z-50 mt-1 max-h-60 w-full divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg"
@@ -184,14 +253,20 @@ export function SearchableCombobox({
           {allOptionLabel ? (
             <li>
               <button
+                ref={(el) => {
+                  optionRefs.current[0] = el;
+                }}
+                id={`${id}-option-all`}
                 type="button"
                 role="option"
                 aria-selected={value === ""}
                 data-testid={`${id}-option-all`}
                 className={cn(
                   "flex w-full items-center px-3 py-2 text-left text-sm hover:bg-blue-50 cursor-pointer",
-                  value === "" && "bg-slate-50 font-semibold text-[#1E3A5F]"
+                  value === "" && "bg-slate-50 font-semibold text-[#1E3A5F]",
+                  effectiveHighlightedIndex === 0 && "bg-blue-100/80"
                 )}
+                onMouseEnter={() => setHighlightedIndex(0)}
                 onClick={() => selectValue("")}
               >
                 {allOptionLabel}
@@ -204,19 +279,27 @@ export function SearchableCombobox({
               {emptyMessage}
             </li>
           ) : (
-            filteredOptions.map((opt) => {
+            filteredOptions.map((opt, idx) => {
+              const entryIndex = allOptionLabel ? idx + 1 : idx;
               const isSelected = opt.value === value;
+              const isHighlighted = effectiveHighlightedIndex === entryIndex;
               return (
                 <li key={opt.value}>
                   <button
+                    ref={(el) => {
+                      optionRefs.current[entryIndex] = el;
+                    }}
+                    id={`${id}-option-${opt.value}`}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
                     data-testid={`${id}-option-${opt.value}`}
                     className={cn(
                       "flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-blue-50 cursor-pointer",
-                      isSelected && "bg-blue-50/70 font-semibold text-[#1E3A5F]"
+                      isSelected && "bg-blue-50/70 font-semibold text-[#1E3A5F]",
+                      isHighlighted && "bg-blue-100/80"
                     )}
+                    onMouseEnter={() => setHighlightedIndex(entryIndex)}
                     onClick={() => selectValue(opt.value)}
                   >
                     <span className="truncate text-slate-900">{opt.label}</span>

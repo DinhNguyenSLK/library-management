@@ -52,7 +52,11 @@ import {
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { parsePositiveIntId } from "@/lib/validation";
+import {
+  BOOK_COPY_ID_PREFIXES,
+  normalizeReaderLookupQuery,
+  parsePrefixedPositiveIntId,
+} from "@/lib/validation";
 
 interface BorrowDraftRow {
   copy_id: number;
@@ -363,6 +367,7 @@ export function CreateBorrowSlipPage() {
         setContext(null);
         setSuggestions([]);
         setRows([]);
+        setCopyIdInput("");
         setFeedback({
           type: "error",
           message:
@@ -379,12 +384,13 @@ export function CreateBorrowSlipPage() {
     if (isLocked || isLookingUpReader || isSubmitting) {
       return;
     }
-    const trimmed = searchInput.trim();
-    if (!trimmed) {
+    const normalizedQuery = normalizeReaderLookupQuery(searchInput);
+    if (!normalizedQuery) {
       lastLoadedReaderIdRef.current = null;
       setContext(null);
       setSuggestions([]);
       setRows([]);
+      setCopyIdInput("");
       setFeedback({ type: "error", message: c.readerNoMatch });
       return;
     }
@@ -393,12 +399,13 @@ export function CreateBorrowSlipPage() {
     setFeedback(null);
 
     try {
-      const res = await lookupReadersApi(trimmed);
+      const res = await lookupReadersApi(normalizedQuery);
       if (res.items.length === 0) {
         lastLoadedReaderIdRef.current = null;
         setContext(null);
         setSuggestions([]);
         setRows([]);
+        setCopyIdInput("");
         setFeedback({ type: "error", message: c.readerNoMatch });
         return;
       }
@@ -406,7 +413,10 @@ export function CreateBorrowSlipPage() {
         await loadReaderContext(res.items[0].id);
         return;
       }
+      lastLoadedReaderIdRef.current = null;
       setContext(null);
+      setRows([]);
+      setCopyIdInput("");
       setSuggestions(res.items);
       setFeedback({ type: "info", message: c.lookupDisambiguateHint });
     } catch (err) {
@@ -447,7 +457,10 @@ export function CreateBorrowSlipPage() {
       return;
     }
 
-    const parsedCopyId = parsePositiveIntId(copyIdInput);
+    const parsedCopyId = parsePrefixedPositiveIntId(
+      copyIdInput,
+      BOOK_COPY_ID_PREFIXES
+    );
     if (parsedCopyId === null) {
       setFeedback({ type: "error", message: c.errors.borrowCopyIdInvalid });
       return;
@@ -709,7 +722,10 @@ export function CreateBorrowSlipPage() {
                   onChange={(e) => {
                     setSearchInput(e.target.value);
                     if (context) {
+                      lastLoadedReaderIdRef.current = null;
                       setContext(null);
+                      setRows([]);
+                      setCopyIdInput("");
                     }
                     setSuggestions([]);
                     if (feedback?.type === "error" || feedback?.type === "info") {
@@ -837,7 +853,6 @@ export function CreateBorrowSlipPage() {
                   id="txtMaCuonSach"
                   data-testid="txtMaCuonSach"
                   type="text"
-                  inputMode="numeric"
                   placeholder={c.copyCodeInputPlaceholder}
                   disabled={!canEnterCopy || isLookingUpCopy}
                   value={copyIdInput}

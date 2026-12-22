@@ -22,7 +22,12 @@ import {
 } from "@/features/admin/api/admin-api";
 import { useAuth, type FlashMessage } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
-import { isValidNewPassword } from "@/lib/validation";
+import {
+  isValidNewPassword,
+  MAX_PASSWORD_LENGTH,
+  normalizeNfc,
+  normalizeTrimmedText,
+} from "@/lib/validation";
 
 /**
  * MH31 — Edit Account ("Màn hình Sửa thông tin tài khoản", Tables 5.62–5.63).
@@ -80,7 +85,7 @@ export function EditAccountPage() {
         }
         setGroups(groupList.items);
         setDetail(accountDetail);
-        setFullName(accountDetail.full_name);
+        setFullName(normalizeNfc(accountDetail.full_name));
         setGroupId(String(accountDetail.group_id));
         setNewPassword("");
         setConfirmNewPassword("");
@@ -128,7 +133,7 @@ export function EditAccountPage() {
       return;
     }
 
-    const trimmedFullName = fullName.trim();
+    const trimmedFullName = normalizeTrimmedText(fullName);
     if (!trimmedFullName || trimmedFullName.length > 100) {
       setErrorMessage(s.errors.fullNameInvalid);
       return;
@@ -141,6 +146,10 @@ export function EditAccountPage() {
     const wantsPasswordReset =
       !isSelf && (newPassword.length > 0 || confirmNewPassword.length > 0);
     if (wantsPasswordReset) {
+      if (newPassword.length > MAX_PASSWORD_LENGTH) {
+        setErrorMessage(s.errors.passwordTooLong);
+        return;
+      }
       if (!isValidNewPassword(newPassword)) {
         setErrorMessage(s.errors.passwordInvalid);
         return;
@@ -165,7 +174,10 @@ export function EditAccountPage() {
         queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY }),
       ]);
       if (isSelf) {
-        await refreshUser();
+        const refreshed = await refreshUser();
+        if (!refreshed) {
+          return;
+        }
       }
       navigate("/admin/accounts", {
         replace: true,
@@ -178,7 +190,10 @@ export function EditAccountPage() {
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404 && err.code === "ACCOUNT_NOT_FOUND") {
-        await queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY }),
+        ]);
         navigate("/admin/accounts", {
           replace: true,
           state: {
@@ -188,6 +203,27 @@ export function EditAccountPage() {
             } satisfies FlashMessage,
           },
         });
+        return;
+      }
+      if (err instanceof ApiError && err.status === 404 && err.code === "GROUP_NOT_FOUND") {
+        try {
+          const refreshedGroups = await listGroupsApi();
+          setGroups(refreshedGroups.items);
+          const selectedNumeric = Number(groupId);
+          if (!refreshedGroups.items.some((g) => g.id === selectedNumeric)) {
+            setGroupId("");
+          }
+        } catch {
+          // Keep original group-not-found message if refetch fails.
+        }
+        await queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+        setErrorMessage(err.message);
+        return;
+      }
+      if (err instanceof ApiError && err.status === 409 && err.code === "LAST_ADMIN_PROTECTED") {
+        setDetail((prev) => (prev ? { ...prev, is_last_admin: true } : prev));
+        setGroupId(String(detail.group_id));
+        setErrorMessage(err.message);
         return;
       }
       setErrorMessage(
@@ -297,6 +333,7 @@ export function EditAccountPage() {
                         data-testid="txtMatKhauMoi"
                         type={showNewPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        maxLength={MAX_PASSWORD_LENGTH}
                         placeholder={s.newPasswordPlaceholder}
                         disabled={isLoading || loadFailed || isSaving}
                         className="pr-10"
@@ -338,6 +375,7 @@ export function EditAccountPage() {
                         data-testid="txtXacNhanMatKhauMoi"
                         type={showConfirmPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        maxLength={MAX_PASSWORD_LENGTH}
                         placeholder={s.confirmNewPasswordPlaceholder}
                         disabled={isLoading || loadFailed || isSaving}
                         className="pr-10"
