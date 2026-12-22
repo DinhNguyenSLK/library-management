@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_any_permission, require_permissions
 from app.core.constants import MAX_PG_INT32, BookCopyStatus, FunctionId
 from app.db.session import get_db
+from app.schemas.base import CopyIdParam
 from app.schemas.books import (
     BookCopyDetailResponse,
     BookCopyListResponse,
@@ -29,7 +30,7 @@ book_receipts_router = APIRouter(prefix="/book-receipts", tags=["Book Receipts"]
 
 @books_router.get("/copies", response_model=BookCopyListResponse)
 async def list_book_copies(
-    copy_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    copy_id: CopyIdParam | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     title: str | None = Query(default=None, max_length=200),
     genre_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     author_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
@@ -50,7 +51,7 @@ async def list_book_copies(
 
 @books_router.get("/copies/{copy_id}", response_model=BookCopyDetailResponse)
 async def get_book_copy(
-    copy_id: int,
+    copy_id: CopyIdParam,
     _user: CurrentUser = Depends(
         require_any_permission(
             FunctionId.SEARCH_BOOKS,
@@ -66,7 +67,7 @@ async def get_book_copy(
 
 @books_router.patch("/copies/{copy_id}/retire", response_model=BookCopyRetireResponse)
 async def retire_book_copy(
-    copy_id: int,
+    copy_id: CopyIdParam,
     _user: CurrentUser = Depends(require_permissions(FunctionId.HANDLE_LOST_DAMAGED)),
     db: AsyncSession = Depends(get_db),
 ) -> BookCopyRetireResponse:

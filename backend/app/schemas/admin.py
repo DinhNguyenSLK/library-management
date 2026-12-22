@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel
 
+from app.schemas.base import NfcCollapsibleText, NfcText, RawPasswordText, StrictJsonInt
+
 
 class AccountSummaryResponse(BaseModel):
     """Account row returned by `GET /api/v1/accounts` (MH29)."""
@@ -42,18 +44,18 @@ class AccountDetailResponse(BaseModel):
 class AccountCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/accounts` (MH30, BM12)."""
 
-    full_name: str
-    group_id: int
-    username: str
-    password: str
+    full_name: NfcText
+    group_id: StrictJsonInt
+    username: NfcText
+    password: RawPasswordText
 
 
 class AccountUpdateRequest(BaseModel):
     """Request payload for `PUT /api/v1/accounts/{username}` (MH31)."""
 
-    full_name: str
-    group_id: int
-    new_password: str | None = None
+    full_name: NfcText
+    group_id: StrictJsonInt
+    new_password: RawPasswordText | None = None
 
 
 class UserGroupSummaryResponse(BaseModel):
@@ -74,7 +76,7 @@ class UserGroupListResponse(BaseModel):
 class UserGroupCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/groups` (MH34)."""
 
-    name: str
+    name: NfcCollapsibleText
 
 
 class UserGroupCreateResponse(BaseModel):
@@ -99,7 +101,7 @@ class UserGroupDetailResponse(BaseModel):
 class GroupPermissionsUpdateRequest(BaseModel):
     """Request payload for `PUT /api/v1/groups/{group_id}/permissions` (MH35)."""
 
-    permission_ids: list[int]
+    permission_ids: list[StrictJsonInt]
 
 
 class GroupPermissionsUpdateResponse(BaseModel):

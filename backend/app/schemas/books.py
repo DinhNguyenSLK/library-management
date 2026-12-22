@@ -4,6 +4,8 @@ from datetime import date
 
 from pydantic import BaseModel
 
+from app.schemas.base import NfcCollapsibleText, StrictIsoDate, StrictJsonInt
+
 
 class AuthorRefResponse(BaseModel):
     """Author ID + name pair embedded in book title responses (MH11/MH12)."""
@@ -73,25 +75,25 @@ class BookTitleListResponse(BaseModel):
 class BookTitleCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/book-titles` (MH11, BM4 title part, "QĐ4")."""
 
-    title: str
-    genre_id: int
-    author_ids: list[int]
+    title: NfcCollapsibleText
+    genre_id: StrictJsonInt
+    author_ids: list[StrictJsonInt]
 
 
 class BookReceiptItemRequest(BaseModel):
     """Single edition intake line on `POST /api/v1/book-receipts` (MH12, BM4)."""
 
-    book_title_id: int
-    publisher: str
-    publish_year: int
-    price: int
-    quantity: int
+    book_title_id: StrictJsonInt
+    publisher: NfcCollapsibleText
+    publish_year: StrictJsonInt
+    price: StrictJsonInt
+    quantity: StrictJsonInt
 
 
 class BookReceiptCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/book-receipts` (MH12, BM4, "QĐ4")."""
 
-    receipt_date: date
+    receipt_date: StrictIsoDate
     items: list[BookReceiptItemRequest]
 
 

@@ -9,14 +9,22 @@ from app.core.constants import (
     FORBIDDEN_USERNAME_CHARS,
     MAX_FULL_NAME_LENGTH,
     MAX_GROUP_NAME_LENGTH,
+    MAX_PASSWORD_LENGTH,
     MAX_PG_INT32,
     MAX_USERNAME_LENGTH,
+    RESERVED_USERNAMES,
     FunctionId,
     Messages,
     SystemGroupName,
 )
 from app.core.errors import AppError
-from app.core.security import hash_password, is_valid_new_password
+from app.core.security import hash_password_async, is_valid_new_password
+from app.core.text_utils import (
+    normalize_collapsed,
+    normalize_nfc,
+    normalize_single_line,
+    reject_control_chars,
+)
 from app.db.errors import (
     PG_FOREIGN_KEY_VIOLATION,
     PG_UNIQUE_VIOLATION,
@@ -40,24 +48,27 @@ from app.services.auth_service import CurrentUser
 
 
 def validate_new_username(username: str) -> str:
-    """Validate `TenDangNhap` per MH30: 1..50 chars, no whitespace, no `/`, `?`, `#`, `%`."""
+    """Validate `TenDangNhap` per MH30: NFC, 1..50 chars, no controls/whitespace/reserved."""
+    reject_control_chars(username, message=Messages.INVALID_CHARACTERS)
+    normalized = normalize_nfc(username)
     if (
-        not username
-        or len(username) > MAX_USERNAME_LENGTH
-        or any(ch.isspace() for ch in username)
-        or any(ch in FORBIDDEN_USERNAME_CHARS for ch in username)
+        not normalized
+        or len(normalized) > MAX_USERNAME_LENGTH
+        or normalized in RESERVED_USERNAMES
+        or any(ch.isspace() for ch in normalized)
+        or any(ch in FORBIDDEN_USERNAME_CHARS for ch in normalized)
     ):
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="INVALID_USERNAME",
             message=Messages.USERNAME_INVALID,
         )
-    return username
+    return normalized
 
 
 def validate_full_name(raw_name: str) -> str:
-    """Trim and validate staff `HoTen` (1..100 chars)."""
-    trimmed = raw_name.strip()
+    """Normalize (NFC, no controls), trim, and validate staff `HoTen` (1..100 chars)."""
+    trimmed = normalize_single_line(raw_name)
     if not trimmed or len(trimmed) > MAX_FULL_NAME_LENGTH:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -68,15 +79,15 @@ def validate_full_name(raw_name: str) -> str:
 
 
 def validate_group_name(raw_name: str) -> str:
-    """Trim and validate `TenNhom` (1..50 chars)."""
-    trimmed = raw_name.strip()
-    if not trimmed or len(trimmed) > MAX_GROUP_NAME_LENGTH:
+    """Normalize (NFC, collapsed whitespace) and validate `TenNhom` (1..50 chars)."""
+    normalized = normalize_collapsed(raw_name)
+    if not normalized or len(normalized) > MAX_GROUP_NAME_LENGTH:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="INVALID_GROUP_NAME",
             message=Messages.GROUP_NAME_INVALID,
         )
-    return trimmed
+    return normalized
 
 
 def _is_valid_pg_int32(value: int) -> bool:
@@ -127,9 +138,9 @@ async def list_accounts(
         .order_by(UserAccount.username.asc())
     )
     if q is not None:
-        trimmed_q = q.strip()
-        if trimmed_q:
-            pattern = f"%{escape_like_pattern(trimmed_q)}%"
+        normalized_q = normalize_single_line(q)
+        if normalized_q:
+            pattern = f"%{escape_like_pattern(normalized_q)}%"
             stmt = stmt.where(
                 or_(
                     UserAccount.username.ilike(pattern, escape="\\"),
@@ -161,6 +172,18 @@ async def create_account(
     """Create a new staff account with Argon2id password hashing (MH30, BM12)."""
     full_name = validate_full_name(payload.full_name)
     username = validate_new_username(payload.username)
+    if "\x00" in payload.password:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_CHARACTERS",
+            message=Messages.INVALID_CHARACTERS,
+        )
+    if len(payload.password) > MAX_PASSWORD_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="PASSWORD_TOO_LONG",
+            message=Messages.PASSWORD_TOO_LONG,
+        )
     if not is_valid_new_password(payload.password):
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -190,11 +213,12 @@ async def create_account(
             message=Messages.ACCOUNT_DUPLICATE,
         )
 
+    password_hash = await hash_password_async(payload.password)
     account = UserAccount(
         username=username,
         group_id=group.id,
         full_name=full_name,
-        password_hash=hash_password(payload.password),
+        password_hash=password_hash,
     )
     db.add(account)
     try:
@@ -230,6 +254,8 @@ async def get_account_detail(
     current_user: CurrentUser,
 ) -> AccountDetailResponse:
     """Load account details plus `is_self` and `is_last_admin` guards (MH31/MH32)."""
+    reject_control_chars(username, message=Messages.INVALID_CHARACTERS)
+    normalized_username = normalize_nfc(username)
     stmt = (
         select(
             UserAccount.username,
@@ -238,7 +264,7 @@ async def get_account_detail(
             UserGroup.name.label("group_name"),
         )
         .join(UserGroup, UserAccount.group_id == UserGroup.id)
-        .where(UserAccount.username == username)
+        .where(UserAccount.username == normalized_username)
     )
     row = (await db.execute(stmt)).one_or_none()
     if row is None:
@@ -275,18 +301,33 @@ async def update_account(
     current_user: CurrentUser,
 ) -> AccountResponse:
     """Update account profile/group/password with self-protection and Last-Admin locking (MH31)."""
+    reject_control_chars(username, message=Messages.INVALID_CHARACTERS)
+    normalized_username = normalize_nfc(username)
     full_name = validate_full_name(payload.full_name)
-    is_self = username == current_user.username
+    is_self = normalized_username == current_user.username
 
     has_new_password = payload.new_password is not None and payload.new_password != ""
     if has_new_password:
+        assert payload.new_password is not None
         if is_self:
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 code="SELF_PASSWORD_RESET_FORBIDDEN",
                 message=Messages.ACCOUNT_SELF_PASSWORD_RESET,
             )
-        if not is_valid_new_password(payload.new_password or ""):
+        if "\x00" in payload.new_password:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_CHARACTERS",
+                message=Messages.INVALID_CHARACTERS,
+            )
+        if len(payload.new_password) > MAX_PASSWORD_LENGTH:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="PASSWORD_TOO_LONG",
+                message=Messages.PASSWORD_TOO_LONG,
+            )
+        if not is_valid_new_password(payload.new_password):
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 code="INVALID_NEW_PASSWORD",
@@ -304,7 +345,9 @@ async def update_account(
     admin_group_id, admin_usernames = await _lock_admin_group_and_accounts(db)
 
     account = await db.scalar(
-        select(UserAccount).where(UserAccount.username == username).with_for_update()
+        select(UserAccount)
+        .where(UserAccount.username == normalized_username)
+        .with_for_update()
     )
     if account is None:
         await db.rollback()
@@ -347,7 +390,7 @@ async def update_account(
     account.full_name = full_name
     account.group_id = target_group.id
     if has_new_password and payload.new_password is not None:
-        account.password_hash = hash_password(payload.new_password)
+        account.password_hash = await hash_password_async(payload.new_password)
 
     try:
         await db.commit()
@@ -375,7 +418,9 @@ async def delete_account(
     current_user: CurrentUser,
 ) -> str:
     """Hard-delete an account while preventing self-deletion and last-Admin removal (MH32)."""
-    if username == current_user.username:
+    reject_control_chars(username, message=Messages.INVALID_CHARACTERS)
+    normalized_username = normalize_nfc(username)
+    if normalized_username == current_user.username:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="SELF_DELETE_FORBIDDEN",
@@ -385,7 +430,9 @@ async def delete_account(
     admin_group_id, admin_usernames = await _lock_admin_group_and_accounts(db)
 
     account = await db.scalar(
-        select(UserAccount).where(UserAccount.username == username).with_for_update()
+        select(UserAccount)
+        .where(UserAccount.username == normalized_username)
+        .with_for_update()
     )
     if account is None:
         await db.rollback()
@@ -407,7 +454,7 @@ async def delete_account(
             message=Messages.ACCOUNT_LAST_ADMIN_DELETE,
         )
 
-    await db.execute(delete(UserAccount).where(UserAccount.username == username))
+    await db.execute(delete(UserAccount).where(UserAccount.username == normalized_username))
     await db.commit()
     return Messages.ACCOUNT_DELETE_SUCCESS
 

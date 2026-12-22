@@ -19,6 +19,7 @@ from app.core.constants import (
     ReturnCondition,
 )
 from app.core.errors import AppError
+from app.core.text_utils import normalize_single_line
 from app.core.timezone import get_today
 from app.db.errors import PG_UNIQUE_VIOLATION, get_pg_error_code
 from app.models import (
@@ -67,7 +68,14 @@ _TWO_DECIMALS = Decimal("0.01")
 
 def calculate_due_date(borrow_date: date, max_borrow_days: int) -> date:
     """Compute due date via Formula (2.4): `HanTra = NgayMuon + SoNgayMuonToiDa`."""
-    return borrow_date + timedelta(days=max_borrow_days)
+    try:
+        return borrow_date + timedelta(days=max_borrow_days)
+    except OverflowError as exc:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="DATE_OVERFLOW",
+            message=Messages.DATE_OVERFLOW,
+        ) from exc
 
 
 def calculate_borrow_days(borrow_date: date, return_date: date) -> int:
@@ -247,11 +255,7 @@ async def create_borrow_slip(
             )
         seen_copy_ids.add(copy_id)
 
-    params = await get_settings_map(db)
-    max_borrow_books = int(params[ParamKey.MAX_BORROW_BOOKS])
-    max_borrow_days = int(params[ParamKey.MAX_BORROW_DAYS])
-
-    # Step 1: Lock `DOCGIA` row FIRST (`FOR UPDATE`).
+    # Step 1: Lock `DOCGIA` row FIRST (`FOR UPDATE`), then read live `THAMSO`.
     reader = await db.scalar(
         select(Reader).where(Reader.id == payload.reader_id).with_for_update()
     )
@@ -262,6 +266,14 @@ async def create_borrow_slip(
             code="NOT_FOUND",
             message=Messages.READER_NOT_FOUND,
         )
+
+    try:
+        params = await get_settings_map(db)
+    except AppError:
+        await db.rollback()
+        raise
+    max_borrow_books = int(params[ParamKey.MAX_BORROW_BOOKS])
+    max_borrow_days = int(params[ParamKey.MAX_BORROW_DAYS])
 
     reader_id = reader.id
     reader_full_name = reader.full_name
@@ -443,7 +455,11 @@ async def create_borrow_slip(
             )
 
     # Step 5: Compute due date via Formula (2.4) and create `PHIEUMUON`.
-    due_date = calculate_due_date(payload.borrow_date, max_borrow_days)
+    try:
+        due_date = calculate_due_date(payload.borrow_date, max_borrow_days)
+    except AppError:
+        await db.rollback()
+        raise
     borrow_slip = BorrowSlip(
         reader_id=reader.id,
         borrow_date=payload.borrow_date,
@@ -675,8 +691,9 @@ async def create_return_slip(
                 message=Messages.RETURN_COPIES_DUPLICATE,
                 details={"duplicate_copy_id": raw_item.copy_id},
             )
+        normalized_condition = normalize_single_line(raw_item.return_condition)
         try:
-            condition = ReturnCondition(raw_item.return_condition)
+            condition = ReturnCondition(normalized_condition)
         except ValueError as exc:
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -698,11 +715,7 @@ async def create_return_slip(
             message=Messages.FORBIDDEN,
         )
 
-    params = await get_settings_map(db)
-    daily_fine_rate = int(params[ParamKey.DAILY_FINE_RATE])
-    comp_rate = Decimal(params[ParamKey.COMPENSATION_RATE]).quantize(_TWO_DECIMALS)
-
-    # Step 1: Lock `DOCGIA` row FIRST (`FOR UPDATE`).
+    # Step 1: Lock `DOCGIA` row FIRST (`FOR UPDATE`), then read live `THAMSO`.
     reader = await db.scalar(
         select(Reader).where(Reader.id == payload.reader_id).with_for_update()
     )
@@ -713,6 +726,14 @@ async def create_return_slip(
             code="NOT_FOUND",
             message=Messages.READER_NOT_FOUND,
         )
+
+    try:
+        params = await get_settings_map(db)
+    except AppError:
+        await db.rollback()
+        raise
+    daily_fine_rate = int(params[ParamKey.DAILY_FINE_RATE])
+    comp_rate = Decimal(params[ParamKey.COMPENSATION_RATE]).quantize(_TWO_DECIMALS)
 
     reader_id = reader.id
     reader_full_name = reader.full_name
@@ -781,6 +802,18 @@ async def create_return_slip(
             if condition in (ReturnCondition.LOST, ReturnCondition.DAMAGED)
             else 0
         )
+        if (
+            late_fine > MAX_BOOK_PRICE
+            or compensation_amount > MAX_BOOK_PRICE
+            or period_fine_total + late_fine + compensation_amount > MAX_BOOK_PRICE
+        ):
+            await db.rollback()
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="FINE_AMOUNT_OVERFLOW",
+                message=Messages.FINE_AMOUNT_OVERFLOW,
+                details={"copy_id": cid},
+            )
         period_fine_total += late_fine + compensation_amount
 
         computed_by_copy[cid] = _ComputedReturnLine(
@@ -795,6 +828,14 @@ async def create_return_slip(
             return_condition=condition,
             late_fine=late_fine,
             compensation_amount=compensation_amount,
+        )
+
+    if int(reader.total_debt) + period_fine_total > MAX_BOOK_PRICE:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="DEBT_AMOUNT_OVERFLOW",
+            message=Messages.DEBT_AMOUNT_OVERFLOW,
         )
 
     # Step 4: Atomic SQL debt update — Formula (2.9) (`UPDATE ... RETURNING tongno`).

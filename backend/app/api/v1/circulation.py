@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_permissions
 from app.core.constants import FunctionId
 from app.db.session import get_db
+from app.schemas.base import ReaderIdParam
 from app.schemas.circulation import (
     BorrowContextResponse,
     BorrowCreateRequest,
@@ -33,7 +34,7 @@ fines_router = APIRouter(prefix="/fines", tags=["Fines"])
 
 @reader_context_router.get("/{reader_id}/borrow-context", response_model=BorrowContextResponse)
 async def get_borrow_context(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     _user: CurrentUser = Depends(require_permissions(FunctionId.BORROW_BOOKS)),
     db: AsyncSession = Depends(get_db),
 ) -> BorrowContextResponse:
@@ -43,7 +44,7 @@ async def get_borrow_context(
 
 @reader_context_router.get("/{reader_id}/return-context", response_model=ReturnContextResponse)
 async def get_return_context(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     _user: CurrentUser = Depends(require_permissions(FunctionId.RETURN_BOOKS)),
     db: AsyncSession = Depends(get_db),
 ) -> ReturnContextResponse:
@@ -53,7 +54,7 @@ async def get_return_context(
 
 @reader_context_router.get("/{reader_id}/fine-context", response_model=FineContextResponse)
 async def get_fine_context(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     _user: CurrentUser = Depends(require_permissions(FunctionId.COLLECT_FINES)),
     db: AsyncSession = Depends(get_db),
 ) -> FineContextResponse:

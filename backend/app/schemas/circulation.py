@@ -4,6 +4,8 @@ from datetime import date
 
 from pydantic import BaseModel
 
+from app.schemas.base import NfcText, StrictIsoDate, StrictJsonInt
+
 # --- MH13: Create Borrow Slip (BM6, "QĐ6", Formula 2.4) ---
 
 
@@ -44,9 +46,9 @@ class BorrowContextResponse(BaseModel):
 class BorrowCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/borrows` (MH13, BM6)."""
 
-    reader_id: int
-    borrow_date: date
-    copy_ids: list[int]
+    reader_id: StrictJsonInt
+    borrow_date: StrictIsoDate
+    copy_ids: list[StrictJsonInt]
 
 
 class BorrowSlipItemResponse(BaseModel):
@@ -109,15 +111,15 @@ class ReturnContextResponse(BaseModel):
 class ReturnItemRequest(BaseModel):
     """Single returned copy line in `POST /api/v1/returns`."""
 
-    copy_id: int
-    return_condition: str
+    copy_id: StrictJsonInt
+    return_condition: NfcText
 
 
 class ReturnCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/returns` (MH14, BM7 & BM9)."""
 
-    reader_id: int
-    return_date: date
+    reader_id: StrictJsonInt
+    return_date: StrictIsoDate
     items: list[ReturnItemRequest]
 
 
@@ -183,8 +185,8 @@ class FineContextResponse(BaseModel):
 class FineCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/fines` (MH16, BM8)."""
 
-    reader_id: int
-    amount_collected: int
+    reader_id: StrictJsonInt
+    amount_collected: StrictJsonInt
 
 
 class FineReceiptResponse(BaseModel):

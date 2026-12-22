@@ -125,6 +125,14 @@ class BookEdition(Base):
             "trigia",
             name="uq_sach_edition",
         ),
+        Index(
+            "uq_sach_edition_lower",
+            "madausach",
+            text("LOWER(nhaxuatban)"),
+            "namxuatban",
+            "trigia",
+            unique=True,
+        ),
     )
 
     id: Mapped[int] = mapped_column("masach", Integer, Identity(always=False), primary_key=True)

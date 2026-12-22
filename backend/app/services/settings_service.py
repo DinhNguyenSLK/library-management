@@ -13,21 +13,24 @@ from app.core.constants import (
     DEFAULT_PARAMETERS,
     MAX_COMPENSATION_RATE,
     MAX_DAILY_FINE_RATE,
+    MAX_DECIMAL_STR_LEN,
+    MAX_INTEGER_STR_LEN,
     MAX_PG_INT32,
     Messages,
     ParamKey,
 )
 from app.core.errors import AppError
+from app.core.text_utils import reject_control_chars
 from app.models import SystemParameter
 from app.schemas.settings import SettingsUpdateRequest, SettingsUpdateResponse, SettingsValues
 
-_INTEGER_PATTERN = re.compile(r"^[+-]?\d+$")
+_INTEGER_PATTERN = re.compile(r"^[+-]?\d+$", re.ASCII)
 _ZERO = Decimal("0")
 _TWO_DECIMALS = Decimal("0.01")
 
 
 def parse_strict_integer(raw: Any, *, error_message: str) -> int:
-    """Parse an exact integer value, rejecting booleans, nulls, and non-integers."""
+    """Parse an exact integer value, rejecting booleans, nulls, control chars, and non-integers."""
     if raw is None or isinstance(raw, bool):
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -45,22 +48,33 @@ def parse_strict_integer(raw: Any, *, error_message: str) -> int:
             )
         return int(raw)
     if isinstance(raw, Decimal):
-        if not raw.is_finite() or raw != raw.to_integral_value():
+        try:
+            if not raw.is_finite() or raw != raw.to_integral_value():
+                raise ValueError
+            return int(raw)
+        except (InvalidOperation, ValueError, OverflowError) as exc:
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 code="INVALID_PARAMETER_VALUE",
                 message=error_message,
-            )
-        return int(raw)
+            ) from exc
     if isinstance(raw, str):
+        reject_control_chars(raw, message=Messages.INVALID_CHARACTERS)
         cleaned = raw.strip()
-        if not _INTEGER_PATTERN.match(cleaned):
+        if len(cleaned) > MAX_INTEGER_STR_LEN or not _INTEGER_PATTERN.match(cleaned):
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 code="INVALID_PARAMETER_VALUE",
                 message=error_message,
             )
-        return int(cleaned)
+        try:
+            return int(cleaned)
+        except ValueError as exc:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_PARAMETER_VALUE",
+                message=error_message,
+            ) from exc
     raise AppError(
         status_code=status.HTTP_400_BAD_REQUEST,
         code="INVALID_PARAMETER_VALUE",
@@ -76,6 +90,8 @@ def parse_compensation_rate(raw: Any) -> Decimal:
             code="INVALID_PARAMETER_VALUE",
             message=Messages.SETTINGS_COMPENSATION_INVALID,
         )
+    if isinstance(raw, str):
+        reject_control_chars(raw, message=Messages.INVALID_CHARACTERS)
     try:
         if isinstance(raw, Decimal):
             dec = raw
@@ -87,12 +103,12 @@ def parse_compensation_rate(raw: Any) -> Decimal:
             dec = Decimal(str(raw))
         elif isinstance(raw, str):
             cleaned = raw.strip()
-            if not cleaned:
+            if not cleaned or len(cleaned) > MAX_DECIMAL_STR_LEN:
                 raise InvalidOperation
             dec = Decimal(cleaned)
         else:
             raise InvalidOperation
-    except InvalidOperation as exc:
+    except (InvalidOperation, ValueError) as exc:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="INVALID_PARAMETER_VALUE",
@@ -106,7 +122,22 @@ def parse_compensation_rate(raw: Any) -> Decimal:
             message=Messages.SETTINGS_COMPENSATION_INVALID,
         )
 
-    normalized = dec.normalize()
+    if dec < _ZERO or dec > MAX_COMPENSATION_RATE:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_PARAMETER_VALUE",
+            message=Messages.SETTINGS_COMPENSATION_INVALID,
+        )
+
+    try:
+        normalized = dec.normalize()
+    except (InvalidOperation, ValueError) as exc:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_PARAMETER_VALUE",
+            message=Messages.SETTINGS_COMPENSATION_INVALID,
+        ) from exc
+
     exponent = normalized.as_tuple().exponent
     if isinstance(exponent, int) and exponent < -2:
         raise AppError(
@@ -115,14 +146,8 @@ def parse_compensation_rate(raw: Any) -> Decimal:
             message=Messages.SETTINGS_COMPENSATION_INVALID,
         )
 
-    if dec < _ZERO or dec > MAX_COMPENSATION_RATE:
-        raise AppError(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            code="INVALID_PARAMETER_VALUE",
-            message=Messages.SETTINGS_COMPENSATION_INVALID,
-        )
-
-    return dec.quantize(_TWO_DECIMALS)
+    result = dec.quantize(_TWO_DECIMALS)
+    return Decimal("0.00") if result == _ZERO else result
 
 
 def validate_merged_settings(values: dict[ParamKey, Decimal]) -> None:

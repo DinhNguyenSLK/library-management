@@ -95,6 +95,7 @@ DEFAULT_READER_TYPES: tuple[str, ...] = ("X", "Y")
 DEFAULT_GENRES: tuple[str, ...] = ("A", "B", "C")
 
 MIN_PASSWORD_LENGTH = 6
+MAX_PASSWORD_LENGTH = 128
 MAX_USERNAME_LENGTH = 50
 MAX_FULL_NAME_LENGTH = 100
 MAX_ADDRESS_LENGTH = 200
@@ -108,10 +109,14 @@ MAX_PG_INT32 = 2_147_483_647
 MAX_BOOK_PRICE = 999_999_999_999
 MAX_DAILY_FINE_RATE = 9_999_999_999
 MAX_COMPENSATION_RATE = Decimal("999.99")
+BOOK_COPY_INSERT_BATCH_SIZE = 1_000
+MAX_INTEGER_STR_LEN = 20
+MAX_DECIMAL_STR_LEN = 30
 MIN_REPORT_YEAR = 1900
 MAX_REPORT_YEAR = 2100
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-FORBIDDEN_USERNAME_CHARS: frozenset[str] = frozenset({"/", "?", "#", "%"})
+FORBIDDEN_USERNAME_CHARS: frozenset[str] = frozenset({"/", "?", "#", "%", "\\"})
+RESERVED_USERNAMES: frozenset[str] = frozenset({".", ".."})
 
 
 class Messages:
@@ -124,14 +129,18 @@ class Messages:
     CHANGE_PASSWORD_SUCCESS = "Đổi mật khẩu thành công"
     OLD_PASSWORD_INCORRECT = "Mật khẩu cũ không đúng"
     PASSWORD_TOO_SHORT = "Mật khẩu mới phải có tối thiểu 6 ký tự và không chỉ gồm khoảng trắng"
+    PASSWORD_TOO_LONG = "Mật khẩu không được vượt quá 128 ký tự"
     ACCOUNT_PASSWORD_INVALID = "Mật khẩu phải có tối thiểu 6 ký tự và không chỉ gồm khoảng trắng"
     USERNAME_REQUIRED = "Vui lòng nhập tên đăng nhập hợp lệ (tối đa 50 ký tự)"
     USERNAME_INVALID = (
-        "Tên đăng nhập không được trống, tối đa 50 ký tự và không chứa khoảng trắng "
-        "hay ký tự /, ?, #, %"
+        "Tên đăng nhập không được trống, tối đa 50 ký tự, không là '.' hoặc '..' "
+        "và không chứa khoảng trắng hay ký tự /, ?, #, %, \\"
     )
     PASSWORD_REQUIRED = "Vui lòng nhập mật khẩu"
     OLD_PASSWORD_REQUIRED = "Vui lòng nhập mật khẩu cũ"
+    INVALID_CHARACTERS = "Dữ liệu chứa ký tự điều khiển không hợp lệ"
+    DATE_OVERFLOW = "Giá trị ngày tính toán vượt quá phạm vi hợp lệ của hệ thống"
+    CONFLICT = "Xung đột dữ liệu trong hệ thống, vui lòng kiểm tra lại"
     VALIDATION_ERROR = "Dữ liệu đầu vào không hợp lệ"
     INTERNAL_SERVER_ERROR = "Đã xảy ra lỗi hệ thống, vui lòng thử lại sau"
 
@@ -148,6 +157,7 @@ class Messages:
     RENEWAL_DATE_FUTURE = "Ngày gia hạn không được sau ngày hiện tại"
     RENEWAL_DATE_BEFORE_CREATED = "Ngày gia hạn không được trước ngày lập thẻ"
     RENEWAL_DATE_BEFORE_LAST = "Ngày gia hạn không được trước ngày gia hạn gần nhất"
+    RENEWAL_NOT_EXTENDING = "Ngày hết hạn mới phải sau ngày hết hạn hiện tại của thẻ"
     RENEWAL_CONFIRMATION_REQUIRED = (
         "Thẻ độc giả vẫn còn hạn sử dụng. Gia hạn sớm sẽ làm mất phần thời hạn còn lại, "
         "vui lòng xác nhận trước khi lưu phiếu"
@@ -207,6 +217,8 @@ class Messages:
     LOSS_RECORD_NOT_FOUND = "Không tìm thấy phiếu ghi nhận sách mất, hư hỏng"
 
     FINE_AMOUNT_INVALID = "Số tiền thu phải là số nguyên dương lớn hơn 0"
+    FINE_AMOUNT_OVERFLOW = "Số tiền phạt hoặc bồi thường vượt quá giới hạn lưu trữ của hệ thống"
+    DEBT_AMOUNT_OVERFLOW = "Tổng nợ mới của độc giả vượt quá giới hạn lưu trữ của hệ thống"
     FINE_NO_DEBT = "Độc giả hiện không có nợ tiền phạt"
     FINE_EXCEEDS_DEBT = "Số tiền thu không được vượt quá tổng nợ hiện tại của độc giả"
 

@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import (
+    BOOK_COPY_INSERT_BATCH_SIZE,
     MAX_BOOK_PRICE,
     MAX_BOOK_TITLE_LENGTH,
     MAX_PG_INT32,
@@ -21,8 +22,14 @@ from app.core.constants import (
     ParamKey,
 )
 from app.core.errors import AppError
+from app.core.text_utils import normalize_collapsed
 from app.core.timezone import get_today
-from app.db.errors import PG_FOREIGN_KEY_VIOLATION, escape_like_pattern, get_pg_error_code
+from app.db.errors import (
+    PG_FOREIGN_KEY_VIOLATION,
+    escape_like_pattern,
+    get_pg_constraint_name,
+    get_pg_error_code,
+)
 from app.models import (
     Author,
     BookCopy,
@@ -62,8 +69,8 @@ class _NormalizedReceiptLine:
 
 
 def normalize_collapsed_whitespace(raw: str) -> str:
-    """Trim leading/trailing whitespace and collapse internal runs to a single space."""
-    return " ".join(raw.split())
+    """Reject non-whitespace control chars, normalize to NFC, and collapse whitespace."""
+    return normalize_collapsed(raw)
 
 
 def validate_publish_year_rule(
@@ -170,7 +177,7 @@ async def search_book_copies(
     if copy_id is not None:
         stmt = stmt.where(BookCopy.id == copy_id)
     if title is not None:
-        trimmed = title.strip()
+        trimmed = normalize_collapsed_whitespace(title)
         if trimmed:
             escaped = escape_like_pattern(trimmed)
             stmt = stmt.where(BookTitle.title.ilike(f"%{escaped}%", escape="\\"))
@@ -335,7 +342,7 @@ async def list_book_titles(
     )
 
     if q is not None:
-        trimmed = q.strip()
+        trimmed = normalize_collapsed_whitespace(q)
         if trimmed:
             escaped = escape_like_pattern(trimmed)
             pattern = f"%{escaped}%"
@@ -494,9 +501,16 @@ async def create_book_title(
     except IntegrityError as exc:
         await db.rollback()
         if get_pg_error_code(exc) == PG_FOREIGN_KEY_VIOLATION:
+            constraint_name = (get_pg_constraint_name(exc) or "").lower()
+            if "matheloai" in constraint_name or "theloai" in constraint_name:
+                raise AppError(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    code="INVALID_GENRE",
+                    message=Messages.BOOK_TITLE_GENRE_INVALID,
+                ) from exc
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                code="INVALID_CATALOG_REFERENCE",
+                code="INVALID_AUTHOR",
                 message=Messages.BOOK_TITLE_AUTHOR_INVALID,
             ) from exc
         raise
@@ -521,11 +535,11 @@ async def create_book_receipt(
     - Validates `NgayNhap <= today`, non-empty items, normalized `NhaXuatBan`, positive bounds,
       Formula (2.3) against live `KhoangCachNamXuatBanToiDa`, and no duplicate edition tuples
       within the same receipt slip.
-    - Uses `INSERT INTO sach ... ON CONFLICT (madausach, nhaxuatban, namxuatban, trigia)
-      DO NOTHING` + `SELECT masach` inside a single transaction to safely reuse or create
-      edition records under concurrent requests.
+    - Uses `INSERT INTO sach ... ON CONFLICT DO NOTHING` + case-insensitive `SELECT masach`
+      inside a single transaction to safely reuse or create edition records under concurrent
+      requests.
     - Inserts `ctphieunhap` and generates `SoLuongNhap` physical `cuonsach` copies in
-      `"Có thể mượn"` status.
+      `"Có thể mượn"` status in bounded batches.
     """
     today = get_today()
     if payload.receipt_date > today:
@@ -548,6 +562,7 @@ async def create_book_receipt(
 
     normalized_lines: list[_NormalizedReceiptLine] = []
     seen_editions: set[tuple[int, str, int, int]] = set()
+    canonical_publisher_by_key: dict[tuple[int, str, int, int], str] = {}
     requested_title_ids: set[int] = set()
 
     for idx, raw_item in enumerate(payload.items, start=1):
@@ -589,7 +604,7 @@ async def create_book_receipt(
 
         edition_key = (
             raw_item.book_title_id,
-            normalized_publisher,
+            normalized_publisher.lower(),
             raw_item.publish_year,
             raw_item.price,
         )
@@ -600,6 +615,7 @@ async def create_book_receipt(
                 message=Messages.BOOK_RECEIPT_DUPLICATE_EDITION,
             )
         seen_editions.add(edition_key)
+        canonical_publisher_by_key[edition_key] = normalized_publisher
         requested_title_ids.add(raw_item.book_title_id)
 
         normalized_lines.append(
@@ -643,26 +659,25 @@ async def create_book_receipt(
     # Resolve editions in deterministic sorted key order to eliminate lock-order inversions.
     edition_ids_by_key: dict[tuple[int, str, int, int], int] = {}
     for edition_key in sorted(seen_editions):
-        b_title_id, pub, pub_year, price_val = edition_key
+        b_title_id, pub_lower, pub_year, price_val = edition_key
+        canonical_pub = canonical_publisher_by_key[edition_key]
         price_decimal = Decimal(price_val)
         insert_edition_stmt = (
             pg_insert(BookEdition)
             .values(
                 book_title_id=b_title_id,
-                publisher=pub,
+                publisher=canonical_pub,
                 publish_year=pub_year,
                 price=price_decimal,
             )
-            .on_conflict_do_nothing(
-                index_elements=["madausach", "nhaxuatban", "namxuatban", "trigia"]
-            )
+            .on_conflict_do_nothing()
         )
         await db.execute(insert_edition_stmt)
 
         resolved_edition_id = await db.scalar(
             select(BookEdition.id).where(
                 BookEdition.book_title_id == b_title_id,
-                BookEdition.publisher == pub,
+                func.lower(BookEdition.publisher) == pub_lower,
                 BookEdition.publish_year == pub_year,
                 BookEdition.price == price_decimal,
             )
@@ -682,7 +697,7 @@ async def create_book_receipt(
     for line in normalized_lines:
         edition_key = (
             line.book_title_id,
-            line.publisher,
+            line.publisher.lower(),
             line.publish_year,
             line.price,
         )
@@ -697,22 +712,24 @@ async def create_book_receipt(
         )
         await db.flush()
 
-        copy_rows_to_insert = [
-            {
-                "edition_id": edition_id,
-                "receipt_id": receipt.id,
-                "status": BookCopyStatus.AVAILABLE.value,
-            }
-            for _ in range(line.quantity)
-        ]
-        inserted_copy_ids = sorted(
-            int(cid)
-            for cid in (
-                await db.scalars(
-                    insert(BookCopy).values(copy_rows_to_insert).returning(BookCopy.id)
-                )
+        inserted_copy_ids: list[int] = []
+        remaining = line.quantity
+        while remaining > 0:
+            batch_size = min(remaining, BOOK_COPY_INSERT_BATCH_SIZE)
+            batch_rows = [
+                {
+                    "edition_id": edition_id,
+                    "receipt_id": receipt.id,
+                    "status": BookCopyStatus.AVAILABLE.value,
+                }
+                for _ in range(batch_size)
+            ]
+            batch_ids = (
+                await db.scalars(insert(BookCopy).values(batch_rows).returning(BookCopy.id))
             ).all()
-        )
+            inserted_copy_ids.extend(int(cid) for cid in batch_ids)
+            remaining -= batch_size
+        inserted_copy_ids.sort()
         total_copies_created += len(inserted_copy_ids)
 
         title_text, genre_name = titles_by_id[line.book_title_id]

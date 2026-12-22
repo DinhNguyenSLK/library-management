@@ -3,7 +3,9 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.base import NfcText, StrictIsoDate, StrictJsonBool, StrictJsonInt
 
 CardStatusFilter = Literal["valid", "expired"]
 DebtStatusFilter = Literal["has_debt", "no_debt"]
@@ -78,22 +80,24 @@ class ReaderDetailResponse(ReaderResponse):
 class ReaderCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/readers` (MH05, BM1, "QĐ1")."""
 
-    full_name: str
-    reader_type_id: int
-    birth_date: date
-    address: str
-    email: str
-    card_created_date: date
+    full_name: NfcText
+    reader_type_id: StrictJsonInt
+    birth_date: StrictIsoDate
+    address: NfcText
+    email: NfcText
+    card_created_date: StrictIsoDate
 
 
 class ReaderUpdateRequest(BaseModel):
     """Request payload for `PUT /api/v1/readers/{reader_id}` (MH06, "QĐ1")."""
 
-    full_name: str
-    reader_type_id: int
-    birth_date: date
-    address: str
-    email: str
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: NfcText
+    reader_type_id: StrictJsonInt
+    birth_date: StrictIsoDate
+    address: NfcText
+    email: NfcText
 
 
 class RenewalContextReader(BaseModel):
@@ -125,8 +129,9 @@ class RenewalContextResponse(BaseModel):
 class RenewalCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/readers/{reader_id}/renewals` (MH08, BM2)."""
 
-    renewal_date: date
-    confirmed: bool = False
+    renewal_date: StrictIsoDate
+    confirmed: StrictJsonBool = False
+    expected_old_expiry_date: StrictIsoDate | None = None
 
 
 class RenewalResponse(BaseModel):

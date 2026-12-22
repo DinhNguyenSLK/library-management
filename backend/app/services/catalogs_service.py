@@ -15,6 +15,7 @@ from app.core.constants import (
     Messages,
 )
 from app.core.errors import AppError
+from app.core.text_utils import normalize_collapsed
 from app.db.errors import (
     PG_FOREIGN_KEY_VIOLATION,
     PG_UNIQUE_VIOLATION,
@@ -78,14 +79,14 @@ AUTHOR_SPEC = CatalogSpec(
 
 
 def _normalize_catalog_name(raw_name: str, spec: CatalogSpec) -> str:
-    trimmed = raw_name.strip()
-    if not trimmed or len(trimmed) > spec.max_length:
+    normalized = normalize_collapsed(raw_name)
+    if not normalized or len(normalized) > spec.max_length:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="INVALID_CATALOG_NAME",
             message=spec.name_invalid_message,
         )
-    return trimmed
+    return normalized
 
 
 def _validate_positive_int32(item_id: int, not_found_message: str) -> None:
@@ -106,9 +107,9 @@ async def list_catalog_items(
     """List catalog items ordered by primary key ascending, optionally filtered by substring."""
     stmt = select(spec.model).order_by(spec.model.id.asc())
     if q is not None:
-        trimmed_q = q.strip()
-        if trimmed_q:
-            escaped = escape_like_pattern(trimmed_q)
+        normalized_q = normalize_collapsed(q)
+        if normalized_q:
+            escaped = escape_like_pattern(normalized_q)
             stmt = stmt.where(spec.model.name.ilike(f"%{escaped}%", escape="\\"))
     rows = (await db.scalars(stmt)).all()
     return [CatalogItemResponse(id=row.id, name=row.name) for row in rows]

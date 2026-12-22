@@ -15,11 +15,13 @@ from app.core.constants import (
     MAX_ADDRESS_LENGTH,
     MAX_EMAIL_LENGTH,
     MAX_FULL_NAME_LENGTH,
+    MAX_INTEGER_STR_LEN,
     MAX_PG_INT32,
     Messages,
     ParamKey,
 )
 from app.core.errors import AppError
+from app.core.text_utils import normalize_single_line
 from app.core.timezone import get_today
 from app.db.errors import (
     PG_FOREIGN_KEY_VIOLATION,
@@ -54,7 +56,7 @@ from app.schemas.readers import (
 )
 from app.services.settings_service import get_settings_map
 
-_DIGITS_ONLY_PATTERN = re.compile(r"^\d+$")
+_DIGITS_ONLY_PATTERN = re.compile(r"^(?:DG)?([0-9]+)$", re.IGNORECASE | re.ASCII)
 _LOOKUP_LIMIT = 50
 
 
@@ -73,7 +75,14 @@ def calculate_completed_age(birth_date: date, reference_date: date) -> int:
 
 def add_months_clamped(base_date: date, months: int) -> date:
     """Add calendar months with end-of-month clamping (Formulas 2.1 and 2.2)."""
-    return base_date + relativedelta(months=months)
+    try:
+        return base_date + relativedelta(months=months)
+    except (OverflowError, ValueError) as exc:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="DATE_OVERFLOW",
+            message=Messages.DATE_OVERFLOW,
+        ) from exc
 
 
 def _validate_positive_int32(reader_id: int, not_found_message: str) -> None:
@@ -86,7 +95,7 @@ def _validate_positive_int32(reader_id: int, not_found_message: str) -> None:
 
 
 def _normalize_full_name(raw: str) -> str:
-    trimmed = raw.strip()
+    trimmed = normalize_single_line(raw)
     if not trimmed or len(trimmed) > MAX_FULL_NAME_LENGTH:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -97,7 +106,7 @@ def _normalize_full_name(raw: str) -> str:
 
 
 def _normalize_address(raw: str) -> str:
-    trimmed = raw.strip()
+    trimmed = normalize_single_line(raw)
     if not trimmed or len(trimmed) > MAX_ADDRESS_LENGTH:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -108,7 +117,7 @@ def _normalize_address(raw: str) -> str:
 
 
 def _normalize_email(raw: str) -> str:
-    trimmed = raw.strip()
+    trimmed = normalize_single_line(raw)
     if not trimmed or len(trimmed) > MAX_EMAIL_LENGTH:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -238,7 +247,7 @@ async def search_readers(
     if reader_id is not None:
         stmt = stmt.where(Reader.id == reader_id)
     if full_name is not None:
-        trimmed_name = full_name.strip()
+        trimmed_name = normalize_single_line(full_name)
         if trimmed_name:
             escaped = escape_like_pattern(trimmed_name)
             stmt = stmt.where(Reader.full_name.ilike(f"%{escaped}%", escape="\\"))
@@ -269,14 +278,18 @@ async def search_readers(
 
 
 async def lookup_readers(db: AsyncSession, *, q: str) -> ReaderLookupListResponse:
-    """Lookup readers by exact `MaDocGia` (if positive int32 digits) or case-insensitive `HoTen`."""
-    trimmed = q.strip()
+    """Lookup readers by exact `MaDocGia` (digits or `DG`-prefixed) or substring `HoTen`."""
+    trimmed = normalize_single_line(q)
     if not trimmed:
         return ReaderLookupListResponse(items=[])
 
     stmt = select(Reader).order_by(Reader.id.asc()).limit(_LOOKUP_LIMIT)
-    if _DIGITS_ONLY_PATTERN.match(trimmed):
-        numeric_id = int(trimmed)
+    match = _DIGITS_ONLY_PATTERN.match(trimmed)
+    if match is not None:
+        digits = match.group(1)
+        if len(digits) > MAX_INTEGER_STR_LEN:
+            return ReaderLookupListResponse(items=[])
+        numeric_id = int(digits)
         if numeric_id < 1 or numeric_id > MAX_PG_INT32:
             return ReaderLookupListResponse(items=[])
         stmt = stmt.where(Reader.id == numeric_id)
@@ -321,7 +334,11 @@ async def create_reader(db: AsyncSession, payload: ReaderCreateRequest) -> Reade
         )
 
     reader_type = await _get_reader_type_or_400(db, payload.reader_type_id)
-    params = await get_settings_map(db)
+    try:
+        params = await get_settings_map(db)
+    except AppError:
+        await db.rollback()
+        raise
     min_age = int(params[ParamKey.MIN_AGE])
     max_age = int(params[ParamKey.MAX_AGE])
     card_months = int(params[ParamKey.CARD_VALIDITY_MONTHS])
@@ -412,6 +429,7 @@ async def update_reader(
     stmt = select(Reader).where(Reader.id == reader_id).with_for_update()
     reader = await db.scalar(stmt)
     if reader is None:
+        await db.rollback()
         raise AppError(
             status_code=status.HTTP_404_NOT_FOUND,
             code="NOT_FOUND",
@@ -427,17 +445,45 @@ async def update_reader(
             )
 
         reader_type = await _get_reader_type_or_400(db, payload.reader_type_id)
-        params = await get_settings_map(db)
-        min_age = int(params[ParamKey.MIN_AGE])
-        max_age = int(params[ParamKey.MAX_AGE])
 
-        _validate_age_bounds(
-            birth_date=payload.birth_date,
-            reference_date=reader.card_created_date,
-            min_age=min_age,
-            max_age=max_age,
-            for_renewal=False,
-        )
+        # Honor "QĐ11" forward-only policy: only re-validate age bounds when `NgaySinh` changes.
+        if payload.birth_date != reader.birth_date:
+            params = await get_settings_map(db)
+            min_age = int(params[ParamKey.MIN_AGE])
+            max_age = int(params[ParamKey.MAX_AGE])
+
+            _validate_age_bounds(
+                birth_date=payload.birth_date,
+                reference_date=reader.card_created_date,
+                min_age=min_age,
+                max_age=max_age,
+                for_renewal=False,
+            )
+
+            renewal_dates = (
+                await db.scalars(
+                    select(CardRenewalSlip.renewal_date)
+                    .where(CardRenewalSlip.reader_id == reader.id)
+                    .order_by(CardRenewalSlip.renewal_date.asc())
+                )
+            ).all()
+            for renewal_date in renewal_dates:
+                age = calculate_completed_age(payload.birth_date, renewal_date)
+                if age < min_age or age > max_age:
+                    raise AppError(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        code="INVALID_READER_AGE",
+                        message=(
+                            f"Tuổi độc giả tại ngày gia hạn {renewal_date.strftime('%d/%m/%Y')} "
+                            f"phải từ {min_age} đến {max_age} tuổi (hiện tính: {age} tuổi)"
+                        ),
+                        details={
+                            "age": age,
+                            "min_age": min_age,
+                            "max_age": max_age,
+                            "reference_date": renewal_date.isoformat(),
+                        },
+                    )
     except AppError:
         await db.rollback()
         raise
@@ -549,12 +595,7 @@ async def renew_reader_card(
             message=Messages.RENEWAL_DATE_FUTURE,
         )
 
-    params = await get_settings_map(db)
-    min_age = int(params[ParamKey.MIN_AGE])
-    max_age = int(params[ParamKey.MAX_AGE])
-    card_months = int(params[ParamKey.CARD_VALIDITY_MONTHS])
-
-    # Lock `docgia` row BEFORE re-reading authoritative expiry & latest renewal date.
+    # Lock `docgia` row FIRST before reading live `thamso` & authoritative renewal history.
     stmt = select(Reader).where(Reader.id == reader_id).with_for_update()
     reader = await db.scalar(stmt)
     if reader is None:
@@ -564,6 +605,15 @@ async def renew_reader_card(
             code="NOT_FOUND",
             message=Messages.READER_NOT_FOUND,
         )
+
+    try:
+        params = await get_settings_map(db)
+    except AppError:
+        await db.rollback()
+        raise
+    min_age = int(params[ParamKey.MIN_AGE])
+    max_age = int(params[ParamKey.MAX_AGE])
+    card_months = int(params[ParamKey.CARD_VALIDITY_MONTHS])
 
     old_expiry_date = reader.card_expiry_date
     last_renewal_date = await db.scalar(
@@ -596,11 +646,46 @@ async def renew_reader_card(
             max_age=max_age,
             for_renewal=True,
         )
+        new_expiry_date = add_months_clamped(payload.renewal_date, card_months)
     except AppError:
         await db.rollback()
         raise
 
-    new_expiry_date = add_months_clamped(payload.renewal_date, card_months)
+    if new_expiry_date <= old_expiry_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="RENEWAL_NOT_EXTENDING",
+            message=(
+                f"Ngày hết hạn mới ({new_expiry_date.strftime('%d/%m/%Y')}) phải sau "
+                f"ngày hết hạn hiện tại ({old_expiry_date.strftime('%d/%m/%Y')})"
+            ),
+            details={
+                "old_expiry_date": old_expiry_date.isoformat(),
+                "new_expiry_date": new_expiry_date.isoformat(),
+            },
+        )
+
+    if (
+        payload.confirmed
+        and payload.expected_old_expiry_date is not None
+        and payload.expected_old_expiry_date != old_expiry_date
+    ):
+        days_lost = max(0, (old_expiry_date - payload.renewal_date).days)
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="RENEWAL_CONFIRMATION_REQUIRED",
+            message=Messages.RENEWAL_CONFIRMATION_REQUIRED,
+            details={
+                "old_expiry_date": old_expiry_date.isoformat(),
+                "new_expiry_date": new_expiry_date.isoformat(),
+                "days_lost": days_lost,
+                "last_renewal_date": (
+                    last_renewal_date.isoformat() if last_renewal_date is not None else None
+                ),
+            },
+        )
 
     if payload.renewal_date <= old_expiry_date and not payload.confirmed:
         days_lost = (old_expiry_date - payload.renewal_date).days

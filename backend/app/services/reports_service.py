@@ -31,6 +31,8 @@ from app.schemas.reports import (
 _HUNDRED = Decimal("100")
 _TWO_DECIMALS = Decimal("0.01")
 _ZERO_PERCENT = Decimal("0.00")
+_EXCEL_FORMULA_LEADING_CHARS = ("=", "+", "-", "@", "\t", "\r")
+_EXCEL_FORMULA_STRIPPED_PREFIXES = ("=", "+", "-", "@")
 
 # Shared Excel workbook styling palette matching DESIGN_SYSTEM.md (`#1E3A5F` Deep Library Navy).
 _FONT_FAMILY = "Arial"
@@ -230,6 +232,16 @@ async def get_overdue_books_report(
 # --- Vietnamese Unicode Excel (.xlsx) Workbook Builders (Table 2.18 #4) ---
 
 
+def _write_safe_excel_text(cell, value: str) -> None:
+    """Write a literal string cell protected against Excel formula interpretation."""
+    cell.value = value
+    if value.startswith(_EXCEL_FORMULA_LEADING_CHARS) or value.lstrip().startswith(
+        _EXCEL_FORMULA_STRIPPED_PREFIXES
+    ):
+        cell.data_type = "s"
+        cell.quotePrefix = True
+
+
 def _configure_a4_sheet(ws) -> None:
     """Configure standard A4 portrait page setup for clean spreadsheet printing."""
     ws.page_setup.paperSize = ws.PAPERSIZE_A4
@@ -293,7 +305,8 @@ def build_borrows_by_genre_xlsx(report: BorrowsByGenreReportResponse) -> tuple[b
             stt_cell.alignment = Alignment(horizontal="center", vertical="center")
             stt_cell.number_format = "#,##0"
 
-            name_cell = ws.cell(row=current_row, column=2, value=item.genre_name)
+            name_cell = ws.cell(row=current_row, column=2)
+            _write_safe_excel_text(name_cell, item.genre_name)
             name_cell.font = _BODY_FONT
             name_cell.border = _CELL_BORDER
             name_cell.alignment = Alignment(horizontal="left", vertical="center")
@@ -414,7 +427,8 @@ def build_overdue_books_xlsx(report: OverdueBooksReportResponse) -> tuple[bytes,
             stt_cell.alignment = Alignment(horizontal="center", vertical="center")
             stt_cell.number_format = "#,##0"
 
-            title_cell = ws.cell(row=current_row, column=2, value=item.title)
+            title_cell = ws.cell(row=current_row, column=2)
+            _write_safe_excel_text(title_cell, item.title)
             title_cell.font = _BODY_FONT
             title_cell.border = _CELL_BORDER
             title_cell.alignment = Alignment(horizontal="left", vertical="center")

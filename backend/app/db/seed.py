@@ -2,7 +2,7 @@
 
 import asyncio
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,11 +11,16 @@ from app.core.constants import (
     DEFAULT_GENRES,
     DEFAULT_PARAMETERS,
     DEFAULT_READER_TYPES,
+    FORBIDDEN_USERNAME_CHARS,
     FUNCTION_NAMES,
+    MAX_FULL_NAME_LENGTH,
+    MAX_USERNAME_LENGTH,
+    RESERVED_USERNAMES,
     FunctionId,
     SystemGroupName,
 )
 from app.core.security import hash_password, is_valid_new_password
+from app.core.text_utils import contains_disallowed_control_chars, normalize_nfc
 from app.db.session import AsyncSessionLocal, engine
 from app.models import (
     Author,
@@ -159,7 +164,27 @@ async def seed_database(session: AsyncSession) -> None:
     """Populate all required initial data idempotently inside a single transaction."""
     settings = get_settings()
     if not is_valid_new_password(settings.default_admin_password):
-        raise ValueError("DEFAULT_ADMIN_PASSWORD must be at least 6 characters and not blank.")
+        raise ValueError(
+            "DEFAULT_ADMIN_PASSWORD must be 6..128 characters, contain no NUL, and not be blank."
+        )
+    if contains_disallowed_control_chars(settings.default_admin_username):
+        raise ValueError("DEFAULT_ADMIN_USERNAME contains disallowed control characters.")
+    if contains_disallowed_control_chars(settings.default_admin_full_name):
+        raise ValueError("DEFAULT_ADMIN_FULL_NAME contains disallowed control characters.")
+
+    admin_username = normalize_nfc(settings.default_admin_username).strip()
+    if (
+        not admin_username
+        or len(admin_username) > MAX_USERNAME_LENGTH
+        or admin_username in RESERVED_USERNAMES
+        or any(ch.isspace() for ch in admin_username)
+        or any(ch in FORBIDDEN_USERNAME_CHARS for ch in admin_username)
+    ):
+        raise ValueError("DEFAULT_ADMIN_USERNAME is invalid.")
+
+    admin_full_name = normalize_nfc(settings.default_admin_full_name).strip()
+    if not admin_full_name or len(admin_full_name) > MAX_FULL_NAME_LENGTH:
+        raise ValueError("DEFAULT_ADMIN_FULL_NAME must be between 1 and 100 characters.")
 
     # 1. THAMSO (exact 8 regulation parameters — Table 4.23)
     await session.execute(
@@ -171,28 +196,25 @@ async def seed_database(session: AsyncSession) -> None:
     )
 
     # 2. LOAIDOCGIA ("X", "Y" — "QĐ1")
-    for name in DEFAULT_READER_TYPES:
-        exists = await session.scalar(
-            select(ReaderType.id).where(func.lower(ReaderType.name) == name.lower())
-        )
-        if exists is None:
-            session.add(ReaderType(name=name))
+    await session.execute(
+        pg_insert(ReaderType)
+        .values([{"tenloaidocgia": name} for name in DEFAULT_READER_TYPES])
+        .on_conflict_do_nothing()
+    )
 
     # 3. THELOAI ("A", "B", "C" — "QĐ4")
-    for name in DEFAULT_GENRES:
-        exists = await session.scalar(
-            select(Genre.id).where(func.lower(Genre.name) == name.lower())
-        )
-        if exists is None:
-            session.add(Genre(name=name))
+    await session.execute(
+        pg_insert(Genre)
+        .values([{"tentheloai": name} for name in DEFAULT_GENRES])
+        .on_conflict_do_nothing()
+    )
 
     # 4. TACGIA (100 default authors — "QĐ4" & MH26)
-    existing_authors = set((await session.scalars(select(func.lower(Author.name)))).all())
-    new_authors = [
-        Author(name=name) for name in DEFAULT_AUTHORS if name.lower() not in existing_authors
-    ]
-    if new_authors:
-        session.add_all(new_authors)
+    await session.execute(
+        pg_insert(Author)
+        .values([{"tentacgia": name} for name in DEFAULT_AUTHORS])
+        .on_conflict_do_nothing()
+    )
 
     # 5. NHOMNGUOIDUNG (1: "Quản trị viên", 2: "Thủ thư")
     await session.execute(
@@ -251,18 +273,20 @@ async def seed_database(session: AsyncSession) -> None:
             .on_conflict_do_nothing(index_elements=["manhom", "machucnang"])
         )
 
-    # 8. Default Admin account in TAIKHOAN (only if missing)
-    admin_username = settings.default_admin_username.strip()
-    admin_full_name = settings.default_admin_full_name.strip()
+    # 8. Default Admin account in TAIKHOAN (only if missing, race-safe)
     existing_admin = await session.get(UserAccount, admin_username)
     if existing_admin is None and admin_group_id is not None:
-        session.add(
-            UserAccount(
-                username=admin_username,
-                group_id=admin_group_id,
-                full_name=admin_full_name,
-                password_hash=hash_password(settings.default_admin_password),
+        await session.execute(
+            pg_insert(UserAccount)
+            .values(
+                {
+                    "tendangnhap": admin_username,
+                    "manhom": admin_group_id,
+                    "hoten": admin_full_name,
+                    "matkhaubam": hash_password(settings.default_admin_password),
+                }
             )
+            .on_conflict_do_nothing(index_elements=["tendangnhap"])
         )
 
     await session.commit()

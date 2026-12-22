@@ -2,12 +2,14 @@
 
 from pydantic import BaseModel
 
+from app.schemas.base import NfcText, RawPasswordText
+
 
 class LoginRequest(BaseModel):
     """Request payload for `POST /api/v1/auth/login`."""
 
-    username: str
-    password: str
+    username: NfcText
+    password: RawPasswordText
 
 
 class AuthUserResponse(BaseModel):
@@ -23,8 +25,8 @@ class AuthUserResponse(BaseModel):
 class ChangePasswordRequest(BaseModel):
     """Request payload for `PUT /api/v1/auth/change-password`."""
 
-    old_password: str
-    new_password: str
+    old_password: RawPasswordText
+    new_password: RawPasswordText
 
 
 class MessageResponse(BaseModel):

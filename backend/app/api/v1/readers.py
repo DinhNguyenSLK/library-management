@@ -7,6 +7,7 @@ from app.api.deps import require_any_permission, require_permissions
 from app.core.constants import MAX_PG_INT32, FunctionId
 from app.db.session import get_db
 from app.schemas.auth import MessageResponse
+from app.schemas.base import ReaderIdParam
 from app.schemas.readers import (
     CardStatusFilter,
     DebtStatusFilter,
@@ -28,7 +29,7 @@ router = APIRouter(prefix="/readers", tags=["Readers"])
 
 @router.get("", response_model=ReaderListResponse)
 async def list_readers(
-    reader_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    reader_id: ReaderIdParam | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     full_name: str | None = Query(default=None, max_length=100),
     reader_type_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     card_status: CardStatusFilter | None = Query(default=None),
@@ -81,7 +82,7 @@ async def create_reader(
 
 @router.get("/{reader_id}", response_model=ReaderDetailResponse)
 async def get_reader(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
     db: AsyncSession = Depends(get_db),
 ) -> ReaderDetailResponse:
@@ -91,7 +92,7 @@ async def get_reader(
 
 @router.put("/{reader_id}", response_model=ReaderResponse)
 async def update_reader(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     payload: ReaderUpdateRequest,
     _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
     db: AsyncSession = Depends(get_db),
@@ -102,7 +103,7 @@ async def update_reader(
 
 @router.delete("/{reader_id}", response_model=MessageResponse)
 async def delete_reader(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
@@ -113,7 +114,7 @@ async def delete_reader(
 
 @router.get("/{reader_id}/renewal-context", response_model=RenewalContextResponse)
 async def get_renewal_context(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
     db: AsyncSession = Depends(get_db),
 ) -> RenewalContextResponse:
@@ -127,7 +128,7 @@ async def get_renewal_context(
     status_code=status.HTTP_201_CREATED,
 )
 async def renew_reader_card(
-    reader_id: int,
+    reader_id: ReaderIdParam,
     payload: RenewalCreateRequest,
     _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
     db: AsyncSession = Depends(get_db),

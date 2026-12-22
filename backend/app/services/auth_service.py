@@ -6,14 +6,15 @@ from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import MAX_USERNAME_LENGTH, Messages
+from app.core.constants import MAX_PASSWORD_LENGTH, MAX_USERNAME_LENGTH, Messages
 from app.core.errors import AppError
 from app.core.security import (
-    hash_password,
+    hash_password_async,
     is_valid_new_password,
-    verify_dummy_password,
-    verify_password,
+    verify_dummy_password_async,
+    verify_password_async,
 )
+from app.core.text_utils import normalize_nfc, normalize_single_line
 from app.models import GroupPermission, UserAccount, UserGroup
 
 
@@ -34,6 +35,7 @@ class CurrentUser:
 
 async def get_live_user(db: AsyncSession, username: str) -> CurrentUser | None:
     """Fetch user account, group name, and current granted function IDs from PostgreSQL."""
+    normalized_username = normalize_nfc(username)
     stmt = (
         select(
             UserAccount.username,
@@ -42,7 +44,7 @@ async def get_live_user(db: AsyncSession, username: str) -> CurrentUser | None:
             UserGroup.name.label("group_name"),
         )
         .join(UserGroup, UserAccount.group_id == UserGroup.id)
-        .where(UserAccount.username == username)
+        .where(UserAccount.username == normalized_username)
     )
     row = (await db.execute(stmt)).one_or_none()
     if row is None:
@@ -66,7 +68,7 @@ async def get_live_user(db: AsyncSession, username: str) -> CurrentUser | None:
 
 async def authenticate_user(db: AsyncSession, username: str, password: str) -> CurrentUser:
     """Validate credentials against `taikhoan` and return live user + permissions."""
-    trimmed_username = username.strip()
+    trimmed_username = normalize_single_line(username)
     if not trimmed_username or len(trimmed_username) > MAX_USERNAME_LENGTH:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -79,6 +81,18 @@ async def authenticate_user(db: AsyncSession, username: str, password: str) -> C
             code="PASSWORD_REQUIRED",
             message=Messages.PASSWORD_REQUIRED,
         )
+    if "\x00" in password:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_CHARACTERS",
+            message=Messages.INVALID_CHARACTERS,
+        )
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code="INVALID_CREDENTIALS",
+            message=Messages.INVALID_CREDENTIALS,
+        )
 
     stmt = (
         select(UserAccount, UserGroup.name.label("group_name"))
@@ -88,7 +102,7 @@ async def authenticate_user(db: AsyncSession, username: str, password: str) -> C
     result = (await db.execute(stmt)).one_or_none()
 
     if result is None:
-        verify_dummy_password(password)
+        await verify_dummy_password_async(password)
         raise AppError(
             status_code=status.HTTP_401_UNAUTHORIZED,
             code="INVALID_CREDENTIALS",
@@ -96,7 +110,7 @@ async def authenticate_user(db: AsyncSession, username: str, password: str) -> C
         )
 
     account, group_name = result
-    if not verify_password(password, account.password_hash):
+    if not await verify_password_async(password, account.password_hash):
         raise AppError(
             status_code=status.HTTP_401_UNAUTHORIZED,
             code="INVALID_CREDENTIALS",
@@ -126,11 +140,24 @@ async def change_password(
     new_password: str,
 ) -> None:
     """Verify current password and persist a new Argon2id hash (untrimmed)."""
+    normalized_username = normalize_nfc(username)
     if not old_password:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="OLD_PASSWORD_REQUIRED",
             message=Messages.OLD_PASSWORD_REQUIRED,
+        )
+    if "\x00" in old_password or "\x00" in new_password:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_CHARACTERS",
+            message=Messages.INVALID_CHARACTERS,
+        )
+    if len(new_password) > MAX_PASSWORD_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="PASSWORD_TOO_LONG",
+            message=Messages.PASSWORD_TOO_LONG,
         )
     if not is_valid_new_password(new_password):
         raise AppError(
@@ -139,7 +166,11 @@ async def change_password(
             message=Messages.PASSWORD_TOO_SHORT,
         )
 
-    stmt = select(UserAccount).where(UserAccount.username == username).with_for_update()
+    stmt = (
+        select(UserAccount)
+        .where(UserAccount.username == normalized_username)
+        .with_for_update()
+    )
     account = await db.scalar(stmt)
     if account is None:
         await db.rollback()
@@ -150,7 +181,9 @@ async def change_password(
             clear_cookie=True,
         )
 
-    if not verify_password(old_password, account.password_hash):
+    if len(old_password) > MAX_PASSWORD_LENGTH or not await verify_password_async(
+        old_password, account.password_hash
+    ):
         await db.rollback()
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -158,5 +191,5 @@ async def change_password(
             message=Messages.OLD_PASSWORD_INCORRECT,
         )
 
-    account.password_hash = hash_password(new_password)
+    account.password_hash = await hash_password_async(new_password)
     await db.commit()

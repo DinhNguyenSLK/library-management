@@ -3,13 +3,15 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import anyio
 import jwt
 from fastapi import Response
 from pwdlib import PasswordHash
+from pwdlib.exceptions import UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 
 from app.core.config import get_settings
-from app.core.constants import MIN_PASSWORD_LENGTH
+from app.core.constants import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 
 _password_hasher = PasswordHash((Argon2Hasher(),))
 # Precomputed dummy Argon2id hash used to reduce timing side channels on missing usernames.
@@ -23,7 +25,10 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, password_hash: str) -> bool:
     """Verify a raw (untrimmed) password against an Argon2id hash."""
-    return _password_hasher.verify(password, password_hash)
+    try:
+        return _password_hasher.verify(password, password_hash)
+    except UnknownHashError:
+        return False
 
 
 def verify_dummy_password(password: str) -> None:
@@ -31,9 +36,28 @@ def verify_dummy_password(password: str) -> None:
     _password_hasher.verify(password, _DUMMY_PASSWORD_HASH)
 
 
+async def hash_password_async(password: str) -> str:
+    """Hash a raw (untrimmed) password off the event loop via a worker thread."""
+    return await anyio.to_thread.run_sync(hash_password, password)
+
+
+async def verify_password_async(password: str, password_hash: str) -> bool:
+    """Verify a raw (untrimmed) password off the event loop via a worker thread."""
+    return await anyio.to_thread.run_sync(verify_password, password, password_hash)
+
+
+async def verify_dummy_password_async(password: str) -> None:
+    """Run a dummy Argon2id verification off the event loop for timing parity."""
+    await anyio.to_thread.run_sync(verify_dummy_password, password)
+
+
 def is_valid_new_password(password: str) -> bool:
-    """Enforce password rule: >= 6 characters, untrimmed, not solely whitespace."""
-    return len(password) >= MIN_PASSWORD_LENGTH and password.strip() != ""
+    """Enforce password rule: 6..128 characters, untrimmed, no NUL, not solely whitespace."""
+    return (
+        MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH
+        and "\x00" not in password
+        and password.strip() != ""
+    )
 
 
 def create_access_token(username: str) -> str:

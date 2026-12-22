@@ -8,12 +8,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_permissions
-from app.core.constants import (
-    MAX_REPORT_YEAR,
-    MIN_REPORT_YEAR,
-    XLSX_MEDIA_TYPE,
-    FunctionId,
-)
+from app.core.constants import XLSX_MEDIA_TYPE, FunctionId
 from app.db.session import get_db
 from app.schemas.reports import BorrowsByGenreReportResponse, OverdueBooksReportResponse
 from app.services import reports_service
@@ -39,8 +34,8 @@ def _build_xlsx_download_response(content: bytes, filename: str) -> Response:
 
 @router.get("/borrows-by-genre", response_model=BorrowsByGenreReportResponse)
 async def get_borrows_by_genre_report(
-    month: int = Query(..., ge=1, le=12),
-    year: int = Query(..., ge=MIN_REPORT_YEAR, le=MAX_REPORT_YEAR),
+    month: int = Query(...),
+    year: int = Query(...),
     _user: CurrentUser = Depends(require_permissions(FunctionId.GENERATE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ) -> BorrowsByGenreReportResponse:
@@ -50,8 +45,8 @@ async def get_borrows_by_genre_report(
 
 @router.get("/borrows-by-genre/export")
 async def export_borrows_by_genre_report(
-    month: int = Query(..., ge=1, le=12),
-    year: int = Query(..., ge=MIN_REPORT_YEAR, le=MAX_REPORT_YEAR),
+    month: int = Query(...),
+    year: int = Query(...),
     _user: CurrentUser = Depends(require_permissions(FunctionId.GENERATE_REPORTS)),
     db: AsyncSession = Depends(get_db),
 ) -> Response:

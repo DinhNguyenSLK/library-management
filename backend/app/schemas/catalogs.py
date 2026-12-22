@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel
 
+from app.schemas.base import NfcCollapsibleText
+
 
 class CatalogItemResponse(BaseModel):
     """Summary representation of a master catalog entry."""
@@ -27,4 +29,4 @@ class CatalogItemDetailResponse(BaseModel):
 class CatalogNameRequest(BaseModel):
     """Create/Update payload for Reader Types, Genres, and Authors."""
 
-    name: str
+    name: NfcCollapsibleText

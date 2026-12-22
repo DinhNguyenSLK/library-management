@@ -4,10 +4,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
+_DEV_ENVS: frozenset[str] = frozenset({"development", "dev", "test", "testing", "local"})
 
 
 class Settings(BaseSettings):
@@ -27,7 +28,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
 
     jwt_secret_key: str = "change_me_to_a_long_random_secret_at_least_32_chars"
-    jwt_algorithm: str = "HS256"
+    jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_expire_minutes: int = 480
 
     cookie_name: str = "library_access_token"
@@ -42,6 +43,22 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_cors_origins(cls, value: str) -> str:
         return value.strip()
+
+    @model_validator(mode="after")
+    def validate_security_settings(self) -> "Settings":
+        if self.cookie_samesite == "none" and not self.cookie_secure:
+            raise ValueError("COOKIE_SECURE must be true when COOKIE_SAMESITE is 'none'")
+        if self.app_env.strip().lower() not in _DEV_ENVS:
+            if not self.cookie_secure:
+                raise ValueError(
+                    "COOKIE_SECURE must be true outside development/test environments"
+                )
+            if len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("change_me"):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be at least 32 characters and not a placeholder "
+                    "outside development/test environments"
+                )
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:
