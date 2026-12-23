@@ -18,6 +18,8 @@ class ReaderSummaryResponse(BaseModel):
     full_name: str
     reader_type_id: int
     reader_type_name: str
+    birth_date: date
+    email: str
     card_expiry_date: date
     total_debt: int
 
@@ -35,6 +37,7 @@ class ReaderLookupItemResponse(BaseModel):
     id: int
     full_name: str
     birth_date: date
+    email: str
     card_created_date: date
     card_expiry_date: date
     total_debt: int
@@ -86,6 +89,34 @@ class ReaderCreateRequest(BaseModel):
     address: NfcText
     email: NfcText
     card_created_date: StrictIsoDate
+
+
+class ReaderDuplicateCheckRequest(BaseModel):
+    """Request payload for `POST /api/v1/readers/check-duplicate` (MH05 pre-create warning)."""
+
+    full_name: NfcText
+    birth_date: StrictIsoDate
+    email: NfcText
+
+
+class ReaderDuplicateMatchResponse(BaseModel):
+    """Existing reader matching a pending create request by email and/or name + birth date."""
+
+    id: int
+    full_name: str
+    reader_type_name: str
+    birth_date: date
+    email: str
+    card_expiry_date: date
+    matched_email: bool
+    matched_name_and_birth_date: bool
+
+
+class ReaderDuplicateCheckResponse(BaseModel):
+    """List envelope returned by `POST /api/v1/readers/check-duplicate`."""
+
+    items: list[ReaderDuplicateMatchResponse]
+    total: int
 
 
 class ReaderUpdateRequest(BaseModel):

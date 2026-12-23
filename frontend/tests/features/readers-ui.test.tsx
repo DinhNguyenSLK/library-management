@@ -24,6 +24,7 @@ vi.mock("@/features/readers/api/readers-api", async (importOriginal) => {
     ...actual,
     searchReadersApi: vi.fn(),
     lookupReadersApi: vi.fn(),
+    checkDuplicateReadersApi: vi.fn(),
     createReaderApi: vi.fn(),
     getReaderDetailApi: vi.fn(),
     updateReaderApi: vi.fn(),
@@ -78,6 +79,10 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
         { id: 2, name: "Y" },
       ],
     });
+    vi.mocked(readersApi.checkDuplicateReadersApi).mockResolvedValue({
+      items: [],
+      total: 0,
+    });
   });
 
   it("MH04 renders BM3 list, gates action buttons, runs 5 AND filters, and prints BM3", async () => {
@@ -91,6 +96,8 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
           full_name: "Ngô Kinh",
           reader_type_id: 1,
           reader_type_name: "X",
+          birth_date: "1978-09-27",
+          email: "nmkhang@yahoo.com",
           card_expiry_date: "2027-04-22",
           total_debt: 5000,
         },
@@ -99,6 +106,8 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
           full_name: "Trần Lan",
           reader_type_id: 2,
           reader_type_name: "Y",
+          birth_date: "1996-08-14",
+          email: "lan.tran@example.com",
           card_expiry_date: "2025-01-01",
           total_debt: 0,
         },
@@ -110,6 +119,9 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent("Ngô Kinh");
     });
+    expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent(
+      "27/09/1978 · nmkhang@yahoo.com"
+    );
 
     // Debt-aware fine button gating: reader 1 (debt 5.000) enabled, reader 2 (debt 0) disabled.
     expect(screen.getByTestId("butThuPhat-1")).not.toBeDisabled();
@@ -351,6 +363,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
           id: 10,
           full_name: "Nguyễn Văn A",
           birth_date: "1998-05-10",
+          email: "vana10@example.com",
           card_created_date: "2025-01-01",
           card_expiry_date: "2027-01-01",
           total_debt: 0,
@@ -359,6 +372,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
           id: 11,
           full_name: "Nguyễn Văn A",
           birth_date: "1995-03-02",
+          email: "vana11@example.com",
           card_created_date: "2025-01-01",
           card_expiry_date: "2025-07-01",
           total_debt: 0,
@@ -403,6 +417,12 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("optDocGia-10")).toBeInTheDocument();
     });
+    expect(screen.getByTestId("optDocGia-10")).toHaveTextContent(
+      "10/05/1998 · vana10@example.com"
+    );
+    expect(screen.getByTestId("optDocGia-11")).toHaveTextContent(
+      "02/03/1995 · vana11@example.com"
+    );
     expect(screen.getByTestId("butGiaHan")).toBeDisabled();
 
     // Pick reader 10 from suggestion dropdown.
@@ -736,6 +756,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
           id: 10,
           full_name: nfcName,
           birth_date: "1998-05-10",
+          email: "vana10@example.com",
           card_created_date: "2025-01-01",
           card_expiry_date: "2025-07-01",
           total_debt: 0,
@@ -768,5 +789,86 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       expect(readersApi.lookupReadersApi).toHaveBeenCalledWith("10");
       expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent(nfcName);
     });
+  });
+
+  it("MH05 warns via AlertDialog when duplicate reader is detected, supports cancel and confirm", async () => {
+    vi.mocked(readersApi.checkDuplicateReadersApi).mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          id: 5,
+          full_name: "Ngô Kinh",
+          reader_type_name: "X",
+          birth_date: "1978-09-27",
+          email: "nmkhang@yahoo.com",
+          card_expiry_date: "2026-04-22",
+          matched_email: true,
+          matched_name_and_birth_date: true,
+        },
+      ],
+    });
+    vi.mocked(readersApi.createReaderApi).mockResolvedValue({
+      id: 102,
+      full_name: "Ngô Kinh",
+      reader_type_id: 1,
+      reader_type_name: "X",
+      birth_date: "1978-09-27",
+      address: "98 Yên Đỗ",
+      email: "nmkhang@yahoo.com",
+      card_created_date: "2004-10-22",
+      card_expiry_date: "2005-04-22",
+      total_debt: 0,
+    });
+
+    renderAt("/readers/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cboLoaiDocGia")).toHaveTextContent("X");
+    });
+
+    fireEvent.change(screen.getByTestId("txtHoTen"), { target: { value: "Ngô Kinh" } });
+    fireEvent.change(screen.getByTestId("cboLoaiDocGia"), { target: { value: "1" } });
+    fireEvent.change(screen.getByTestId("dtpNgaySinh"), {
+      target: { value: "27/09/1978" },
+    });
+    fireEvent.change(screen.getByTestId("dtpNgayLapThe"), {
+      target: { value: "22/10/2004" },
+    });
+    fireEvent.change(screen.getByTestId("txtDiaChi"), { target: { value: "98 Yên Đỗ" } });
+    fireEvent.change(screen.getByTestId("txtEmail"), {
+      target: { value: "nmkhang@yahoo.com" },
+    });
+
+    fireEvent.click(screen.getByTestId("butLapThe"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgCanhBaoTrungDocGia")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("dlgCanhBaoTrungDocGia")).toHaveTextContent("#5");
+    expect(screen.getByTestId("dlgCanhBaoTrungDocGia")).toHaveTextContent(
+      "Trùng họ tên, ngày sinh & email"
+    );
+    expect(readersApi.createReaderApi).not.toHaveBeenCalled();
+
+    // Canceling closes modal, preserves form values, and skips POST.
+    fireEvent.click(screen.getByTestId("butHuyTrungDocGia"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgCanhBaoTrungDocGia")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("txtHoTen")).toHaveValue("Ngô Kinh");
+    expect(readersApi.createReaderApi).not.toHaveBeenCalled();
+
+    // Submitting again and confirming creates the reader and locks the form.
+    fireEvent.click(screen.getByTestId("butLapThe"));
+    await waitFor(() => {
+      expect(screen.getByTestId("butXacNhanLapTheTrung")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butXacNhanLapTheTrung"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblMaDocGia")).toHaveTextContent("102");
+    });
+    expect(readersApi.createReaderApi).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("butLapThe")).toBeDisabled();
   });
 });

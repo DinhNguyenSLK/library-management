@@ -863,3 +863,171 @@ async def test_concurrent_card_renewals_detect_stale_confirmation_409(
             assert len(slips) == 1
     finally:
         await engine.dispose()
+
+
+async def test_check_duplicate_readers_and_disambiguation_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify `POST /readers/check-duplicate` RBAC/matching and `birth_date`/`email` fields."""
+    today = get_today()
+    birth_date = date(today.year - 24, 3, 15).isoformat()
+    created_date = today.isoformat()
+
+    # Unauthenticated check-duplicate is rejected with 401.
+    assert (
+        await client.post(
+            "/api/v1/readers/check-duplicate",
+            json={
+                "full_name": "Nguyễn Văn An",
+                "birth_date": birth_date,
+                "email": "an.nguyen@example.com",
+            },
+        )
+    ).status_code == 401
+
+    # YC2-only user lacks YC1 (CREATE_READER) -> 403.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc2_dup_check",
+        group_name="Chỉ gia hạn trùng",
+        function_ids=[FunctionId.RENEW_READER],
+    )
+    assert (
+        await client.post(
+            "/api/v1/readers/check-duplicate",
+            json={
+                "full_name": "Nguyễn Văn An",
+                "birth_date": birth_date,
+                "email": "an.nguyen@example.com",
+            },
+        )
+    ).status_code == 403
+
+    # YC1-only user can call check-duplicate and create readers.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc1_dup_check",
+        group_name="Chỉ lập thẻ trùng",
+        function_ids=[FunctionId.CREATE_READER],
+    )
+    empty_res = await client.post(
+        "/api/v1/readers/check-duplicate",
+        json={
+            "full_name": "Nguyễn Văn An",
+            "birth_date": birth_date,
+            "email": "an.nguyen@example.com",
+        },
+    )
+    assert empty_res.status_code == 200
+    assert empty_res.json() == {"items": [], "total": 0}
+
+    first_res = await client.post(
+        "/api/v1/readers",
+        json={
+            "full_name": "Nguyễn Văn An",
+            "reader_type_id": 1,
+            "birth_date": birth_date,
+            "address": "123 Lý Thường Kiệt",
+            "email": "an.nguyen@example.com",
+            "card_created_date": created_date,
+        },
+    )
+    assert first_res.status_code == 201
+    first_id = first_res.json()["id"]
+
+    # Case-insensitive match on both email and (full_name + birth_date).
+    both_res = await client.post(
+        "/api/v1/readers/check-duplicate",
+        json={
+            "full_name": "  nguyễn văn an  ",
+            "birth_date": birth_date,
+            "email": "AN.NGUYEN@EXAMPLE.COM",
+        },
+    )
+    assert both_res.status_code == 200
+    both_data = both_res.json()
+    assert both_data["total"] == 1
+    assert both_data["items"][0]["id"] == first_id
+    assert both_data["items"][0]["matched_email"] is True
+    assert both_data["items"][0]["matched_name_and_birth_date"] is True
+
+    # Match on email only.
+    email_only_res = await client.post(
+        "/api/v1/readers/check-duplicate",
+        json={
+            "full_name": "Trần Thị Bình",
+            "birth_date": date(today.year - 26, 7, 20).isoformat(),
+            "email": "an.nguyen@example.com",
+        },
+    )
+    assert email_only_res.status_code == 200
+    email_only_items = email_only_res.json()["items"]
+    assert len(email_only_items) == 1
+    assert email_only_items[0]["matched_email"] is True
+    assert email_only_items[0]["matched_name_and_birth_date"] is False
+
+    # Match on (full_name + birth_date) only.
+    identity_only_res = await client.post(
+        "/api/v1/readers/check-duplicate",
+        json={
+            "full_name": "Nguyễn Văn An",
+            "birth_date": birth_date,
+            "email": "an.other@example.com",
+        },
+    )
+    assert identity_only_res.status_code == 200
+    identity_items = identity_only_res.json()["items"]
+    assert len(identity_items) == 1
+    assert identity_items[0]["matched_email"] is False
+    assert identity_items[0]["matched_name_and_birth_date"] is True
+
+    # Different birth date and different email -> no duplicate warning even with same name.
+    no_dup_res = await client.post(
+        "/api/v1/readers/check-duplicate",
+        json={
+            "full_name": "Nguyễn Văn An",
+            "birth_date": date(today.year - 25, 3, 15).isoformat(),
+            "email": "an.different@example.com",
+        },
+    )
+    assert no_dup_res.status_code == 200
+    assert no_dup_res.json() == {"items": [], "total": 0}
+
+    # Soft-warning model: creating the identical reader via POST /readers still succeeds.
+    second_res = await client.post(
+        "/api/v1/readers",
+        json={
+            "full_name": "Nguyễn Văn An",
+            "reader_type_id": 1,
+            "birth_date": birth_date,
+            "address": "123 Lý Thường Kiệt",
+            "email": "an.nguyen@example.com",
+            "card_created_date": created_date,
+        },
+    )
+    assert second_res.status_code == 201
+    second_id = second_res.json()["id"]
+    assert second_id != first_id
+
+    # Admin verifies GET /readers (MH04) and GET /readers/lookup include birth_date & email.
+    await _login_admin(client)
+    list_res = await client.get("/api/v1/readers", params={"full_name": "Nguyễn Văn An"})
+    assert list_res.status_code == 200
+    list_items = list_res.json()["items"]
+    assert len(list_items) == 2
+    assert all(
+        item["birth_date"] == birth_date and item["email"] == "an.nguyen@example.com"
+        for item in list_items
+    )
+
+    lookup_res = await client.get("/api/v1/readers/lookup", params={"q": "Nguyễn Văn An"})
+    assert lookup_res.status_code == 200
+    lookup_items = lookup_res.json()["items"]
+    assert len(lookup_items) == 2
+    assert all(
+        item["birth_date"] == birth_date and item["email"] == "an.nguyen@example.com"
+        for item in lookup_items
+    )

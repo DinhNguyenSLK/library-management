@@ -13,6 +13,8 @@ from app.schemas.readers import (
     DebtStatusFilter,
     ReaderCreateRequest,
     ReaderDetailResponse,
+    ReaderDuplicateCheckRequest,
+    ReaderDuplicateCheckResponse,
     ReaderListResponse,
     ReaderLookupListResponse,
     ReaderResponse,
@@ -64,6 +66,16 @@ async def lookup_readers(
 ) -> ReaderLookupListResponse:
     """Lookup readers by exact `MaDocGia` or substring `HoTen` (MH08/13/14/16)."""
     return await readers_service.lookup_readers(db, q=q)
+
+
+@router.post("/check-duplicate", response_model=ReaderDuplicateCheckResponse)
+async def check_duplicate_readers(
+    payload: ReaderDuplicateCheckRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.CREATE_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> ReaderDuplicateCheckResponse:
+    """Check existing readers matching email or full name + birth date before creation (MH05)."""
+    return await readers_service.check_duplicate_readers(db, payload)
 
 
 @router.post(

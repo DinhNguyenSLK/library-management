@@ -628,14 +628,18 @@ export function RenewReaderCardPage() {
                         className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#ECF6F2]/75 cursor-pointer"
                         onClick={() => void loadReaderContext(item.id, renewalDateText)}
                       >
-                        <span className="font-medium text-slate-900">
-                          <span className="font-mono text-[#2D7A62] tabular-nums">
-                            #{item.id}
-                          </span>{" "}
-                          – {item.full_name}
-                        </span>
+                        <div className="flex flex-col">
+                          <span className="font-medium text-slate-900">
+                            <span className="font-mono text-[#2D7A62] tabular-nums">
+                              #{item.id}
+                            </span>{" "}
+                            – {item.full_name}
+                          </span>
+                          <span className="text-xs text-slate-500 tabular-nums">
+                            {formatDateVN(item.birth_date)} · {item.email}
+                          </span>
+                        </div>
                         <span className="text-xs text-slate-600 tabular-nums">
-                          {r.birthDateLabel}: {formatDateVN(item.birth_date)} ·{" "}
                           {r.cardExpiryDateLabel}: {formatDateVN(item.card_expiry_date)}
                         </span>
                       </button>

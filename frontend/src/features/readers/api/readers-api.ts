@@ -17,6 +17,8 @@ export interface ReaderSummary {
   full_name: string;
   reader_type_id: number;
   reader_type_name: string;
+  birth_date: string;
+  email: string;
   card_expiry_date: string;
   total_debt: number;
 }
@@ -30,6 +32,7 @@ export interface ReaderLookupItem {
   id: number;
   full_name: string;
   birth_date: string;
+  email: string;
   card_created_date: string;
   card_expiry_date: string;
   total_debt: number;
@@ -71,6 +74,28 @@ export interface ReaderCreatePayload {
   address: string;
   email: string;
   card_created_date: string;
+}
+
+export interface ReaderDuplicateCheckPayload {
+  full_name: string;
+  birth_date: string;
+  email: string;
+}
+
+export interface ReaderDuplicateMatch {
+  id: number;
+  full_name: string;
+  reader_type_name: string;
+  birth_date: string;
+  email: string;
+  card_expiry_date: string;
+  matched_email: boolean;
+  matched_name_and_birth_date: boolean;
+}
+
+export interface ReaderDuplicateCheckResponse {
+  items: ReaderDuplicateMatch[];
+  total: number;
 }
 
 export interface ReaderUpdatePayload {
@@ -159,6 +184,15 @@ export function lookupReadersApi(q: string): Promise<ReaderLookupListResponse> {
   params.set("q", normalizeTrimmedText(q));
   return apiRequest<ReaderLookupListResponse>(`/readers/lookup?${params.toString()}`, {
     method: "GET",
+  });
+}
+
+export function checkDuplicateReadersApi(
+  payload: ReaderDuplicateCheckPayload
+): Promise<ReaderDuplicateCheckResponse> {
+  return apiRequest<ReaderDuplicateCheckResponse>("/readers/check-duplicate", {
+    method: "POST",
+    body: payload,
   });
 }
 

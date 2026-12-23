@@ -7,7 +7,7 @@ from decimal import Decimal
 from dateutil.relativedelta import relativedelta
 from email_validator import EmailNotValidError, validate_email
 from fastapi import status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +41,9 @@ from app.schemas.readers import (
     DebtStatusFilter,
     ReaderCreateRequest,
     ReaderDetailResponse,
+    ReaderDuplicateCheckRequest,
+    ReaderDuplicateCheckResponse,
+    ReaderDuplicateMatchResponse,
     ReaderListResponse,
     ReaderLookupItemResponse,
     ReaderLookupListResponse,
@@ -58,6 +61,7 @@ from app.services.settings_service import get_settings_map
 
 _DIGITS_ONLY_PATTERN = re.compile(r"^(?:DG)?([0-9]+)$", re.IGNORECASE | re.ASCII)
 _LOOKUP_LIMIT = 50
+_DUPLICATE_CHECK_LIMIT = 10
 
 
 def calculate_completed_age(birth_date: date, reference_date: date) -> int:
@@ -269,6 +273,8 @@ async def search_readers(
             full_name=reader.full_name,
             reader_type_id=reader.reader_type_id,
             reader_type_name=type_name,
+            birth_date=reader.birth_date,
+            email=reader.email,
             card_expiry_date=reader.card_expiry_date,
             total_debt=int(reader.total_debt),
         )
@@ -304,6 +310,7 @@ async def lookup_readers(db: AsyncSession, *, q: str) -> ReaderLookupListRespons
                 id=reader.id,
                 full_name=reader.full_name,
                 birth_date=reader.birth_date,
+                email=reader.email,
                 card_created_date=reader.card_created_date,
                 card_expiry_date=reader.card_expiry_date,
                 total_debt=int(reader.total_debt),
@@ -311,6 +318,55 @@ async def lookup_readers(db: AsyncSession, *, q: str) -> ReaderLookupListRespons
             for reader in rows
         ]
     )
+
+
+async def check_duplicate_readers(
+    db: AsyncSession,
+    payload: ReaderDuplicateCheckRequest,
+) -> ReaderDuplicateCheckResponse:
+    """Find existing readers sharing normalized email or (full name + birth date) (MH05)."""
+    full_name = _normalize_full_name(payload.full_name)
+    email = _normalize_email(payload.email)
+    full_name_lower = full_name.lower()
+    email_lower = email.lower()
+
+    match_condition = or_(
+        func.lower(Reader.email) == email_lower,
+        (func.lower(Reader.full_name) == full_name_lower)
+        & (Reader.birth_date == payload.birth_date),
+    )
+
+    total = int(
+        (await db.scalar(select(func.count()).select_from(Reader).where(match_condition))) or 0
+    )
+    if total == 0:
+        return ReaderDuplicateCheckResponse(items=[], total=0)
+
+    stmt = (
+        select(Reader, ReaderType.name)
+        .join(ReaderType, Reader.reader_type_id == ReaderType.id)
+        .where(match_condition)
+        .order_by(Reader.id.asc())
+        .limit(_DUPLICATE_CHECK_LIMIT)
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        ReaderDuplicateMatchResponse(
+            id=reader.id,
+            full_name=reader.full_name,
+            reader_type_name=type_name,
+            birth_date=reader.birth_date,
+            email=reader.email,
+            card_expiry_date=reader.card_expiry_date,
+            matched_email=reader.email.lower() == email_lower,
+            matched_name_and_birth_date=(
+                reader.full_name.lower() == full_name_lower
+                and reader.birth_date == payload.birth_date
+            ),
+        )
+        for reader, type_name in rows
+    ]
+    return ReaderDuplicateCheckResponse(items=items, total=total)
 
 
 async def create_reader(db: AsyncSession, payload: ReaderCreateRequest) -> ReaderResponse:

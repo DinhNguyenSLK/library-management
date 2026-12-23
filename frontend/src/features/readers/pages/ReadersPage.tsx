@@ -406,7 +406,7 @@ export function ReadersPage() {
                     {UI_STRINGS.common.stt}
                   </TableHead>
                   <TableHead className="w-20 px-3">{r.colReaderId}</TableHead>
-                  <TableHead className="min-w-[172px] px-3">{r.colFullName}</TableHead>
+                  <TableHead className="min-w-[200px] px-3">{r.colFullName}</TableHead>
                   <TableHead className="w-20 px-3 text-center">{r.colReaderType}</TableHead>
                   <TableHead className="w-40 px-3">{r.colExpiryDate}</TableHead>
                   <TableHead className="w-28 px-3 text-right">{r.colTotalDebt}</TableHead>
@@ -440,8 +440,13 @@ export function ReadersPage() {
                         <TableCell className="px-3 tabular-nums text-sm font-medium text-slate-700">
                           {reader.id}
                         </TableCell>
-                        <TableCell className="min-w-[172px] px-3 font-medium text-slate-900">
-                          {reader.full_name}
+                        <TableCell className="min-w-[200px] px-3">
+                          <div className="font-medium text-slate-900">
+                            {reader.full_name}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                            {formatDateVN(reader.birth_date)} · {reader.email}
+                          </div>
                         </TableCell>
                         <TableCell className="px-3 text-center">
                           <Badge variant="secondary">{reader.reader_type_name}</Badge>

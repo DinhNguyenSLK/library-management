@@ -498,6 +498,8 @@ describe("Phase 7 Parity Suite — Circulation Wire Contract, All 36 Screens, 11
               full_name: "Ngô Kinh",
               reader_type_id: 1,
               reader_type_name: "X",
+              birth_date: "1978-09-27",
+              email: "nmkhang@yahoo.com",
               card_expiry_date: "2005-04-22",
               total_debt: 4000,
             },

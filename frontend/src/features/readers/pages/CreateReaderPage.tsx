@@ -4,6 +4,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Printer, RotateCcw, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
@@ -14,8 +23,11 @@ import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
+  checkDuplicateReadersApi,
   createReaderApi,
   READERS_QUERY_KEY,
+  type ReaderCreatePayload,
+  type ReaderDuplicateMatch,
   type ReaderRecord,
 } from "@/features/readers/api/readers-api";
 import { ReaderCardPrintBM1 } from "@/features/readers/components/ReaderPrintTemplates";
@@ -30,10 +42,17 @@ import {
   addMonthsClamped,
   calculateCompletedAge,
   formatDateVN,
+  formatIntegerVN,
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
 import { isValidEmail, normalizeTrimmedText } from "@/lib/validation";
+
+interface DuplicateReaderModalState {
+  payload: ReaderCreatePayload;
+  matches: ReaderDuplicateMatch[];
+  total: number;
+}
 
 /**
  * MH05 — Create Reader Card ("Màn hình Lập thẻ độc giả", BM1, "QĐ1", Tables 5.10–5.11).
@@ -66,6 +85,9 @@ export function CreateReaderPage() {
   const [cardCreatedText, setCardCreatedText] = useState(() => formatDateVN(todayIso));
 
   const [savedReader, setSavedReader] = useState<ReaderRecord | null>(null);
+  const [duplicateModal, setDuplicateModal] = useState<DuplicateReaderModalState | null>(
+    null
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -185,6 +207,27 @@ export function CreateReaderPage() {
     }
   }
 
+  async function executeCreateReader(payload: ReaderCreatePayload) {
+    const created = await createReaderApi(payload);
+
+    setFullName(created.full_name);
+    setAddress(created.address);
+    setEmail(created.email);
+    setSavedReader(created);
+    setFeedback({
+      type: "success",
+      message: r.createSuccessMessage(
+        created.id,
+        formatDateVN(created.card_expiry_date)
+      ),
+    });
+
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
+    ]);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isSubmitting || isLocked || isMetadataLoading || metadataError || !settings) {
@@ -251,35 +294,35 @@ export function CreateReaderPage() {
       return;
     }
 
+    const payload: ReaderCreatePayload = {
+      full_name: trimmedName,
+      reader_type_id: Number(readerTypeId),
+      birth_date: birthIso,
+      address: trimmedAddress,
+      email: trimmedEmail,
+      card_created_date: createdIso,
+    };
+
     setIsSubmitting(true);
     setFeedback(null);
 
     try {
-      const created = await createReaderApi({
-        full_name: trimmedName,
-        reader_type_id: Number(readerTypeId),
-        birth_date: birthIso,
-        address: trimmedAddress,
-        email: trimmedEmail,
-        card_created_date: createdIso,
+      const duplicateCheck = await checkDuplicateReadersApi({
+        full_name: payload.full_name,
+        birth_date: payload.birth_date,
+        email: payload.email,
       });
 
-      setFullName(created.full_name);
-      setAddress(created.address);
-      setEmail(created.email);
-      setSavedReader(created);
-      setFeedback({
-        type: "success",
-        message: r.createSuccessMessage(
-          created.id,
-          formatDateVN(created.card_expiry_date)
-        ),
-      });
+      if (duplicateCheck.items.length > 0) {
+        setDuplicateModal({
+          payload,
+          matches: duplicateCheck.items,
+          total: duplicateCheck.total,
+        });
+        return;
+      }
 
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
-      ]);
+      await executeCreateReader(payload);
     } catch (err) {
       setFeedback({
         type: "error",
@@ -291,6 +334,42 @@ export function CreateReaderPage() {
     }
   }
 
+  function handleCancelDuplicateModal() {
+    setDuplicateModal(null);
+  }
+
+  async function handleConfirmDuplicateModal() {
+    if (!duplicateModal || isSubmitting || isLocked) {
+      return;
+    }
+    const pendingPayload = duplicateModal.payload;
+    setDuplicateModal(null);
+    setIsSubmitting(true);
+    setFeedback(null);
+
+    try {
+      await executeCreateReader(pendingPayload);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function getDuplicateMatchLabel(match: ReaderDuplicateMatch): string {
+    if (match.matched_email && match.matched_name_and_birth_date) {
+      return r.duplicateMatchBoth;
+    }
+    if (match.matched_email) {
+      return r.duplicateMatchEmail;
+    }
+    return r.duplicateMatchNameBirth;
+  }
+
   function handleResetForm() {
     const freshToday = formatDateVN(getTodayIsoVN());
     setFullName("");
@@ -300,6 +379,7 @@ export function CreateReaderPage() {
     setEmail("");
     setCardCreatedText(freshToday);
     setSavedReader(null);
+    setDuplicateModal(null);
     setFeedback(null);
     setTimeout(() => {
       fullNameRef.current?.focus();
@@ -556,6 +636,93 @@ export function CreateReaderPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Duplicate Reader Confirmation Dialog (`dlgCanhBaoTrungDocGia`) */}
+      <AlertDialog
+        open={duplicateModal !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            handleCancelDuplicateModal();
+          }
+        }}
+      >
+        <AlertDialogContent
+          id="dlgCanhBaoTrungDocGia"
+          data-testid="dlgCanhBaoTrungDocGia"
+          className="max-w-lg print:hidden"
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{r.duplicateModalTitle}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {r.duplicateModalDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {duplicateModal ? (
+            <div className="space-y-2">
+              <ul
+                data-testid="lstDocGiaTrungLap"
+                className="max-h-56 divide-y divide-amber-200/80 overflow-y-auto rounded-lg border border-amber-200 bg-amber-50/75"
+              >
+                {duplicateModal.matches.map((match) => (
+                  <li key={match.id} className="space-y-1 px-3.5 py-2.5 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-slate-900">
+                        <span className="font-mono text-[#2D7A62] tabular-nums">
+                          #{match.id}
+                        </span>{" "}
+                        – {match.full_name}
+                      </span>
+                      <Badge variant="warning">
+                        {getDuplicateMatchLabel(match)}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-slate-700 tabular-nums">
+                      {r.birthDateLabel}: {formatDateVN(match.birth_date)} ·{" "}
+                      {match.email}
+                    </p>
+                    <p className="text-xs text-slate-600 tabular-nums">
+                      {r.readerTypeLabel}: {match.reader_type_name} ·{" "}
+                      {r.cardExpiryDateLabel}: {formatDateVN(match.card_expiry_date)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {duplicateModal.total > duplicateModal.matches.length ? (
+                <p className="text-xs font-medium text-amber-800">
+                  {r.duplicateMoreMatches(
+                    formatIntegerVN(
+                      duplicateModal.total - duplicateModal.matches.length
+                    )
+                  )}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <AlertDialogFooter>
+            <Button
+              id="butHuyTrungDocGia"
+              data-testid="butHuyTrungDocGia"
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={handleCancelDuplicateModal}
+            >
+              {r.duplicateCancelButton}
+            </Button>
+            <Button
+              id="butXacNhanLapTheTrung"
+              data-testid="butXacNhanLapTheTrung"
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => void handleConfirmDuplicateModal()}
+            >
+              {r.duplicateConfirmButton}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Browser Print View (BM1 — Reader Card) */}
       <ReaderCardPrintBM1 reader={savedReader} />

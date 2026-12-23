@@ -254,6 +254,16 @@ export const UI_STRINGS = {
     createSuccessMessage: (id: number, expiryVN: string) =>
       `Lập thẻ độc giả thành công (Mã độc giả: ${id}, Ngày hết hạn: ${expiryVN})`,
     bm1PrintTitle: "Thẻ Độc Giả",
+    duplicateModalTitle: "Phát hiện độc giả có thông tin trùng khớp",
+    duplicateModalDescription:
+      "Hệ thống tìm thấy độc giả đã tồn tại có trùng email hoặc họ tên và ngày sinh. Vui lòng kiểm tra để tránh lập trùng thẻ, hoặc xác nhận nếu đây là độc giả khác.",
+    duplicateMatchBoth: "Trùng họ tên, ngày sinh & email",
+    duplicateMatchEmail: "Trùng email",
+    duplicateMatchNameBirth: "Trùng họ tên & ngày sinh",
+    duplicateMoreMatches: (remaining: string) =>
+      `Và còn ${remaining} độc giả trùng khớp khác.`,
+    duplicateCancelButton: "Quay lại kiểm tra",
+    duplicateConfirmButton: "Vẫn lập thẻ mới",
 
     // MH06 — Edit Reader Info ("QĐ1")
     editTitle: "Sửa thông tin độc giả",
