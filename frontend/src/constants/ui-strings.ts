@@ -290,7 +290,7 @@ export const UI_STRINGS = {
     renewTitle: "Gia hạn thẻ độc giả",
     renewSubtitle: "Lập phiếu gia hạn thẻ theo biểu mẫu BM2 và qui định QĐ2",
     lookupLabel: "Tìm độc giả (Mã độc giả hoặc Họ tên)",
-    lookupPlaceholder: "Nhập mã độc giả hoặc họ tên rồi bấm Tìm...",
+    lookupPlaceholder: "Nhập mã độc giả hoặc họ tên để lọc gợi ý...",
     lookupButton: "Tìm độc giả",
     lookupLoading: "Đang tìm...",
     lookupDisambiguateHint:
@@ -497,7 +497,7 @@ export const UI_STRINGS = {
   circulation: {
     // Shared Reader Lookup Labels
     lookupLabel: "Tìm độc giả (Mã độc giả hoặc Họ tên)",
-    lookupPlaceholder: "Nhập mã độc giả hoặc họ tên rồi bấm Tìm...",
+    lookupPlaceholder: "Nhập mã độc giả hoặc họ tên để lọc gợi ý...",
     lookupButton: "Tìm độc giả",
     lookupLoading: "Đang tìm...",
     lookupDisambiguateHint:

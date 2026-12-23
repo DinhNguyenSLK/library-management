@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CalendarClock,
@@ -55,6 +55,8 @@ import {
   READER_ID_PREFIXES,
 } from "@/lib/validation";
 
+const FILTER_DEBOUNCE_MS = 250;
+
 /**
  * MH04 — Search Readers ("Màn hình Tra cứu độc giả", BM3, Tables 5.8–5.9).
  */
@@ -87,8 +89,66 @@ export function ReadersPage() {
   const readersQuery = useQuery({
     queryKey: [...READERS_QUERY_KEY, activeFilters],
     queryFn: () => searchReadersApi(activeFilters),
+    placeholderData: keepPreviousData,
     retry: false,
   });
+
+  // Realtime debounced filtering: updates BM3 results automatically while preserving `butTimKiem`.
+  useEffect(() => {
+    const trimmedId = normalizeTrimmedText(readerIdInput);
+    let parsedId: number | undefined;
+    if (trimmedId) {
+      const validId = parsePrefixedPositiveIntId(trimmedId, READER_ID_PREFIXES);
+      if (validId === null) {
+        return;
+      }
+      parsedId = validId;
+    }
+
+    const trimmedName = normalizeTrimmedText(fullNameInput);
+    if (trimmedName.length > 100) {
+      return;
+    }
+
+    const nextFilters: ReaderSearchParams = {};
+    if (parsedId !== undefined) {
+      nextFilters.reader_id = parsedId;
+    }
+    if (trimmedName) {
+      nextFilters.full_name = trimmedName;
+    }
+    if (readerTypeInput) {
+      nextFilters.reader_type_id = Number(readerTypeInput);
+    }
+    if (cardStatusInput) {
+      nextFilters.card_status = cardStatusInput;
+    }
+    if (debtStatusInput) {
+      nextFilters.debt_status = debtStatusInput;
+    }
+
+    if (JSON.stringify(nextFilters) === JSON.stringify(activeFilters)) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setValidationError(null);
+      setFlash(null);
+      setActiveFilters(nextFilters);
+    }, FILTER_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [
+    activeFilters,
+    cardStatusInput,
+    debtStatusInput,
+    fullNameInput,
+    readerIdInput,
+    readerTypeInput,
+    setFlash,
+  ]);
 
   const readerTypes = readerTypesQuery.data?.items ?? [];
   const readers = readersQuery.data?.items ?? [];
@@ -121,9 +181,6 @@ export function ReadersPage() {
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isQuerying) {
-      return;
-    }
 
     const trimmedId = normalizeTrimmedText(readerIdInput);
     let parsedId: number | undefined;
@@ -166,7 +223,7 @@ export function ReadersPage() {
       JSON.stringify(nextFilters) !== JSON.stringify(activeFilters);
     if (filtersChanged) {
       setActiveFilters(nextFilters);
-    } else {
+    } else if (!isQuerying) {
       void readersQuery.refetch();
     }
   }

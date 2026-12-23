@@ -44,6 +44,7 @@ import {
   READERS_QUERY_KEY,
   type ReaderLookupItem,
 } from "@/features/readers/api/readers-api";
+import { useReaderLiveLookup } from "@/features/readers/hooks/use-reader-live-lookup";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -129,6 +130,12 @@ export function CreateBorrowSlipPage() {
 
   const isLocked = savedSlip !== null;
   const settings = settingsQuery.data;
+
+  const { cancelPendingLookup } = useReaderLiveLookup({
+    query: searchInput,
+    enabled: !isLocked && !isSubmitting && context === null,
+    onResults: setSuggestions,
+  });
 
   const activeParams = useMemo(() => {
     if (context) {
@@ -338,6 +345,7 @@ export function CreateBorrowSlipPage() {
 
   const loadReaderContext = useCallback(
     async (readerId: number) => {
+      cancelPendingLookup();
       setIsLookingUpReader(true);
       try {
         const fetched = await getBorrowContextApi(readerId);
@@ -377,13 +385,14 @@ export function CreateBorrowSlipPage() {
         setIsLookingUpReader(false);
       }
     },
-    [borrowDateText, evaluateContextMessage, rows]
+    [borrowDateText, cancelPendingLookup, evaluateContextMessage, rows]
   );
 
   async function handleLookupReader() {
     if (isLocked || isLookingUpReader || isSubmitting) {
       return;
     }
+    cancelPendingLookup(searchInput);
     const normalizedQuery = normalizeReaderLookupQuery(searchInput);
     if (!normalizedQuery) {
       lastLoadedReaderIdRef.current = null;
@@ -740,6 +749,9 @@ export function CreateBorrowSlipPage() {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       void handleLookupReader();
+                    } else if (e.key === "Escape") {
+                      cancelPendingLookup(searchInput);
+                      setSuggestions([]);
                     }
                   }}
                 />
@@ -757,7 +769,7 @@ export function CreateBorrowSlipPage() {
                 </Button>
               </div>
 
-              {suggestions.length > 1 && !isLocked ? (
+              {suggestions.length > 0 && !context && !isLocked ? (
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"

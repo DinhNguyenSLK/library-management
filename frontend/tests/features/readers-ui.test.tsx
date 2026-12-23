@@ -871,4 +871,98 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     expect(readersApi.createReaderApi).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("butLapThe")).toBeDisabled();
   });
+
+  it("MH04 filters table in realtime while typing and MH08 previews lookup suggestions without clicking Search", async () => {
+    vi.mocked(readersApi.searchReadersApi).mockImplementation(async (filters = {}) => {
+      const allReaders: readersApi.ReaderSummary[] = [
+        {
+          id: 1,
+          full_name: "Nguyễn Văn An",
+          reader_type_id: 1,
+          reader_type_name: "X",
+          birth_date: "1998-05-10",
+          email: "an.nguyen@example.com",
+          card_expiry_date: "2027-04-22",
+          total_debt: 0,
+        },
+        {
+          id: 2,
+          full_name: "Trần Thị Lan",
+          reader_type_id: 2,
+          reader_type_name: "Y",
+          birth_date: "1996-08-14",
+          email: "lan.tran@example.com",
+          card_expiry_date: "2027-01-01",
+          total_debt: 0,
+        },
+      ];
+      const keyword = filters.full_name?.toLowerCase() ?? "";
+      const filtered = keyword
+        ? allReaders.filter((item) => item.full_name.toLowerCase().includes(keyword))
+        : allReaders;
+      return { total: filtered.length, items: filtered };
+    });
+
+    const mh04 = renderAt("/readers");
+    await waitFor(() => {
+      expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent("Trần Thị Lan");
+    });
+
+    // Typing "Nguyễn" filters the MH04 table automatically after debounce without clicking butTimKiem.
+    fireEvent.change(screen.getByTestId("txtHoTen"), { target: { value: "Nguyễn" } });
+    await waitFor(() => {
+      expect(readersApi.searchReadersApi).toHaveBeenLastCalledWith({
+        full_name: "Nguyễn",
+      });
+      expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent("Nguyễn Văn An");
+      expect(screen.getByTestId("tblDanhSachDocGia")).not.toHaveTextContent(
+        "Trần Thị Lan"
+      );
+    });
+    mh04.unmount();
+
+    // Typing "Nguyễn" on MH08 previews even a single matching reader in realtime.
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          full_name: "Nguyễn Văn An",
+          birth_date: "1998-05-10",
+          email: "an.nguyen@example.com",
+          card_created_date: "2025-01-01",
+          card_expiry_date: "2027-04-22",
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(readersApi.getRenewalContextApi).mockResolvedValue({
+      reader: {
+        id: 1,
+        full_name: "Nguyễn Văn An",
+        birth_date: "1998-05-10",
+        card_created_date: "2025-01-01",
+        card_expiry_date: "2027-04-22",
+      },
+      last_renewal_date: null,
+      params: { min_age: 18, max_age: 55, card_validity_months: 6 },
+    });
+
+    renderAt("/readers/renew");
+    const lookupInput = await screen.findByTestId("cboTimDocGia");
+    fireEvent.change(lookupInput, { target: { value: "Nguyễn" } });
+
+    await waitFor(() => {
+      expect(readersApi.lookupReadersApi).toHaveBeenCalledWith("Nguyễn");
+      expect(screen.getByTestId("optDocGia-1")).toHaveTextContent(
+        "10/05/1998 · an.nguyen@example.com"
+      );
+    });
+
+    // Clicking the live suggestion loads reader context and hides the dropdown.
+    fireEvent.click(screen.getByTestId("optDocGia-1"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent("Nguyễn Văn An");
+      expect(screen.queryByTestId("lstGoiYDocGia")).not.toBeInTheDocument();
+    });
+  });
 });

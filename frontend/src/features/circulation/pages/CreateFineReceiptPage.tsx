@@ -30,6 +30,7 @@ import {
   READERS_QUERY_KEY,
   type ReaderLookupItem,
 } from "@/features/readers/api/readers-api";
+import { useReaderLiveLookup } from "@/features/readers/hooks/use-reader-live-lookup";
 import { ApiError } from "@/lib/api-client";
 import {
   formatCurrencyVND,
@@ -77,8 +78,15 @@ export function CreateFineReceiptPage() {
   const fromSource = searchParams.get("from");
   const initialReaderIdParam = searchParams.get("readerId");
 
+  const { cancelPendingLookup } = useReaderLiveLookup({
+    query: searchInput,
+    enabled: !isLocked && !isSubmitting && context === null,
+    onResults: setSuggestions,
+  });
+
   const loadFineContext = useCallback(
     async (readerId: number) => {
+      cancelPendingLookup();
       setIsLookingUp(true);
       try {
         const fetched = await getFineContextApi(readerId);
@@ -108,7 +116,7 @@ export function CreateFineReceiptPage() {
         setIsLookingUp(false);
       }
     },
-    [c.fineNoDebtMessage]
+    [c.fineNoDebtMessage, cancelPendingLookup]
   );
 
   // Auto-load `?readerId=:id` when opened from MH04 or MH14 (Table 5.33 #1).
@@ -175,6 +183,7 @@ export function CreateFineReceiptPage() {
     if (isLocked || isLookingUp || isSubmitting) {
       return;
     }
+    cancelPendingLookup(searchInput);
     const normalizedQuery = normalizeReaderLookupQuery(searchInput);
     if (!normalizedQuery) {
       setContext(null);
@@ -408,6 +417,9 @@ export function CreateFineReceiptPage() {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       void handleLookupReader();
+                    } else if (e.key === "Escape") {
+                      cancelPendingLookup(searchInput);
+                      setSuggestions([]);
                     }
                   }}
                 />
@@ -425,7 +437,7 @@ export function CreateFineReceiptPage() {
                 </Button>
               </div>
 
-              {suggestions.length > 1 && !isLocked ? (
+              {suggestions.length > 0 && !context && !isLocked ? (
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"

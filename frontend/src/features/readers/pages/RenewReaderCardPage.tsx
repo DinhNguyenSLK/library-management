@@ -36,6 +36,7 @@ import {
   type RenewalCreatePayload,
   type RenewalSlipResponse,
 } from "@/features/readers/api/readers-api";
+import { useReaderLiveLookup } from "@/features/readers/hooks/use-reader-live-lookup";
 import { RenewalSlipPrintBM2 } from "@/features/readers/components/ReaderPrintTemplates";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
@@ -116,6 +117,12 @@ export function RenewReaderCardPage() {
 
   const isLocked = savedSlip !== null;
 
+  const { cancelPendingLookup } = useReaderLiveLookup({
+    query: searchInput,
+    enabled: !isLocked && !isSubmitting && context === null,
+    onResults: setSuggestions,
+  });
+
   const validateRenewalDateForContext = useCallback(
     (
       nextDateText: string,
@@ -172,6 +179,7 @@ export function RenewReaderCardPage() {
 
   const loadReaderContext = useCallback(
     async (readerId: number, currentDateText: string) => {
+      cancelPendingLookup();
       setIsLookingUp(true);
       try {
         const fetched = await getRenewalContextApi(readerId);
@@ -204,7 +212,7 @@ export function RenewReaderCardPage() {
         setIsLookingUp(false);
       }
     },
-    [validateRenewalDateForContext]
+    [cancelPendingLookup, validateRenewalDateForContext]
   );
 
   // Auto-load `?readerId=:id` when navigated from MH04 `butGiaHan` (Table 5.17 #1).
@@ -264,6 +272,7 @@ export function RenewReaderCardPage() {
       return;
     }
 
+    cancelPendingLookup(searchInput);
     const normalizedQuery = normalizeReaderLookupQuery(searchInput);
     if (!normalizedQuery) {
       setContext(null);
@@ -596,6 +605,9 @@ export function RenewReaderCardPage() {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       void handleLookupReader();
+                    } else if (e.key === "Escape") {
+                      cancelPendingLookup(searchInput);
+                      setSuggestions([]);
                     }
                   }}
                 />
@@ -613,8 +625,8 @@ export function RenewReaderCardPage() {
                 </Button>
               </div>
 
-              {/* Multi-match Suggestion Dropdown */}
-              {suggestions.length > 1 && !isLocked ? (
+              {/* Realtime & Multi-match Suggestion Dropdown */}
+              {suggestions.length > 0 && !context && !isLocked ? (
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"

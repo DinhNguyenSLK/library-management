@@ -53,6 +53,7 @@ import {
   READERS_QUERY_KEY,
   type ReaderLookupItem,
 } from "@/features/readers/api/readers-api";
+import { useReaderLiveLookup } from "@/features/readers/hooks/use-reader-live-lookup";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -166,6 +167,12 @@ export function CreateReturnSlipPage() {
 
   const isLocked = savedSlip !== null;
   const settings = settingsQuery.data;
+
+  const { cancelPendingLookup } = useReaderLiveLookup({
+    query: searchInput,
+    enabled: !isLocked && !isSubmitting && context === null,
+    onResults: setSuggestions,
+  });
 
   const activeParams = useMemo(() => {
     if (context) {
@@ -331,6 +338,7 @@ export function CreateReturnSlipPage() {
 
   const loadReaderContext = useCallback(
     async (readerId: number) => {
+      cancelPendingLookup();
       setIsLookingUp(true);
       try {
         clearReturnFlowState();
@@ -360,13 +368,14 @@ export function CreateReturnSlipPage() {
         setIsLookingUp(false);
       }
     },
-    [c.readerNoActiveLoans]
+    [c.readerNoActiveLoans, cancelPendingLookup]
   );
 
   async function handleLookupReader() {
     if (isLocked || isLookingUp || isSubmitting) {
       return;
     }
+    cancelPendingLookup(searchInput);
     const normalizedQuery = normalizeReaderLookupQuery(searchInput);
     if (!normalizedQuery) {
       clearReturnFlowState();
@@ -701,6 +710,9 @@ export function CreateReturnSlipPage() {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       void handleLookupReader();
+                    } else if (e.key === "Escape") {
+                      cancelPendingLookup(searchInput);
+                      setSuggestions([]);
                     }
                   }}
                 />
@@ -718,7 +730,7 @@ export function CreateReturnSlipPage() {
                 </Button>
               </div>
 
-              {suggestions.length > 1 && !isLocked ? (
+              {suggestions.length > 0 && !context && !isLocked ? (
                 <ul
                   role="listbox"
                   data-testid="lstGoiYDocGia"
