@@ -486,6 +486,10 @@ async def test_search_book_copies_5_and_filters_and_multi_author_exists(
     assert [row["copy_id"] for row in author_items] == t1_copies
     for row in author_items:
         assert len(row["authors"]) == 2
+        assert row["publisher"] == "NXB KH&KT"
+        assert row["publish_year"] == today.year
+        assert row["price"] == 80000
+        assert row["receipt_date"] == today.isoformat()
 
     # Combined 5 AND filters: copy_id + title (with literal `%`) + genre_id + author_id + status.
     combo_res = await client.get(
@@ -907,3 +911,405 @@ async def test_concurrent_retire_book_copy_allows_only_one_transition(
             assert loss_count == 0
     finally:
         await engine.dispose()
+
+
+async def test_update_and_delete_book_titles_with_bm10_1_and_restrict_guards(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify `PUT/DELETE /api/v1/book-titles/{id}` RBAC, duplicate, BM10.1, and RESTRICT rules."""
+    # Unauthenticated -> 401.
+    assert (
+        await client.put(
+            "/api/v1/book-titles/1",
+            json={"title": "Test", "genre_id": 1, "author_ids": [1]},
+        )
+    ).status_code == 401
+    assert (await client.delete("/api/v1/book-titles/1")).status_code == 401
+
+    # YC5-only user lacks YC4 -> 403.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc5_no_title_edit",
+        group_name="Chỉ tra cứu đầu sách",
+        function_ids=[FunctionId.SEARCH_BOOKS],
+    )
+    assert (
+        await client.put(
+            "/api/v1/book-titles/1",
+            json={"title": "Test", "genre_id": 1, "author_ids": [1]},
+        )
+    ).status_code == 403
+    assert (await client.delete("/api/v1/book-titles/1")).status_code == 403
+
+    await _login_admin(client)
+    today = get_today()
+
+    # Create two titles: title_a (will be edited & used in receipts/borrows) and title_b (deleted).
+    title_a = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Giải Tích 1", "genre_id": 1, "author_ids": [1]},
+        )
+    ).json()
+    title_b = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Đại Số Tuyến Tính", "genre_id": 2, "author_ids": [2]},
+        )
+    ).json()
+
+    # Extra unknown field rejected via ConfigDict(extra="forbid").
+    assert (
+        await client.put(
+            f"/api/v1/book-titles/{title_a['id']}",
+            json={
+                "title": "Giải Tích 1",
+                "genre_id": 1,
+                "author_ids": [1],
+                "id": 999,
+            },
+        )
+    ).status_code == 422
+
+    # Updating title_a to match title_b's (title, genre, author_set) is rejected with 409.
+    dup_edit = await client.put(
+        f"/api/v1/book-titles/{title_a['id']}",
+        json={"title": "đại   số tuyến tính", "genre_id": 2, "author_ids": [2]},
+    )
+    assert dup_edit.status_code == 409
+    assert dup_edit.json()["code"] == "DUPLICATE_BOOK_TITLE"
+
+    # Valid update before any borrows: changes title, genre, and co-authors cleanly.
+    updated_a = await client.put(
+        f"/api/v1/book-titles/{title_a['id']}",
+        json={"title": "  Giải  Tích  Nâng Cao  ", "genre_id": 2, "author_ids": [1, 3]},
+    )
+    assert updated_a.status_code == 200
+    assert updated_a.json()["title"] == "Giải Tích Nâng Cao"
+    assert updated_a.json()["genre_id"] == 2
+    assert [a["id"] for a in updated_a.json()["authors"]] == [1, 3]
+    assert updated_a.json()["edition_count"] == 0
+    assert updated_a.json()["has_borrows"] is False
+
+    # Deleting unreferenced title_b succeeds and removes its CTTACGIA rows.
+    del_b = await client.delete(f"/api/v1/book-titles/{title_b['id']}")
+    assert del_b.status_code == 200
+    assert del_b.json()["message"] == Messages.BOOK_TITLE_DELETE_SUCCESS
+    assert (await client.delete(f"/api/v1/book-titles/{title_b['id']}")).status_code == 404
+    assert (
+        await client.put(
+            f"/api/v1/book-titles/{title_b['id']}",
+            json={"title": "Đã Xóa", "genre_id": 1, "author_ids": [1]},
+        )
+    ).status_code == 404
+
+    # Intake an edition for title_a -> edition_count becomes 1, DELETE is blocked (409).
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": today.isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title_a["id"],
+                        "publisher": "NXB Giáo Dục",
+                        "publish_year": today.year,
+                        "price": 75000,
+                        "quantity": 1,
+                    }
+                ],
+            },
+        )
+    ).json()
+    copy_id = receipt["items"][0]["copy_ids"][0]
+
+    list_after_receipt = (await client.get("/api/v1/book-titles")).json()["items"]
+    item_a = next(item for item in list_after_receipt if item["id"] == title_a["id"])
+    assert item_a["edition_count"] == 1
+    assert item_a["has_borrows"] is False
+
+    del_in_use = await client.delete(f"/api/v1/book-titles/{title_a['id']}")
+    assert del_in_use.status_code == 409
+    assert del_in_use.json()["code"] == "BOOK_TITLE_IN_USE"
+    assert del_in_use.json()["message"] == Messages.BOOK_TITLE_DELETE_RESTRICTED
+
+    # Genre can still change when edition exists but zero borrows occurred.
+    genre_change_ok = await client.put(
+        f"/api/v1/book-titles/{title_a['id']}",
+        json={"title": "Giải Tích Nâng Cao", "genre_id": 1, "author_ids": [1, 3]},
+    )
+    assert genre_change_ok.status_code == 200
+    assert genre_change_ok.json()["genre_id"] == 1
+
+    # Borrow the copy -> has_borrows becomes True, genre change blocked (409 BM10.1 guard).
+    reader = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Nguyễn Mượn Sách",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 22, 4, 15).isoformat(),
+                "address": "TP.HCM",
+                "email": "muonsach_title@example.com",
+                "card_created_date": today.isoformat(),
+            },
+        )
+    ).json()
+    borrow_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": today.isoformat(),
+            "copy_ids": [copy_id],
+        },
+    )
+    assert borrow_res.status_code == 201
+
+    list_after_borrow = (await client.get("/api/v1/book-titles")).json()["items"]
+    item_a_borrowed = next(item for item in list_after_borrow if item["id"] == title_a["id"])
+    assert item_a_borrowed["edition_count"] == 1
+    assert item_a_borrowed["has_borrows"] is True
+
+    genre_locked = await client.put(
+        f"/api/v1/book-titles/{title_a['id']}",
+        json={"title": "Giải Tích Nâng Cao", "genre_id": 3, "author_ids": [1, 3]},
+    )
+    assert genre_locked.status_code == 409
+    assert genre_locked.json()["code"] == "BOOK_TITLE_GENRE_LOCKED"
+    assert genre_locked.json()["message"] == Messages.BOOK_TITLE_GENRE_LOCKED
+
+    # Updating title & authors while keeping genre unchanged STILL succeeds!
+    rename_borrowed_ok = await client.put(
+        f"/api/v1/book-titles/{title_a['id']}",
+        json={"title": "Giải Tích Nâng Cao (Tái Bản)", "genre_id": 1, "author_ids": [1, 2]},
+    )
+    assert rename_borrowed_ok.status_code == 200
+    assert rename_borrowed_ok.json()["title"] == "Giải Tích Nâng Cao (Tái Bản)"
+    assert rename_borrowed_ok.json()["has_borrows"] is True
+    assert [a["id"] for a in rename_borrowed_ok.json()["authors"]] == [1, 2]
+
+
+async def test_list_and_get_book_receipt_history_with_rbac(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify `GET /api/v1/book-receipts` and `GET /api/v1/book-receipts/{id}` RBAC & BM4 data."""
+    assert (await client.get("/api/v1/book-receipts")).status_code == 401
+    assert (await client.get("/api/v1/book-receipts/1")).status_code == 401
+
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc5_no_receipt_history",
+        group_name="Chỉ tra cứu phiếu nhập",
+        function_ids=[FunctionId.SEARCH_BOOKS],
+    )
+    assert (await client.get("/api/v1/book-receipts")).status_code == 403
+    assert (await client.get("/api/v1/book-receipts/1")).status_code == 403
+
+    await _login_admin(client)
+    assert (await client.get("/api/v1/book-receipts/999999")).status_code == 404
+    assert (await client.get("/api/v1/book-receipts/0")).status_code == 404
+
+    today = get_today()
+    title_1 = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Nhập Môn Mạng Máy Tính", "genre_id": 1, "author_ids": [1, 2]},
+        )
+    ).json()
+    title_2 = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Hệ Điều Hành", "genre_id": 2, "author_ids": [3]},
+        )
+    ).json()
+
+    receipt_1 = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": (today - timedelta(days=2)).isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title_1["id"],
+                        "publisher": "NXB Trẻ",
+                        "publish_year": today.year,
+                        "price": 50000,
+                        "quantity": 2,
+                    }
+                ],
+            },
+        )
+    ).json()
+    receipt_2 = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": today.isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title_1["id"],
+                        "publisher": "NXB Trẻ",
+                        "publish_year": today.year,
+                        "price": 50000,
+                        "quantity": 1,
+                    },
+                    {
+                        "book_title_id": title_2["id"],
+                        "publisher": "NXB Giáo Dục",
+                        "publish_year": today.year,
+                        "price": 80000,
+                        "quantity": 3,
+                    },
+                ],
+            },
+        )
+    ).json()
+
+    list_res = await client.get("/api/v1/book-receipts")
+    assert list_res.status_code == 200
+    items = list_res.json()["items"]
+    assert [row["receipt_id"] for row in items] == [
+        receipt_2["receipt_id"],
+        receipt_1["receipt_id"],
+    ]
+    assert items[0] == {
+        "receipt_id": receipt_2["receipt_id"],
+        "receipt_date": today.isoformat(),
+        "edition_count": 2,
+        "total_copies": 4,
+        "total_value": 290000,
+    }
+    assert items[1] == {
+        "receipt_id": receipt_1["receipt_id"],
+        "receipt_date": (today - timedelta(days=2)).isoformat(),
+        "edition_count": 1,
+        "total_copies": 2,
+        "total_value": 100000,
+    }
+
+    detail_res = await client.get(f"/api/v1/book-receipts/{receipt_2['receipt_id']}")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["receipt_id"] == receipt_2["receipt_id"]
+    assert detail["receipt_date"] == today.isoformat()
+    assert detail["total_copies_created"] == 4
+    assert len(detail["items"]) == 2
+    by_title = {item["book_title_id"]: item for item in detail["items"]}
+    assert by_title[title_1["id"]]["copy_ids"] == receipt_2["items"][0]["copy_ids"]
+    assert len(by_title[title_1["id"]]["authors"]) == 2
+    assert by_title[title_2["id"]]["copy_ids"] == receipt_2["items"][1]["copy_ids"]
+    assert by_title[title_2["id"]]["price"] == 80000
+
+
+async def test_lookup_book_copies_by_id_prefix_and_title_with_all_statuses_and_rbac(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify `GET /api/v1/books/copies/lookup` RBAC (YC6), ID prefix, title, and status order."""
+    assert (await client.get("/api/v1/books/copies/lookup", params={"q": "1"})).status_code == 401
+
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc1_no_copy_lookup",
+        group_name="Chỉ lập thẻ tra sách",
+        function_ids=[FunctionId.CREATE_READER],
+    )
+    assert (await client.get("/api/v1/books/copies/lookup", params={"q": "1"})).status_code == 403
+
+    await _login_admin(client)
+    today = get_today()
+
+    title = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Lập Trình Python Cơ Bản", "genre_id": 1, "author_ids": [1, 2]},
+        )
+    ).json()
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": today.isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title["id"],
+                        "publisher": "NXB Trẻ",
+                        "publish_year": today.year,
+                        "price": 90000,
+                        "quantity": 3,
+                    }
+                ],
+            },
+        )
+    ).json()
+    c_borrowed, c_retired, c_available = receipt["items"][0]["copy_ids"]
+
+    reader = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Trần Mượn Thử",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 23, 5, 10).isoformat(),
+                "address": "TP.HCM",
+                "email": "lookup_copy_borrow@example.com",
+                "card_created_date": today.isoformat(),
+            },
+        )
+    ).json()
+    assert (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": reader["id"],
+                "borrow_date": today.isoformat(),
+                "copy_ids": [c_borrowed],
+            },
+        )
+    ).status_code == 201
+    assert (await client.patch(f"/api/v1/books/copies/{c_retired}/retire")).status_code == 200
+
+    # YC6-only user can access `/api/v1/books/copies/lookup` for MH13.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc6_copy_lookup",
+        group_name="Chỉ cho mượn sách",
+        function_ids=[FunctionId.BORROW_BOOKS],
+    )
+
+    # Title query returns all 3 statuses with `"Có thể mượn"` prioritized first.
+    by_title_res = await client.get("/api/v1/books/copies/lookup", params={"q": "Python"})
+    assert by_title_res.status_code == 200
+    title_items = by_title_res.json()["items"]
+    assert len(title_items) == 3
+    assert title_items[0]["copy_id"] == c_available
+    assert title_items[0]["status"] == BookCopyStatus.AVAILABLE.value
+    assert {item["status"] for item in title_items} == {
+        BookCopyStatus.AVAILABLE.value,
+        BookCopyStatus.BORROWED.value,
+        BookCopyStatus.RETIRED.value,
+    }
+    assert title_items[0]["publisher"] == "NXB Trẻ"
+    assert title_items[0]["publish_year"] == today.year
+    assert len(title_items[0]["authors"]) == 2
+
+    # Prefixed ID query (`CS0...`) finds the exact copy first even if borrowed.
+    by_id_res = await client.get(
+        "/api/v1/books/copies/lookup", params={"q": f"CS0{c_borrowed}"}
+    )
+    assert by_id_res.status_code == 200
+    id_items = by_id_res.json()["items"]
+    assert len(id_items) >= 1
+    assert id_items[0]["copy_id"] == c_borrowed
+    assert id_items[0]["status"] == BookCopyStatus.BORROWED.value
+
+    # Empty query returns empty list.
+    assert (await client.get("/api/v1/books/copies/lookup", params={"q": "   "})).json() == {
+        "items": []
+    }

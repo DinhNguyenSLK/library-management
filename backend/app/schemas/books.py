@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.schemas.base import NfcCollapsibleText, StrictIsoDate, StrictJsonInt
 
@@ -21,6 +21,10 @@ class BookCopySummaryResponse(BaseModel):
     title: str
     genre_name: str
     authors: list[str]
+    publisher: str
+    publish_year: int
+    price: int
+    receipt_date: date
     status: str
 
 
@@ -29,6 +33,24 @@ class BookCopyListResponse(BaseModel):
 
     items: list[BookCopySummaryResponse]
     total: int
+
+
+class BookCopyLookupItemResponse(BaseModel):
+    """Autocomplete suggestion row returned by `GET /api/v1/books/copies/lookup` (MH13)."""
+
+    copy_id: int
+    title: str
+    genre_name: str
+    authors: list[str]
+    publisher: str
+    publish_year: int
+    status: str
+
+
+class BookCopyLookupListResponse(BaseModel):
+    """List envelope for `GET /api/v1/books/copies/lookup` (MH13)."""
+
+    items: list[BookCopyLookupItemResponse]
 
 
 class BookCopyDetailResponse(BaseModel):
@@ -57,13 +79,15 @@ class BookCopyRetireResponse(BaseModel):
 
 
 class BookTitleResponse(BaseModel):
-    """Book title (`DAUSACH`) with genre and co-authors (`CTTACGIA`) for MH11/MH12."""
+    """Book title (`DAUSACH`) with genre, co-authors (`CTTACGIA`), and usage guards (MH11/MH12)."""
 
     id: int
     title: str
     genre_id: int
     genre_name: str
     authors: list[AuthorRefResponse]
+    edition_count: int = 0
+    has_borrows: bool = False
 
 
 class BookTitleListResponse(BaseModel):
@@ -74,6 +98,16 @@ class BookTitleListResponse(BaseModel):
 
 class BookTitleCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/book-titles` (MH11, BM4 title part, "QĐ4")."""
+
+    title: NfcCollapsibleText
+    genre_id: StrictJsonInt
+    author_ids: list[StrictJsonInt]
+
+
+class BookTitleUpdateRequest(BaseModel):
+    """Request payload for `PUT /api/v1/book-titles/{title_id}` (MH11)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     title: NfcCollapsibleText
     genre_id: StrictJsonInt
@@ -113,9 +147,25 @@ class BookReceiptItemResponse(BaseModel):
 
 
 class BookReceiptResponse(BaseModel):
-    """Persisted book receipt slip returned by `POST /api/v1/book-receipts` (MH12, BM4)."""
+    """Persisted book receipt slip returned by `POST/GET /api/v1/book-receipts` (MH12, BM4)."""
 
     receipt_id: int
     receipt_date: date
     total_copies_created: int
     items: list[BookReceiptItemResponse]
+
+
+class BookReceiptSummaryResponse(BaseModel):
+    """Single receipt history row returned by `GET /api/v1/book-receipts` (MH12)."""
+
+    receipt_id: int
+    receipt_date: date
+    edition_count: int
+    total_copies: int
+    total_value: int
+
+
+class BookReceiptListResponse(BaseModel):
+    """List envelope for `GET /api/v1/book-receipts` (MH12)."""
+
+    items: list[BookReceiptSummaryResponse]

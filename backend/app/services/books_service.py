@@ -1,12 +1,13 @@
 """Domain service for Book Management & Stock Retirement (YC4, YC5, YC9-Stock, MH09–MH12)."""
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 from fastapi import status
-from sqlalchemy import exists, func, insert, or_, select, text, update
+from sqlalchemy import String, case, cast, delete, exists, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,14 +47,19 @@ from app.schemas.books import (
     AuthorRefResponse,
     BookCopyDetailResponse,
     BookCopyListResponse,
+    BookCopyLookupItemResponse,
+    BookCopyLookupListResponse,
     BookCopyRetireResponse,
     BookCopySummaryResponse,
     BookReceiptCreateRequest,
     BookReceiptItemResponse,
+    BookReceiptListResponse,
     BookReceiptResponse,
+    BookReceiptSummaryResponse,
     BookTitleCreateRequest,
     BookTitleListResponse,
     BookTitleResponse,
+    BookTitleUpdateRequest,
 )
 from app.services.settings_service import get_settings_map
 
@@ -167,10 +173,15 @@ async def search_book_copies(
             BookTitle.id,
             BookTitle.title,
             Genre.name,
+            BookEdition.publisher,
+            BookEdition.publish_year,
+            BookEdition.price,
+            BookReceiptSlip.receipt_date,
         )
         .join(BookEdition, BookCopy.edition_id == BookEdition.id)
         .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
         .join(Genre, BookTitle.genre_id == Genre.id)
+        .join(BookReceiptSlip, BookCopy.receipt_id == BookReceiptSlip.id)
         .order_by(BookCopy.id.asc())
     )
 
@@ -204,11 +215,108 @@ async def search_book_copies(
             title=row_title,
             genre_name=row_genre_name,
             authors=[author.name for author in authors_by_title.get(row_title_id, [])],
+            publisher=row_publisher,
+            publish_year=row_publish_year,
+            price=int(row_price),
+            receipt_date=row_receipt_date,
             status=row_status,
         )
-        for row_copy_id, row_status, row_title_id, row_title, row_genre_name in rows
+        for (
+            row_copy_id,
+            row_status,
+            row_title_id,
+            row_title,
+            row_genre_name,
+            row_publisher,
+            row_publish_year,
+            row_price,
+            row_receipt_date,
+        ) in rows
     ]
     return BookCopyListResponse(items=items, total=len(items))
+
+
+_COPY_LOOKUP_ID_PATTERN = re.compile(r"^(?:CS|MS)?([0-9]+)$", re.IGNORECASE | re.ASCII)
+_COPY_LOOKUP_LIMIT = 20
+
+
+async def lookup_book_copies(
+    db: AsyncSession,
+    *,
+    q: str,
+) -> BookCopyLookupListResponse:
+    """Lookup physical copies by ID prefix (`10`, `CS010`, `MS010`) or title substring (MH13).
+
+    Returns all matching statuses so the UI can display status badges, prioritizing exact ID
+    matches and `"Có thể mượn"` copies first.
+    """
+    trimmed = normalize_collapsed_whitespace(q)
+    if not trimmed:
+        return BookCopyLookupListResponse(items=[])
+
+    status_rank = case((BookCopy.status == BookCopyStatus.AVAILABLE.value, 0), else_=1)
+    stmt = (
+        select(
+            BookCopy.id,
+            BookCopy.status,
+            BookTitle.id,
+            BookTitle.title,
+            Genre.name,
+            BookEdition.publisher,
+            BookEdition.publish_year,
+        )
+        .join(BookEdition, BookCopy.edition_id == BookEdition.id)
+        .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
+        .join(Genre, BookTitle.genre_id == Genre.id)
+    )
+
+    match = _COPY_LOOKUP_ID_PATTERN.match(trimmed)
+    if match is not None:
+        digits_clean = match.group(1).lstrip("0") or "0"
+        if digits_clean == "0":
+            return BookCopyLookupListResponse(items=[])
+        stmt = stmt.where(cast(BookCopy.id, String).like(f"{digits_clean}%"))
+        if len(digits_clean) <= 10:
+            numeric_id = int(digits_clean)
+            if 1 <= numeric_id <= MAX_PG_INT32:
+                exact_rank = case((BookCopy.id == numeric_id, 0), else_=1)
+                stmt = stmt.order_by(exact_rank, status_rank, BookCopy.id.asc())
+            else:
+                stmt = stmt.order_by(status_rank, BookCopy.id.asc())
+        else:
+            stmt = stmt.order_by(status_rank, BookCopy.id.asc())
+    else:
+        escaped = escape_like_pattern(trimmed)
+        stmt = stmt.where(BookTitle.title.ilike(f"%{escaped}%", escape="\\")).order_by(
+            status_rank, BookCopy.id.asc()
+        )
+
+    stmt = stmt.limit(_COPY_LOOKUP_LIMIT)
+    rows = (await db.execute(stmt)).all()
+    title_ids = {int(row[2]) for row in rows}
+    authors_by_title = await _load_authors_by_title_ids(db, title_ids)
+
+    items = [
+        BookCopyLookupItemResponse(
+            copy_id=int(row_copy_id),
+            title=row_title,
+            genre_name=row_genre_name,
+            authors=[author.name for author in authors_by_title.get(int(row_title_id), [])],
+            publisher=row_publisher,
+            publish_year=int(row_publish_year),
+            status=row_status,
+        )
+        for (
+            row_copy_id,
+            row_status,
+            row_title_id,
+            row_title,
+            row_genre_name,
+            row_publisher,
+            row_publish_year,
+        ) in rows
+    ]
+    return BookCopyLookupListResponse(items=items)
 
 
 async def get_book_copy_detail(db: AsyncSession, copy_id: int) -> BookCopyDetailResponse:
@@ -367,6 +475,29 @@ async def list_book_titles(
     title_ids = {row[0] for row in rows}
     authors_by_title = await _load_authors_by_title_ids(db, title_ids)
 
+    edition_counts: dict[int, int] = {}
+    borrowed_title_ids: set[int] = set()
+    if title_ids:
+        edition_rows = (
+            await db.execute(
+                select(BookEdition.book_title_id, func.count(BookEdition.id))
+                .where(BookEdition.book_title_id.in_(title_ids))
+                .group_by(BookEdition.book_title_id)
+            )
+        ).all()
+        edition_counts = {int(tid): int(cnt) for tid, cnt in edition_rows}
+
+        borrowed_rows = (
+            await db.scalars(
+                select(BookEdition.book_title_id)
+                .distinct()
+                .join(BookCopy, BookCopy.edition_id == BookEdition.id)
+                .join(BorrowDetail, BorrowDetail.copy_id == BookCopy.id)
+                .where(BookEdition.book_title_id.in_(title_ids))
+            )
+        ).all()
+        borrowed_title_ids = {int(tid) for tid in borrowed_rows}
+
     items = [
         BookTitleResponse(
             id=row_id,
@@ -374,26 +505,23 @@ async def list_book_titles(
             genre_id=row_genre_id,
             genre_name=row_genre_name,
             authors=authors_by_title.get(row_id, []),
+            edition_count=edition_counts.get(row_id, 0),
+            has_borrows=row_id in borrowed_title_ids,
         )
         for row_id, row_title, row_genre_id, row_genre_name in rows
     ]
     return BookTitleListResponse(items=items)
 
 
-async def create_book_title(
+async def _validate_book_title_inputs(
     db: AsyncSession,
-    payload: BookTitleCreateRequest,
-) -> BookTitleResponse:
-    """Create a new book title (`DAUSACH` + `CTTACGIA`) with multi-author duplicate check (MH11).
-
-    Follows Section 2.2.5.1 (B4–B9) and Table 5.23 (#6):
-    - Normalizes `TenDauSach` whitespace (`" ".join(s.split())`).
-    - Verifies `MaTheLoai` exists in `theloai`, `author_ids` is non-empty without duplicates,
-      and every author exists in `tacgia`.
-    - Acquires a transaction-scoped advisory lock on `(genre_id, lower_title)` so concurrent
-      requests cannot bypass the multi-author set duplicate check.
-    """
-    normalized_title = normalize_collapsed_whitespace(payload.title)
+    *,
+    raw_title: str,
+    genre_id: int,
+    author_ids: list[int],
+) -> tuple[str, Genre, list[Author], set[int]]:
+    """Validate and resolve normalized title, genre, and unique ordered authors."""
+    normalized_title = normalize_collapsed_whitespace(raw_title)
     if not normalized_title or len(normalized_title) > MAX_BOOK_TITLE_LENGTH:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -401,14 +529,14 @@ async def create_book_title(
             message=Messages.BOOK_TITLE_NAME_INVALID,
         )
 
-    if payload.genre_id < 1 or payload.genre_id > MAX_PG_INT32:
+    if genre_id < 1 or genre_id > MAX_PG_INT32:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="INVALID_GENRE",
             message=Messages.BOOK_TITLE_GENRE_INVALID,
         )
 
-    if not payload.author_ids:
+    if not author_ids:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
             code="AUTHORS_REQUIRED",
@@ -416,7 +544,7 @@ async def create_book_title(
         )
 
     seen_authors: set[int] = set()
-    for author_id in payload.author_ids:
+    for author_id in author_ids:
         if author_id < 1 or author_id > MAX_PG_INT32:
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -431,7 +559,7 @@ async def create_book_title(
             )
         seen_authors.add(author_id)
 
-    genre = await db.get(Genre, payload.genre_id)
+    genre = await db.get(Genre, genre_id)
     if genre is None:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -453,41 +581,84 @@ async def create_book_title(
             message=Messages.BOOK_TITLE_AUTHOR_INVALID,
         )
 
-    # Serialize duplicate checks for the same `(genre_id, normalized_title.lower())` key.
-    lock_key = f"dausach:{genre.id}:{normalized_title.lower()}"
+    return normalized_title, genre, authors, seen_authors
+
+
+async def _ensure_no_duplicate_book_title(
+    db: AsyncSession,
+    *,
+    genre_id: int,
+    normalized_title: str,
+    seen_authors: set[int],
+    exclude_title_id: int | None = None,
+) -> None:
+    """Acquire advisory lock and reject duplicate `(title, genre, author_set)` titles."""
+    lock_key = f"dausach:{genre_id}:{normalized_title.lower()}"
     await db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
         {"lock_key": lock_key},
     )
 
     candidate_stmt = select(BookTitle.id, BookTitle.title).where(
-        BookTitle.genre_id == genre.id,
+        BookTitle.genre_id == genre_id,
         func.lower(func.regexp_replace(func.btrim(BookTitle.title), r"\s+", " ", "g"))
         == normalized_title.lower(),
     )
+    if exclude_title_id is not None:
+        candidate_stmt = candidate_stmt.where(BookTitle.id != exclude_title_id)
     candidate_ids = [row[0] for row in (await db.execute(candidate_stmt)).all()]
 
-    if candidate_ids:
-        existing_links = (
-            await db.execute(
-                select(BookTitleAuthor.book_title_id, BookTitleAuthor.author_id).where(
-                    BookTitleAuthor.book_title_id.in_(candidate_ids)
-                )
-            )
-        ).all()
-        authors_by_candidate: dict[int, set[int]] = defaultdict(set)
-        for existing_title_id, existing_author_id in existing_links:
-            authors_by_candidate[existing_title_id].add(existing_author_id)
+    if not candidate_ids:
+        return
 
-        for existing_title_id in candidate_ids:
-            if authors_by_candidate.get(existing_title_id, set()) == seen_authors:
-                await db.rollback()
-                raise AppError(
-                    status_code=status.HTTP_409_CONFLICT,
-                    code="DUPLICATE_BOOK_TITLE",
-                    message=Messages.BOOK_TITLE_DUPLICATE,
-                    details={"existing_title_id": existing_title_id},
-                )
+    existing_links = (
+        await db.execute(
+            select(BookTitleAuthor.book_title_id, BookTitleAuthor.author_id).where(
+                BookTitleAuthor.book_title_id.in_(candidate_ids)
+            )
+        )
+    ).all()
+    authors_by_candidate: dict[int, set[int]] = defaultdict(set)
+    for existing_title_id, existing_author_id in existing_links:
+        authors_by_candidate[existing_title_id].add(existing_author_id)
+
+    for existing_title_id in candidate_ids:
+        if authors_by_candidate.get(existing_title_id, set()) == seen_authors:
+            await db.rollback()
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="DUPLICATE_BOOK_TITLE",
+                message=Messages.BOOK_TITLE_DUPLICATE,
+                details={"existing_title_id": existing_title_id},
+            )
+
+
+async def create_book_title(
+    db: AsyncSession,
+    payload: BookTitleCreateRequest,
+) -> BookTitleResponse:
+    """Create a new book title (`DAUSACH` + `CTTACGIA`) with multi-author duplicate check (MH11).
+
+    Follows Section 2.2.5.1 (B4–B9) and Table 5.23 (#6):
+    - Normalizes `TenDauSach` whitespace (`" ".join(s.split())`).
+    - Verifies `MaTheLoai` exists in `theloai`, `author_ids` is non-empty without duplicates,
+      and every author exists in `tacgia`.
+    - Acquires a transaction-scoped advisory lock on `(genre_id, lower_title)` so concurrent
+      requests cannot bypass the multi-author set duplicate check.
+    """
+    normalized_title, genre, authors, seen_authors = await _validate_book_title_inputs(
+        db,
+        raw_title=payload.title,
+        genre_id=payload.genre_id,
+        author_ids=payload.author_ids,
+    )
+
+    await _ensure_no_duplicate_book_title(
+        db,
+        genre_id=genre.id,
+        normalized_title=normalized_title,
+        seen_authors=seen_authors,
+    )
 
     book_title = BookTitle(title=normalized_title, genre_id=genre.id)
     db.add(book_title)
@@ -522,7 +693,179 @@ async def create_book_title(
         genre_id=genre.id,
         genre_name=genre.name,
         authors=[AuthorRefResponse(id=a.id, name=a.name) for a in authors],
+        edition_count=0,
+        has_borrows=False,
     )
+
+
+async def update_book_title(
+    db: AsyncSession,
+    title_id: int,
+    payload: BookTitleUpdateRequest,
+) -> BookTitleResponse:
+    """Update `DAUSACH` and `CTTACGIA` while preserving BM10.1 historical genre integrity."""
+    _validate_positive_int32(title_id, Messages.BOOK_TITLE_NOT_FOUND)
+
+    normalized_title, genre, authors, seen_authors = await _validate_book_title_inputs(
+        db,
+        raw_title=payload.title,
+        genre_id=payload.genre_id,
+        author_ids=payload.author_ids,
+    )
+
+    book_title = await db.scalar(
+        select(BookTitle).where(BookTitle.id == title_id).with_for_update()
+    )
+    if book_title is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BOOK_TITLE_NOT_FOUND,
+        )
+
+    has_borrows = (
+        await db.scalar(
+            select(BookEdition.id)
+            .join(BookCopy, BookCopy.edition_id == BookEdition.id)
+            .join(BorrowDetail, BorrowDetail.copy_id == BookCopy.id)
+            .where(BookEdition.book_title_id == book_title.id)
+            .limit(1)
+        )
+        is not None
+    )
+
+    if genre.id != book_title.genre_id and has_borrows:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="BOOK_TITLE_GENRE_LOCKED",
+            message=Messages.BOOK_TITLE_GENRE_LOCKED,
+        )
+
+    await _ensure_no_duplicate_book_title(
+        db,
+        genre_id=genre.id,
+        normalized_title=normalized_title,
+        seen_authors=seen_authors,
+        exclude_title_id=book_title.id,
+    )
+
+    book_title.title = normalized_title
+    book_title.genre_id = genre.id
+
+    try:
+        await db.execute(
+            delete(BookTitleAuthor).where(BookTitleAuthor.book_title_id == book_title.id)
+        )
+        await db.flush()
+        for author in authors:
+            db.add(BookTitleAuthor(book_title_id=book_title.id, author_id=author.id))
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_FOREIGN_KEY_VIOLATION:
+            constraint_name = (get_pg_constraint_name(exc) or "").lower()
+            if "matheloai" in constraint_name or "theloai" in constraint_name:
+                raise AppError(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    code="INVALID_GENRE",
+                    message=Messages.BOOK_TITLE_GENRE_INVALID,
+                ) from exc
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_AUTHOR",
+                message=Messages.BOOK_TITLE_AUTHOR_INVALID,
+            ) from exc
+        raise
+
+    await db.refresh(book_title)
+    edition_count = int(
+        (
+            await db.scalar(
+                select(func.count())
+                .select_from(BookEdition)
+                .where(BookEdition.book_title_id == book_title.id)
+            )
+        )
+        or 0
+    )
+
+    return BookTitleResponse(
+        id=book_title.id,
+        title=book_title.title,
+        genre_id=genre.id,
+        genre_name=genre.name,
+        authors=[AuthorRefResponse(id=a.id, name=a.name) for a in authors],
+        edition_count=edition_count,
+        has_borrows=has_borrows,
+    )
+
+
+async def delete_book_title(db: AsyncSession, title_id: int) -> str:
+    """Hard-delete a `DAUSACH` with zero `SACH` editions (`ON DELETE RESTRICT` on `SACH`)."""
+    _validate_positive_int32(title_id, Messages.BOOK_TITLE_GONE)
+
+    book_title = await db.scalar(
+        select(BookTitle).where(BookTitle.id == title_id).with_for_update()
+    )
+    if book_title is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BOOK_TITLE_GONE,
+        )
+
+    edition_count = int(
+        (
+            await db.scalar(
+                select(func.count())
+                .select_from(BookEdition)
+                .where(BookEdition.book_title_id == title_id)
+            )
+        )
+        or 0
+    )
+    if edition_count > 0:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="BOOK_TITLE_IN_USE",
+            message=Messages.BOOK_TITLE_DELETE_RESTRICTED,
+            details={"edition_count": edition_count},
+        )
+
+    try:
+        # Remove `CTTACGIA` links first inside the same transaction; if a concurrent receipt
+        # inserts into `SACH`, PostgreSQL `ON DELETE RESTRICT` rolls back both deletes atomically.
+        await db.execute(
+            delete(BookTitleAuthor).where(BookTitleAuthor.book_title_id == title_id)
+        )
+        await db.execute(delete(BookTitle).where(BookTitle.id == title_id))
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_FOREIGN_KEY_VIOLATION:
+            live_editions = int(
+                (
+                    await db.scalar(
+                        select(func.count())
+                        .select_from(BookEdition)
+                        .where(BookEdition.book_title_id == title_id)
+                    )
+                )
+                or 0
+            )
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="BOOK_TITLE_IN_USE",
+                message=Messages.BOOK_TITLE_DELETE_RESTRICTED,
+                details={"edition_count": live_editions},
+            ) from exc
+        raise
+
+    return Messages.BOOK_TITLE_DELETE_SUCCESS
 
 
 async def create_book_receipt(
@@ -757,4 +1100,118 @@ async def create_book_receipt(
         receipt_date=receipt.receipt_date,
         total_copies_created=total_copies_created,
         items=response_items,
+    )
+
+
+async def list_book_receipts(db: AsyncSession) -> BookReceiptListResponse:
+    """List persisted book intake receipts ordered newest first (`MaPhieuNhap DESC`) for MH12."""
+    stmt = (
+        select(
+            BookReceiptSlip.id,
+            BookReceiptSlip.receipt_date,
+            func.count(BookReceiptDetail.edition_id),
+            func.coalesce(func.sum(BookReceiptDetail.quantity), 0),
+            func.coalesce(func.sum(BookReceiptDetail.quantity * BookEdition.price), 0),
+        )
+        .outerjoin(BookReceiptDetail, BookReceiptDetail.receipt_id == BookReceiptSlip.id)
+        .outerjoin(BookEdition, BookEdition.id == BookReceiptDetail.edition_id)
+        .group_by(BookReceiptSlip.id, BookReceiptSlip.receipt_date)
+        .order_by(BookReceiptSlip.id.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        BookReceiptSummaryResponse(
+            receipt_id=int(row_id),
+            receipt_date=row_date,
+            edition_count=int(row_edition_count),
+            total_copies=int(row_total_copies),
+            total_value=int(row_total_value),
+        )
+        for row_id, row_date, row_edition_count, row_total_copies, row_total_value in rows
+    ]
+    return BookReceiptListResponse(items=items)
+
+
+async def get_book_receipt_detail(
+    db: AsyncSession,
+    receipt_id: int,
+) -> BookReceiptResponse:
+    """Fetch complete BM4 details and generated `MaCuonSach` IDs for a book receipt (MH12)."""
+    _validate_positive_int32(receipt_id, Messages.BOOK_RECEIPT_NOT_FOUND)
+
+    receipt = await db.get(BookReceiptSlip, receipt_id)
+    if receipt is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BOOK_RECEIPT_NOT_FOUND,
+        )
+
+    detail_stmt = (
+        select(
+            BookReceiptDetail.edition_id,
+            BookReceiptDetail.quantity,
+            BookEdition.book_title_id,
+            BookEdition.publisher,
+            BookEdition.publish_year,
+            BookEdition.price,
+            BookTitle.title,
+            Genre.name,
+        )
+        .join(BookEdition, BookReceiptDetail.edition_id == BookEdition.id)
+        .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
+        .join(Genre, BookTitle.genre_id == Genre.id)
+        .where(BookReceiptDetail.receipt_id == receipt.id)
+        .order_by(BookEdition.id.asc())
+    )
+    detail_rows = (await db.execute(detail_stmt)).all()
+
+    title_ids = {int(row[2]) for row in detail_rows}
+    authors_by_title = await _load_authors_by_title_ids(db, title_ids)
+
+    copy_rows = (
+        await db.execute(
+            select(BookCopy.edition_id, BookCopy.id)
+            .where(BookCopy.receipt_id == receipt.id)
+            .order_by(BookCopy.id.asc())
+        )
+    ).all()
+    copies_by_edition: dict[int, list[int]] = defaultdict(list)
+    for row_edition_id, row_copy_id in copy_rows:
+        copies_by_edition[int(row_edition_id)].append(int(row_copy_id))
+
+    items: list[BookReceiptItemResponse] = []
+    total_copies_created = 0
+    for (
+        row_edition_id,
+        row_quantity,
+        row_title_id,
+        row_publisher,
+        row_publish_year,
+        row_price,
+        row_title,
+        row_genre_name,
+    ) in detail_rows:
+        qty = int(row_quantity)
+        total_copies_created += qty
+        items.append(
+            BookReceiptItemResponse(
+                book_title_id=int(row_title_id),
+                title=row_title,
+                genre_name=row_genre_name,
+                authors=[a.name for a in authors_by_title.get(int(row_title_id), [])],
+                publisher=row_publisher,
+                publish_year=int(row_publish_year),
+                price=int(row_price),
+                quantity=qty,
+                edition_id=int(row_edition_id),
+                copy_ids=copies_by_edition.get(int(row_edition_id), []),
+            )
+        )
+
+    return BookReceiptResponse(
+        receipt_id=receipt.id,
+        receipt_date=receipt.receipt_date,
+        total_copies_created=total_copies_created,
+        items=items,
     )

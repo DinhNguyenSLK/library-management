@@ -1,6 +1,6 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Ban,
@@ -41,7 +41,7 @@ import { BookListPrintBM5 } from "@/features/books/components/BookPrintTemplates
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
-import { formatIntegerVN } from "@/lib/formatters";
+import { formatCurrencyVND, formatDateVN, formatIntegerVN } from "@/lib/formatters";
 import {
   BOOK_COPY_ID_PREFIXES,
   normalizeTrimmedText,
@@ -59,6 +59,8 @@ function getStatusBadgeVariant(
   }
   return "retired";
 }
+
+const FILTER_DEBOUNCE_MS = 250;
 
 /**
  * MH09 — Search Books ("Màn hình Tra cứu sách", BM5, YC5, Tables 5.18–5.19).
@@ -97,8 +99,66 @@ export function BooksPage() {
   const copiesQuery = useQuery({
     queryKey: [...BOOK_COPIES_QUERY_KEY, activeFilters],
     queryFn: () => searchBookCopiesApi(activeFilters),
+    placeholderData: keepPreviousData,
     retry: false,
   });
+
+  // Realtime debounced filtering: updates BM5 results automatically while preserving `butTimKiem`.
+  useEffect(() => {
+    const trimmedId = normalizeTrimmedText(copyIdInput);
+    let parsedId: number | undefined;
+    if (trimmedId) {
+      const validId = parsePrefixedPositiveIntId(trimmedId, BOOK_COPY_ID_PREFIXES);
+      if (validId === null) {
+        return;
+      }
+      parsedId = validId;
+    }
+
+    const trimmedTitle = normalizeTrimmedText(titleInput);
+    if (trimmedTitle.length > 200) {
+      return;
+    }
+
+    const nextFilters: BookCopySearchParams = {};
+    if (parsedId !== undefined) {
+      nextFilters.copy_id = parsedId;
+    }
+    if (trimmedTitle) {
+      nextFilters.title = trimmedTitle;
+    }
+    if (genreInput) {
+      nextFilters.genre_id = Number(genreInput);
+    }
+    if (authorInput) {
+      nextFilters.author_id = Number(authorInput);
+    }
+    if (statusInput) {
+      nextFilters.status = statusInput;
+    }
+
+    if (JSON.stringify(nextFilters) === JSON.stringify(activeFilters)) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setValidationError(null);
+      setFlash(null);
+      setActiveFilters(nextFilters);
+    }, FILTER_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [
+    activeFilters,
+    authorInput,
+    copyIdInput,
+    genreInput,
+    setFlash,
+    statusInput,
+    titleInput,
+  ]);
 
   const genres = genresQuery.data?.items ?? [];
   const copies = copiesQuery.data?.items ?? [];
@@ -143,9 +203,6 @@ export function BooksPage() {
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isQuerying) {
-      return;
-    }
 
     const trimmedId = normalizeTrimmedText(copyIdInput);
     let parsedId: number | undefined;
@@ -188,7 +245,7 @@ export function BooksPage() {
       JSON.stringify(nextFilters) !== JSON.stringify(activeFilters);
     if (filtersChanged) {
       setActiveFilters(nextFilters);
-    } else {
+    } else if (!isQuerying) {
       void copiesQuery.refetch();
     }
   }
@@ -450,7 +507,7 @@ export function BooksPage() {
                     {UI_STRINGS.common.stt}
                   </TableHead>
                   <TableHead className="w-28">{b.colCopyId}</TableHead>
-                  <TableHead>{b.colBookTitle}</TableHead>
+                  <TableHead className="min-w-[260px]">{b.colBookTitle}</TableHead>
                   <TableHead className="w-24 text-center">{b.colGenre}</TableHead>
                   <TableHead>{b.colAuthors}</TableHead>
                   <TableHead className="w-36">{b.colStatus}</TableHead>
@@ -494,8 +551,15 @@ export function BooksPage() {
                         <TableCell className="tabular-nums text-sm font-medium text-slate-700">
                           {copy.copy_id}
                         </TableCell>
-                        <TableCell className="font-medium text-slate-900">
-                          {copy.title}
+                        <TableCell className="min-w-[260px]">
+                          <div className="font-medium text-slate-900">
+                            {copy.title}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                            {copy.publisher} · {copy.publish_year} ·{" "}
+                            {formatCurrencyVND(copy.price)} · {b.receiptDateShortLabel}:{" "}
+                            {formatDateVN(copy.receipt_date)}
+                          </div>
                         </TableCell>
                         <TableCell className="text-center">
                           <Badge variant="secondary">{copy.genre_name}</Badge>

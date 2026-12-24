@@ -16,12 +16,30 @@ export interface BookCopySummary {
   title: string;
   genre_name: string;
   authors: string[];
+  publisher: string;
+  publish_year: number;
+  price: number;
+  receipt_date: string;
   status: BookCopyStatus;
 }
 
 export interface BookCopyListResponse {
   items: BookCopySummary[];
   total: number;
+}
+
+export interface BookCopyLookupItem {
+  copy_id: number;
+  title: string;
+  genre_name: string;
+  authors: string[];
+  publisher: string;
+  publish_year: number;
+  status: BookCopyStatus;
+}
+
+export interface BookCopyLookupListResponse {
+  items: BookCopyLookupItem[];
 }
 
 export interface BookCopyDetail {
@@ -56,6 +74,8 @@ export interface BookTitleRecord {
   genre_id: number;
   genre_name: string;
   authors: AuthorRef[];
+  edition_count?: number;
+  has_borrows?: boolean;
 }
 
 export interface BookTitleListResponse {
@@ -66,6 +86,12 @@ export interface BookTitleCreatePayload {
   title: string;
   genre_id: number;
   author_ids: number[];
+}
+
+export type BookTitleUpdatePayload = BookTitleCreatePayload;
+
+export interface BookTitleDeleteResponse {
+  message: string;
 }
 
 export interface BookReceiptItemPayload {
@@ -101,11 +127,28 @@ export interface BookReceiptRecord {
   items: BookReceiptItemRecord[];
 }
 
+export interface BookReceiptSummary {
+  receipt_id: number;
+  receipt_date: string;
+  edition_count: number;
+  total_copies: number;
+  total_value: number;
+}
+
+export interface BookReceiptListResponse {
+  items: BookReceiptSummary[];
+}
+
 export const BOOK_COPIES_QUERY_KEY = ["books", "copies"] as const;
 export const BOOK_TITLES_QUERY_KEY = ["book-titles"] as const;
+export const BOOK_RECEIPTS_QUERY_KEY = ["book-receipts"] as const;
 
 export function bookCopyDetailQueryKey(copyId: number) {
   return ["books", "copies", "detail", copyId] as const;
+}
+
+export function bookReceiptDetailQueryKey(receiptId: number) {
+  return ["book-receipts", "detail", receiptId] as const;
 }
 
 export function searchBookCopiesApi(
@@ -134,6 +177,19 @@ export function searchBookCopiesApi(
   return apiRequest<BookCopyListResponse>(`/books/copies${qs ? `?${qs}` : ""}`, {
     method: "GET",
   });
+}
+
+export function lookupBookCopiesApi(
+  q: string
+): Promise<BookCopyLookupListResponse> {
+  const params = new URLSearchParams();
+  params.set("q", normalizeTrimmedText(q));
+  return apiRequest<BookCopyLookupListResponse>(
+    `/books/copies/lookup?${params.toString()}`,
+    {
+      method: "GET",
+    }
+  );
 }
 
 export function getBookCopyDetailApi(copyId: number): Promise<BookCopyDetail> {
@@ -168,6 +224,36 @@ export function createBookTitleApi(
   return apiRequest<BookTitleRecord>("/book-titles", {
     method: "POST",
     body: payload,
+  });
+}
+
+export function updateBookTitleApi(
+  titleId: number,
+  payload: BookTitleUpdatePayload
+): Promise<BookTitleRecord> {
+  return apiRequest<BookTitleRecord>(`/book-titles/${titleId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function deleteBookTitleApi(titleId: number): Promise<BookTitleDeleteResponse> {
+  return apiRequest<BookTitleDeleteResponse>(`/book-titles/${titleId}`, {
+    method: "DELETE",
+  });
+}
+
+export function listBookReceiptsApi(): Promise<BookReceiptListResponse> {
+  return apiRequest<BookReceiptListResponse>("/book-receipts", {
+    method: "GET",
+  });
+}
+
+export function getBookReceiptDetailApi(
+  receiptId: number
+): Promise<BookReceiptRecord> {
+  return apiRequest<BookReceiptRecord>(`/book-receipts/${receiptId}`, {
+    method: "GET",
   });
 }
 

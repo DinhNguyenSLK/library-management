@@ -1,0 +1,216 @@
+import { useMemo } from "react";
+import { Printer } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { UI_STRINGS } from "@/constants/ui-strings";
+import type { BookReceiptRecord } from "@/features/books/api/books-api";
+import {
+  formatCurrencyVND,
+  formatDateVN,
+  formatIntegerVN,
+} from "@/lib/formatters";
+
+interface BookReceiptDetailDialogProps {
+  receiptId: number | null;
+  detail: BookReceiptRecord | null;
+  isLoading: boolean;
+  errorMessage: string | null;
+  onClose: () => void;
+  onReprint: () => void;
+}
+
+/**
+ * Detail viewer & BM4 reprint dialog for historical book receipts on MH12.
+ */
+export function BookReceiptDetailDialog({
+  receiptId,
+  detail,
+  isLoading,
+  errorMessage,
+  onClose,
+  onReprint,
+}: BookReceiptDetailDialogProps) {
+  const b = UI_STRINGS.books;
+
+  const totalValue = useMemo(() => {
+    if (!detail) {
+      return 0;
+    }
+    return detail.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  }, [detail]);
+
+  return (
+    <Dialog
+      open={receiptId !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        id="dlgChiTietPhieuNhap"
+        data-testid="dlgChiTietPhieuNhap"
+        className="max-w-4xl print:hidden"
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {receiptId !== null ? b.receiptDetailModalTitle(receiptId) : ""}
+          </DialogTitle>
+          <DialogDescription>{b.receiptDetailModalDescription}</DialogDescription>
+        </DialogHeader>
+
+        {errorMessage ? (
+          <Alert
+            id="lblThongBaoChiTietPhieuNhap"
+            data-testid="lblThongBaoChiTietPhieuNhap"
+            variant="error"
+          >
+            {errorMessage}
+          </Alert>
+        ) : isLoading || !detail ? (
+          <div className="py-8 text-center text-sm text-slate-500">
+            {UI_STRINGS.app.loading}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-4">
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {b.receiptIdLabel}
+                </dt>
+                <dd
+                  data-testid="lblChiTietMaPhieuNhap"
+                  className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums"
+                >
+                  #{detail.receipt_id}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {b.colReceiptDate}
+                </dt>
+                <dd
+                  data-testid="lblChiTietNgayNhap"
+                  className="mt-1 text-sm font-semibold text-slate-900 tabular-nums"
+                >
+                  {formatDateVN(detail.receipt_date)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {b.colTotalCopies}
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#2D7A62] tabular-nums">
+                  {formatIntegerVN(detail.total_copies_created)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {b.colTotalValue}
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-900 tabular-nums">
+                  {formatCurrencyVND(totalValue)}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="table-flush overflow-hidden rounded-xl border border-slate-200/90 bg-white">
+              <Table
+                id="tblChiTietPhieuNhapLichSu"
+                data-testid="tblChiTietPhieuNhapLichSu"
+              >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-12 text-center">
+                      {UI_STRINGS.common.stt}
+                    </TableHead>
+                    <TableHead>{b.colBookTitleMeta}</TableHead>
+                    <TableHead className="w-32">{b.colPublisher}</TableHead>
+                    <TableHead className="w-20 text-center">
+                      {b.colPublishYear}
+                    </TableHead>
+                    <TableHead className="w-28 text-right">{b.colPrice}</TableHead>
+                    <TableHead className="w-20 text-right">{b.colQuantity}</TableHead>
+                    <TableHead className="w-44">{b.colEditionAndCopies}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {detail.items.map((item, idx) => (
+                    <TableRow key={`${item.edition_id}-${idx}`}>
+                      <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium text-slate-900">{item.title}</div>
+                        <div className="text-xs text-slate-500">
+                          {item.genre_name} · {item.authors.join(", ")}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-slate-700">{item.publisher}</TableCell>
+                      <TableCell className="text-center tabular-nums">
+                        {item.publish_year}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatCurrencyVND(item.price)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium">
+                        {formatIntegerVN(item.quantity)}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs tabular-nums text-slate-700">
+                        <div className="font-semibold text-[#2D7A62]">
+                          {b.editionIdPrefix}: #{item.edition_id}
+                        </div>
+                        <div className="text-slate-600">
+                          {b.copyIdsPrefix}: {item.copy_ids.join(", ")}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button
+            id="butDongChiTietPhieuNhap"
+            data-testid="butDongChiTietPhieuNhap"
+            type="button"
+            variant="outline"
+            onClick={onClose}
+          >
+            {UI_STRINGS.common.close}
+          </Button>
+          <Button
+            id="butInLaiBM4"
+            data-testid="butInLaiBM4"
+            type="button"
+            disabled={isLoading || !detail || Boolean(errorMessage)}
+            onClick={onReprint}
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            <span>{b.reprintReceiptButton}</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

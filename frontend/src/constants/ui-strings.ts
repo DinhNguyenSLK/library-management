@@ -425,6 +425,21 @@ export const UI_STRINGS = {
     addTitleSuccessMessage: (id: number) =>
       `Thêm mới đầu sách thành công (Mã đầu sách: ${id})`,
     authorAlreadyAddedError: "Tác giả đã tồn tại trong danh sách",
+    editTitleModalTitle: "Sửa thông tin đầu sách",
+    editTitleModalDescription:
+      "Chỉnh sửa tên đầu sách, thể loại hoặc danh sách tác giả trong bảng DAUSACH.",
+    editTitleGenreLockedHint:
+      "Đầu sách đã phát sinh lượt mượn nên không thể đổi thể loại (để bảo toàn số liệu thống kê BM10.1).",
+    editTitleNoChange: "Không có thay đổi nào để lưu",
+    editTitleSuccessMessage: (id: number) =>
+      `Cập nhật đầu sách thành công (Mã đầu sách: ${id})`,
+    deleteTitleModalTitle: "Xác nhận xóa đầu sách",
+    deleteTitleModalDescription:
+      "Cảnh báo: Thao tác xóa này là vĩnh viễn và không thể hoàn tác. Đầu sách này hiện chưa có ấn bản nhập kho nào.",
+    deleteTitleDisabledTooltip:
+      "Không thể xóa đầu sách đã có ấn bản nhập kho trong hệ thống",
+    deleteTitleSuccessMessage: "Xóa đầu sách thành công",
+    titleGoneMessage: "Đầu sách không còn tồn tại",
 
     // MH12 — Create Book Receipt (BM4 receipt part, "QĐ4", Formula 2.3, YC4)
     createReceiptPageTitle: "Lập phiếu nhập sách",
@@ -467,6 +482,18 @@ export const UI_STRINGS = {
     bm4TotalCopiesLabel: "Tổng số cuốn sách nhập",
     draftRestoredNotice: "Đã khôi phục các dòng phiếu nhập đang soạn dở.",
     violatingRowBadge: "Vi phạm QĐ4",
+    receiptHistorySectionTitle: "Lịch sử phiếu nhập sách",
+    receiptHistoryEmpty: "Chưa có phiếu nhập sách nào trong hệ thống.",
+    colReceiptId: "Mã Phiếu Nhập",
+    colReceiptDate: "Ngày Nhập",
+    colEditionCount: "Số Ấn Bản",
+    colTotalCopies: "Tổng Số Cuốn",
+    colTotalValue: "Tổng Giá Trị",
+    viewReceiptDetailButton: "Xem chi tiết",
+    receiptDetailModalTitle: (id: number) => `Chi tiết phiếu nhập sách #${id}`,
+    receiptDetailModalDescription:
+      "Thông tin chi tiết các ấn bản, mã sách và danh sách mã cuốn sách đã cấp theo biểu mẫu BM4.",
+    reprintReceiptButton: "In lại BM4",
 
     errors: {
       copyIdInvalid:
@@ -521,7 +548,9 @@ export const UI_STRINGS = {
     readerOverdueBadge: "Có sách quá hạn",
     readerQuotaFullBadge: "Đã đủ hạn mức",
     copyCodeInputLabel: "Mã cuốn sách cần mượn",
-    copyCodeInputPlaceholder: "Nhập mã cuốn sách rồi bấm Thêm sách hoặc nhấn Enter...",
+    copyCodeInputPlaceholder:
+      "Nhập mã cuốn sách (VD: 10, CS010) hoặc gõ tên sách để lọc gợi ý...",
+    copyAlreadyQueuedBadge: "Đã chọn",
     addBookButton: "Thêm sách",
     addingBookButton: "Đang tra cứu...",
     borrowTableTitle: "Danh sách sách mượn trên phiếu (BM6)",

@@ -180,7 +180,18 @@ class Messages:
     BOOK_TITLE_DUPLICATE = (
         "Đầu sách đã tồn tại (trùng tên đầu sách, thể loại và tập tác giả)"
     )
+    BOOK_TITLE_NOT_FOUND = "Không tìm thấy đầu sách"
+    BOOK_TITLE_GONE = "Đầu sách không còn tồn tại"
+    BOOK_TITLE_GENRE_LOCKED = (
+        "Không thể thay đổi thể loại của đầu sách đã phát sinh lượt mượn "
+        "(để bảo toàn số liệu thống kê BM10.1)"
+    )
+    BOOK_TITLE_DELETE_RESTRICTED = (
+        "Không thể xóa đầu sách đã có ấn bản nhập kho trong hệ thống"
+    )
+    BOOK_TITLE_DELETE_SUCCESS = "Xóa đầu sách thành công"
     BOOK_RECEIPT_DATE_FUTURE = "Ngày nhập không được sau ngày hiện tại"
+    BOOK_RECEIPT_NOT_FOUND = "Không tìm thấy phiếu nhập sách"
     BOOK_RECEIPT_ITEMS_REQUIRED = "Phiếu nhập sách phải có ít nhất một dòng ấn bản"
     BOOK_RECEIPT_TITLE_INVALID = "Đầu sách không tồn tại trong hệ thống"
     BOOK_RECEIPT_PUBLISHER_INVALID = "Nhà xuất bản không được để trống và tối đa 100 ký tự"

@@ -6,16 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_any_permission, require_permissions
 from app.core.constants import MAX_PG_INT32, BookCopyStatus, FunctionId
 from app.db.session import get_db
+from app.schemas.auth import MessageResponse
 from app.schemas.base import CopyIdParam
 from app.schemas.books import (
     BookCopyDetailResponse,
     BookCopyListResponse,
+    BookCopyLookupListResponse,
     BookCopyRetireResponse,
     BookReceiptCreateRequest,
+    BookReceiptListResponse,
     BookReceiptResponse,
     BookTitleCreateRequest,
     BookTitleListResponse,
     BookTitleResponse,
+    BookTitleUpdateRequest,
 )
 from app.services import books_service
 from app.services.auth_service import CurrentUser
@@ -47,6 +51,22 @@ async def list_book_copies(
         author_id=author_id,
         copy_status=status_filter,
     )
+
+
+@books_router.get("/copies/lookup", response_model=BookCopyLookupListResponse)
+async def lookup_book_copies(
+    q: str = Query(default="", max_length=200),
+    _user: CurrentUser = Depends(
+        require_any_permission(
+            FunctionId.SEARCH_BOOKS,
+            FunctionId.BORROW_BOOKS,
+            FunctionId.HANDLE_LOST_DAMAGED,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> BookCopyLookupListResponse:
+    """Lookup physical book copies by ID prefix or title substring with status (MH13)."""
+    return await books_service.lookup_book_copies(db, q=q)
 
 
 @books_router.get("/copies/{copy_id}", response_model=BookCopyDetailResponse)
@@ -102,7 +122,48 @@ async def create_book_title(
     return await books_service.create_book_title(db, payload)
 
 
+@book_titles_router.put("/{title_id}", response_model=BookTitleResponse)
+async def update_book_title(
+    title_id: int,
+    payload: BookTitleUpdateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BookTitleResponse:
+    """Update a book title (`DAUSACH` + `CTTACGIA`) with BM10.1 genre-lock & duplicate guards."""
+    return await books_service.update_book_title(db, title_id, payload)
+
+
+@book_titles_router.delete("/{title_id}", response_model=MessageResponse)
+async def delete_book_title(
+    title_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Hard-delete a book title without existing `SACH` editions (`ON DELETE RESTRICT`)."""
+    message = await books_service.delete_book_title(db, title_id)
+    return MessageResponse(message=message)
+
+
 # --- Book Receipts (`/api/v1/book-receipts`, MH12, YC4) ---
+
+
+@book_receipts_router.get("", response_model=BookReceiptListResponse)
+async def list_book_receipts(
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BookReceiptListResponse:
+    """List persisted book intake receipts ordered newest first (MH12, YC4)."""
+    return await books_service.list_book_receipts(db)
+
+
+@book_receipts_router.get("/{receipt_id}", response_model=BookReceiptResponse)
+async def get_book_receipt(
+    receipt_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BookReceiptResponse:
+    """Fetch complete BM4 details and generated `MaCuonSach` IDs for a book receipt (MH12, YC4)."""
+    return await books_service.get_book_receipt_detail(db, receipt_id)
 
 
 @book_receipts_router.post(

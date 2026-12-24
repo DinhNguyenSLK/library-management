@@ -27,6 +27,10 @@ vi.mock("@/features/books/api/books-api", async (importOriginal) => {
     retireBookCopyApi: vi.fn(),
     listBookTitlesApi: vi.fn(),
     createBookTitleApi: vi.fn(),
+    updateBookTitleApi: vi.fn(),
+    deleteBookTitleApi: vi.fn(),
+    listBookReceiptsApi: vi.fn(),
+    getBookReceiptDetailApi: vi.fn(),
     createBookReceiptApi: vi.fn(),
   };
 });
@@ -71,6 +75,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
     window.sessionStorage.clear();
     vi.mocked(authApi.getMeApi).mockResolvedValue(LIBRARIAN_USER);
     vi.mocked(settingsApi.getSettingsApi).mockResolvedValue(DEFAULT_SETTINGS);
+    vi.mocked(booksApi.listBookReceiptsApi).mockResolvedValue({ items: [] });
     vi.mocked(settingsApi.listCatalogApi).mockImplementation(async (resource) => {
       if (resource === "genres") {
         return {
@@ -105,6 +110,10 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
           title: "CNPM",
           genre_name: "A",
           authors: ["Hồ Thanh Phong", "Nguyễn Nhật Ánh"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          price: 85000,
+          receipt_date: "2024-10-22",
           status: "Có thể mượn",
         },
         {
@@ -112,6 +121,10 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
           title: "Lão Hạc",
           genre_name: "B",
           authors: ["Nam Cao"],
+          publisher: "NXB Văn Học",
+          publish_year: 2022,
+          price: 45000,
+          receipt_date: "2024-09-15",
           status: "Đang được mượn",
         },
         {
@@ -119,6 +132,10 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
           title: "Cấu Trúc Dữ Liệu",
           genre_name: "A",
           authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Giáo Dục",
+          publish_year: 2023,
+          price: 120000,
+          receipt_date: "2024-08-01",
           status: "Ngừng lưu hành",
         },
       ],
@@ -130,6 +147,9 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       expect(screen.getByTestId("tblDanhSachSach")).toBeInTheDocument();
       expect(screen.getAllByText("CNPM").length).toBeGreaterThan(0);
     });
+    expect(screen.getByTestId("tblDanhSachSach")).toHaveTextContent(
+      "NXB Trẻ · 2024 · 85.000 đồng · Ngày nhập: 22/10/2024"
+    );
 
     // Action buttons gated correctly by status.
     expect(screen.getByTestId("butThemDauSach")).toBeInTheDocument();
@@ -180,6 +200,10 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
           title: "CNPM",
           genre_name: "A",
           authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          price: 85000,
+          receipt_date: "2024-10-22",
           status: "Có thể mượn",
         },
       ],
@@ -258,6 +282,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
 
     await waitFor(() => {
       expect(screen.getByTestId("txtTenDauSach")).toBeInTheDocument();
+      expect(screen.getByTestId("cboTheLoai")).toHaveTextContent("A");
     });
 
     expect(screen.getByTestId("butThemTacGiaVaoDS")).toBeDisabled();
@@ -477,6 +502,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
     fireEvent.click(screen.getByTestId("butThemDauSachNhanh"));
     await waitFor(() => {
       expect(screen.getByTestId("txtTenDauSach")).toBeInTheDocument();
+      expect(screen.getByTestId("cboTheLoai")).toHaveTextContent("A");
     });
 
     // Create new title #9 on MH11 and click "Chuyển lập phiếu nhập sách".
@@ -590,6 +616,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
 
     await waitFor(() => {
       expect(screen.getByTestId("txtTenDauSach")).toBeInTheDocument();
+      expect(screen.getByTestId("cboTheLoai")).toHaveTextContent("A");
     });
 
     // H1: NFD title normalized to NFC + collapsed spaces before POST.
@@ -644,5 +671,227 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       "đã tồn tại trên phiếu nhập này"
     );
     expect(screen.queryByTestId("rowChiTietNhap-2")).not.toBeInTheDocument();
+  });
+
+  it("MH09 filters books in realtime while typing and displays publisher, publish year, and price", async () => {
+    vi.mocked(booksApi.searchBookCopiesApi).mockImplementation(async (filters = {}) => {
+      const allCopies: booksApi.BookCopySummary[] = [
+        {
+          copy_id: 201,
+          title: "Lập Trình Python",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          price: 95000,
+          receipt_date: "2025-02-10",
+          status: "Có thể mượn",
+        },
+        {
+          copy_id: 202,
+          title: "Lão Hạc",
+          genre_name: "B",
+          authors: ["Nam Cao"],
+          publisher: "NXB Văn Học",
+          publish_year: 2021,
+          price: 45000,
+          receipt_date: "2024-11-05",
+          status: "Có thể mượn",
+        },
+      ];
+      const keyword = filters.title?.toLowerCase() ?? "";
+      const filtered = keyword
+        ? allCopies.filter((item) => item.title.toLowerCase().includes(keyword))
+        : allCopies;
+      return { total: filtered.length, items: filtered };
+    });
+
+    renderAt("/books");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblDanhSachSach")).toHaveTextContent("Lão Hạc");
+    });
+
+    // Typing "Python" filters MH09 automatically after debounce without clicking butTimKiem.
+    fireEvent.change(screen.getByTestId("txtTenSach"), { target: { value: "Python" } });
+
+    await waitFor(() => {
+      expect(booksApi.searchBookCopiesApi).toHaveBeenLastCalledWith({
+        title: "Python",
+      });
+      expect(screen.getByTestId("tblDanhSachSach")).toHaveTextContent(
+        "Lập Trình Python"
+      );
+      expect(screen.getByTestId("tblDanhSachSach")).toHaveTextContent(
+        "NXB Trẻ · 2024 · 95.000 đồng · Ngày nhập: 10/02/2025"
+      );
+      expect(screen.getByTestId("tblDanhSachSach")).not.toHaveTextContent("Lão Hạc");
+    });
+  });
+
+  it("MH11 supports editing and deleting DAUSACH with genre-lock and ON DELETE RESTRICT UI guards", async () => {
+    vi.mocked(booksApi.listBookTitlesApi).mockResolvedValue({
+      items: [
+        {
+          id: 10,
+          title: "Giải Tích 1",
+          genre_id: 1,
+          genre_name: "A",
+          authors: [{ id: 1, name: "Hồ Thanh Phong" }],
+          edition_count: 1,
+          has_borrows: true,
+        },
+        {
+          id: 11,
+          title: "Sách Chưa Nhập Kho",
+          genre_id: 2,
+          genre_name: "B",
+          authors: [{ id: 3, name: "Nam Cao" }],
+          edition_count: 0,
+          has_borrows: false,
+        },
+      ],
+    });
+    vi.mocked(booksApi.updateBookTitleApi).mockResolvedValue({
+      id: 10,
+      title: "Giải Tích 1 (Sửa)",
+      genre_id: 1,
+      genre_name: "A",
+      authors: [
+        { id: 1, name: "Hồ Thanh Phong" },
+        { id: 2, name: "Nguyễn Nhật Ánh" },
+      ],
+      edition_count: 1,
+      has_borrows: true,
+    });
+    vi.mocked(booksApi.deleteBookTitleApi).mockResolvedValue({
+      message: "Xóa đầu sách thành công",
+    });
+
+    renderAt("/books/titles/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butSuaDauSach-10")).toBeInTheDocument();
+      expect(screen.getByTestId("butXoaDauSach-11")).toBeInTheDocument();
+    });
+
+    // Title #10 has editions -> Delete button disabled; Title #11 has 0 editions -> Delete enabled.
+    expect(screen.getByTestId("butXoaDauSach-10")).toBeDisabled();
+    expect(screen.getByTestId("butXoaDauSach-11")).not.toBeDisabled();
+
+    // Open Edit Dialog for borrowed title #10 -> genre select is locked for BM10.1 integrity.
+    fireEvent.click(screen.getByTestId("butSuaDauSach-10"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgSuaDauSach")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("cboSuaTheLoai")).toBeDisabled();
+    expect(screen.getByTestId("lblKhoaTheLoai")).toHaveTextContent("BM10.1");
+
+    // Unchanged save shows warning without calling PUT.
+    fireEvent.click(screen.getByTestId("butLuuSuaDauSach"));
+    expect(screen.getByTestId("lblThongBaoSuaDauSach")).toHaveTextContent(
+      "Không có thay đổi nào để lưu"
+    );
+    expect(booksApi.updateBookTitleApi).not.toHaveBeenCalled();
+
+    // Edit title + add co-author -> calls PUT and closes dialog.
+    fireEvent.change(screen.getByTestId("txtSuaTenDauSach"), {
+      target: { value: "  Giải Tích 1 (Sửa)  " },
+    });
+    fireEvent.focus(screen.getByTestId("cboSuaChonTacGia"));
+    fireEvent.click(await screen.findByTestId("cboSuaChonTacGia-option-2"));
+    fireEvent.click(screen.getByTestId("butSuaThemTacGia"));
+    fireEvent.click(screen.getByTestId("butLuuSuaDauSach"));
+
+    await waitFor(() => {
+      expect(booksApi.updateBookTitleApi).toHaveBeenCalledWith(10, {
+        title: "Giải Tích 1 (Sửa)",
+        genre_id: 1,
+        author_ids: [1, 2],
+      });
+      expect(screen.queryByTestId("dlgSuaDauSach")).not.toBeInTheDocument();
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Cập nhật đầu sách thành công"
+      );
+    });
+
+    // Open Delete Dialog for unreferenced title #11 and confirm deletion.
+    fireEvent.click(screen.getByTestId("butXoaDauSach-11"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgXoaDauSach")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butXacNhanXoaDauSach"));
+
+    await waitFor(() => {
+      expect(booksApi.deleteBookTitleApi).toHaveBeenCalledWith(11);
+      expect(screen.queryByTestId("dlgXoaDauSach")).not.toBeInTheDocument();
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Xóa đầu sách thành công"
+      );
+    });
+  });
+
+  it("MH12 renders receipt history table, opens BM4 detail dialog, and reprints via BookReceiptPrintBM4", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+
+    vi.mocked(booksApi.listBookTitlesApi).mockResolvedValue({ items: [] });
+    vi.mocked(booksApi.listBookReceiptsApi).mockResolvedValue({
+      items: [
+        {
+          receipt_id: 15,
+          receipt_date: "2025-10-20",
+          edition_count: 1,
+          total_copies: 2,
+          total_value: 150000,
+        },
+      ],
+    });
+    vi.mocked(booksApi.getBookReceiptDetailApi).mockResolvedValue({
+      receipt_id: 15,
+      receipt_date: "2025-10-20",
+      total_copies_created: 2,
+      items: [
+        {
+          book_title_id: 4,
+          title: "CNPM",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          price: 75000,
+          quantity: 2,
+          edition_id: 8,
+          copy_ids: [301, 302],
+        },
+      ],
+    });
+
+    renderAt("/books/receipts/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblLichSuPhieuNhap")).toHaveTextContent("#15");
+    });
+    expect(screen.getByTestId("tblLichSuPhieuNhap")).toHaveTextContent("20/10/2025");
+    expect(screen.getByTestId("tblLichSuPhieuNhap")).toHaveTextContent("150.000 đồng");
+
+    fireEvent.click(screen.getByTestId("butXemPhieuNhap-15"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgChiTietPhieuNhap")).toBeInTheDocument();
+      expect(screen.getByTestId("tblChiTietPhieuNhapLichSu")).toHaveTextContent(
+        "301, 302"
+      );
+    });
+    expect(screen.getByTestId("butInLaiBM4")).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("butInLaiBM4"));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("butDongChiTietPhieuNhap"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietPhieuNhap")).not.toBeInTheDocument();
+    });
+
+    printSpy.mockRestore();
   });
 });

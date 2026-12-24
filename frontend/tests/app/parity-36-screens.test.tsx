@@ -156,6 +156,10 @@ function createDefaultFetchStub(currentUser: typeof ADMIN_ME | null = ADMIN_ME) 
             title: "CNPM",
             genre_name: "A",
             authors: ["Hồ Thanh Phong"],
+            publisher: "NXB Trẻ",
+            publish_year: 2024,
+            price: 85000,
+            receipt_date: "2024-10-22",
             status: "Có thể mượn",
           },
         ],
@@ -190,6 +194,9 @@ function createDefaultFetchStub(currentUser: typeof ADMIN_ME | null = ADMIN_ME) 
           },
         ],
       });
+    }
+    if (pathname === "/api/v1/book-receipts") {
+      return makeJsonResponse({ items: [] });
     }
     if (/^\/api\/v1\/loss-records\/\d+$/.test(pathname)) {
       return makeJsonResponse({
@@ -533,6 +540,10 @@ describe("Phase 7 Parity Suite — Circulation Wire Contract, All 36 Screens, 11
               title: "CNPM",
               genre_name: "A",
               authors: ["Hồ Thanh Phong"],
+              publisher: "NXB Trẻ",
+              publish_year: 2003,
+              price: 30000,
+              receipt_date: "2004-10-22",
               status: "Có thể mượn",
             },
           ]}

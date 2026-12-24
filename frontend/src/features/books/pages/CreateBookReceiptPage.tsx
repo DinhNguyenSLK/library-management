@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookPlus,
+  Eye,
   PackagePlus,
   Plus,
   Printer,
@@ -33,12 +34,17 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
   BOOK_COPIES_QUERY_KEY,
+  BOOK_RECEIPTS_QUERY_KEY,
   BOOK_TITLES_QUERY_KEY,
+  bookReceiptDetailQueryKey,
   createBookReceiptApi,
+  getBookReceiptDetailApi,
+  listBookReceiptsApi,
   listBookTitlesApi,
   type BookReceiptRecord,
 } from "@/features/books/api/books-api";
 import { BookReceiptPrintBM4 } from "@/features/books/components/BookPrintTemplates";
+import { BookReceiptDetailDialog } from "@/features/books/components/BookReceiptDetailDialog";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -177,6 +183,7 @@ export function CreateBookReceiptPage() {
   const [quantityInput, setQuantityInput] = useState("1");
 
   const [savedReceipt, setSavedReceipt] = useState<BookReceiptRecord | null>(null);
+  const [viewingReceiptId, setViewingReceiptId] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "info" | "success" | "warning" | "error";
@@ -196,6 +203,19 @@ export function CreateBookReceiptPage() {
   const titlesQuery = useQuery({
     queryKey: BOOK_TITLES_QUERY_KEY,
     queryFn: () => listBookTitlesApi(),
+    retry: false,
+  });
+
+  const receiptsQuery = useQuery({
+    queryKey: BOOK_RECEIPTS_QUERY_KEY,
+    queryFn: listBookReceiptsApi,
+    retry: false,
+  });
+
+  const receiptDetailQuery = useQuery({
+    queryKey: bookReceiptDetailQueryKey(viewingReceiptId ?? 0),
+    queryFn: () => getBookReceiptDetailApi(viewingReceiptId!),
+    enabled: viewingReceiptId !== null,
     retry: false,
   });
 
@@ -513,6 +533,8 @@ export function CreateBookReceiptPage() {
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: BOOK_RECEIPTS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
       ]);
     } catch (err) {
@@ -924,10 +946,120 @@ export function CreateBookReceiptPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Book Receipt History Table (`tblLichSuPhieuNhap`) */}
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
+            <CardTitle className="text-base">{b.receiptHistorySectionTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="table-flush p-0">
+            <Table id="tblLichSuPhieuNhap" data-testid="tblLichSuPhieuNhap">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-16 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-36">{b.colReceiptId}</TableHead>
+                  <TableHead className="w-36">{b.colReceiptDate}</TableHead>
+                  <TableHead className="w-28 text-right">{b.colEditionCount}</TableHead>
+                  <TableHead className="w-32 text-right">{b.colTotalCopies}</TableHead>
+                  <TableHead className="text-right">{b.colTotalValue}</TableHead>
+                  <TableHead className="w-36 text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {receiptsQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.app.loading}
+                    </TableCell>
+                  </TableRow>
+                ) : receiptsQuery.isError ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-red-700">
+                      {receiptsQuery.error instanceof ApiError
+                        ? receiptsQuery.error.message
+                        : UI_STRINGS.errors.unexpectedError}
+                    </TableCell>
+                  </TableRow>
+                ) : (receiptsQuery.data?.items ?? []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {b.receiptHistoryEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (receiptsQuery.data?.items ?? []).map((item, idx) => (
+                    <TableRow key={item.receipt_id}>
+                      <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell className="font-mono text-sm font-medium text-slate-700 tabular-nums">
+                        #{item.receipt_id}
+                      </TableCell>
+                      <TableCell className="tabular-nums text-slate-800">
+                        {formatDateVN(item.receipt_date)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-slate-700">
+                        {formatIntegerVN(item.edition_count)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium text-[#2D7A62]">
+                        {formatIntegerVN(item.total_copies)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium text-slate-900">
+                        {formatCurrencyVND(item.total_value)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        <Button
+                          id={`butXemPhieuNhap-${item.receipt_id}`}
+                          data-testid={`butXemPhieuNhap-${item.receipt_id}`}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => setViewingReceiptId(item.receipt_id)}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{b.viewReceiptDetailButton}</span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Browser Print View (BM4 — Book Intake Receipt) */}
-      <BookReceiptPrintBM4 receipt={savedReceipt} />
+      {/* Historical Receipt Detail & BM4 Reprint Dialog */}
+      <BookReceiptDetailDialog
+        receiptId={viewingReceiptId}
+        detail={receiptDetailQuery.data ?? null}
+        isLoading={receiptDetailQuery.isLoading}
+        errorMessage={
+          receiptDetailQuery.isError
+            ? receiptDetailQuery.error instanceof ApiError
+              ? receiptDetailQuery.error.message
+              : UI_STRINGS.errors.unexpectedError
+            : null
+        }
+        onClose={() => setViewingReceiptId(null)}
+        onReprint={() => {
+          if (receiptDetailQuery.data) {
+            window.print();
+          }
+        }}
+      />
+
+      {/* Browser Print View (BM4 — prints open history detail if viewing, else newly saved receipt) */}
+      <BookReceiptPrintBM4
+        receipt={
+          viewingReceiptId !== null ? (receiptDetailQuery.data ?? null) : savedReceipt
+        }
+      />
     </>
   );
 }

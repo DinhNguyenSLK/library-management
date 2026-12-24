@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookPlus,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
@@ -30,12 +31,17 @@ import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
+  BOOK_COPIES_QUERY_KEY,
   BOOK_TITLES_QUERY_KEY,
   createBookTitleApi,
   listBookTitlesApi,
   type AuthorRef,
   type BookTitleRecord,
 } from "@/features/books/api/books-api";
+import {
+  DeleteBookTitleDialog,
+  EditBookTitleDialog,
+} from "@/features/books/components/BookTitleManageDialogs";
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import { normalizeCollapsedWhitespace } from "@/lib/validation";
@@ -69,6 +75,8 @@ export function AddBookTitlePage() {
 
   // Optimistic local fallback list if background reload fails after 201 (Table 5.23 #6 step 5).
   const [locallyAddedTitles, setLocallyAddedTitles] = useState<BookTitleRecord[]>([]);
+  const [editingTitle, setEditingTitle] = useState<BookTitleRecord | null>(null);
+  const [deletingTitle, setDeletingTitle] = useState<BookTitleRecord | null>(null);
 
   const genresQuery = useQuery({
     queryKey: catalogQueryKey("genres"),
@@ -223,6 +231,50 @@ export function AddBookTitlePage() {
     setTimeout(() => {
       titleInputRef.current?.focus();
     }, 0);
+  }
+
+  function refreshBookTitleCaches() {
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+    ]).catch(() => undefined);
+  }
+
+  function handleTitleUpdated(updated: BookTitleRecord) {
+    setEditingTitle(null);
+    setLocallyAddedTitles((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+    setFeedback({
+      type: "success",
+      message: b.editTitleSuccessMessage(updated.id),
+    });
+    refreshBookTitleCaches();
+  }
+
+  function handleTitleDeleted(titleId: number, message: string) {
+    setDeletingTitle(null);
+    setLocallyAddedTitles((prev) => prev.filter((item) => item.id !== titleId));
+    if (createdTitleId === titleId) {
+      setCreatedTitleId(null);
+    }
+    setFeedback({ type: "success", message });
+    refreshBookTitleCaches();
+  }
+
+  function handleTitleGone(titleId: number) {
+    setEditingTitle(null);
+    setDeletingTitle(null);
+    setLocallyAddedTitles((prev) => prev.filter((item) => item.id !== titleId));
+    if (createdTitleId === titleId) {
+      setCreatedTitleId(null);
+    }
+    setFeedback({ type: "error", message: b.titleGoneMessage });
+    refreshBookTitleCaches();
+  }
+
+  function handleTitleReferenceChanged() {
+    refreshBookTitleCaches();
   }
 
   function handleGoToReceipt() {
@@ -494,48 +546,104 @@ export function AddBookTitlePage() {
                 <TableHead className="w-16 text-center">
                   {UI_STRINGS.common.stt}
                 </TableHead>
-                <TableHead className="w-32">{b.colTitleId}</TableHead>
+                <TableHead className="w-28">{b.colTitleId}</TableHead>
                 <TableHead>{b.colTitleName}</TableHead>
-                <TableHead className="w-32">{b.colGenre}</TableHead>
+                <TableHead className="w-28">{b.colGenre}</TableHead>
                 <TableHead>{b.colAuthorList}</TableHead>
+                <TableHead className="w-40 text-right">
+                  {UI_STRINGS.common.actions}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {titlesQuery.isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-6 text-center text-slate-500">
+                  <TableCell colSpan={6} className="py-6 text-center text-slate-500">
                     {UI_STRINGS.app.loading}
                   </TableCell>
                 </TableRow>
               ) : existingTitles.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-6 text-center text-slate-500">
+                  <TableCell colSpan={6} className="py-6 text-center text-slate-500">
                     {b.existingTitlesEmpty}
                   </TableCell>
                 </TableRow>
               ) : (
-                existingTitles.map((title, idx) => (
-                  <TableRow key={title.id}>
-                    <TableCell className="text-center text-xs tabular-nums text-slate-400">
-                      {idx + 1}
-                    </TableCell>
-                    <TableCell className="tabular-nums text-sm font-medium text-slate-700">
-                      {title.id}
-                    </TableCell>
-                    <TableCell className="font-medium text-slate-900">
-                      {title.title}
-                    </TableCell>
-                    <TableCell>{title.genre_name}</TableCell>
-                    <TableCell className="text-slate-700">
-                      {title.authors.map((a) => a.name).join(", ")}
-                    </TableCell>
-                  </TableRow>
-                ))
+                existingTitles.map((title, idx) => {
+                  const hasEditions = (title.edition_count ?? 0) > 0;
+                  return (
+                    <TableRow key={title.id}>
+                      <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell className="tabular-nums text-sm font-medium text-slate-700">
+                        {title.id}
+                      </TableCell>
+                      <TableCell className="font-medium text-slate-900">
+                        {title.title}
+                      </TableCell>
+                      <TableCell>{title.genre_name}</TableCell>
+                      <TableCell className="text-slate-700">
+                        {title.authors.map((a) => a.name).join(", ")}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+                          <Button
+                            id={`butSuaDauSach-${title.id}`}
+                            data-testid={`butSuaDauSach-${title.id}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs"
+                            onClick={() => setEditingTitle(title)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{UI_STRINGS.common.edit}</span>
+                          </Button>
+                          <Button
+                            id={`butXoaDauSach-${title.id}`}
+                            data-testid={`butXoaDauSach-${title.id}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={hasEditions}
+                            title={
+                              hasEditions ? b.deleteTitleDisabledTooltip : undefined
+                            }
+                            className="h-8 border-slate-200 px-2.5 text-xs text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:border-slate-200/75 disabled:bg-slate-50 disabled:text-slate-400"
+                            onClick={() => setDeletingTitle(title)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{UI_STRINGS.common.delete}</span>
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <EditBookTitleDialog
+        titleRecord={editingTitle}
+        genres={genres}
+        authors={authors}
+        onClose={() => setEditingTitle(null)}
+        onUpdated={handleTitleUpdated}
+        onGone={handleTitleGone}
+        onGenreLocked={handleTitleReferenceChanged}
+      />
+
+      <DeleteBookTitleDialog
+        titleRecord={deletingTitle}
+        onClose={() => setDeletingTitle(null)}
+        onDeleted={handleTitleDeleted}
+        onGone={handleTitleGone}
+        onInUse={handleTitleReferenceChanged}
+      />
     </div>
   );
 }

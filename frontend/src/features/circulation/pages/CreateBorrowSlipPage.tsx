@@ -31,7 +31,10 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import {
   BOOK_COPIES_QUERY_KEY,
   getBookCopyDetailApi,
+  type BookCopyLookupItem,
+  type BookCopyStatus,
 } from "@/features/books/api/books-api";
+import { useBookCopyLiveLookup } from "@/features/books/hooks/use-book-copy-live-lookup";
 import {
   createBorrowSlipApi,
   getBorrowContextApi,
@@ -66,6 +69,18 @@ interface BorrowDraftRow {
   authors: string[];
   receipt_date: string;
   last_return_date: string | null;
+}
+
+function getCopyStatusBadgeVariant(
+  status: BookCopyStatus
+): "available" | "borrowed" | "retired" {
+  if (status === UI_STRINGS.bookCopyStatus.available) {
+    return "available";
+  }
+  if (status === UI_STRINGS.bookCopyStatus.borrowed) {
+    return "borrowed";
+  }
+  return "retired";
 }
 
 function getCopyBorrowDateViolation(
@@ -115,6 +130,7 @@ export function CreateBorrowSlipPage() {
   const lastLoadedReaderIdRef = useRef<number | null>(null);
   const [borrowDateText, setBorrowDateText] = useState(() => formatDateVN(todayIso));
   const [copyIdInput, setCopyIdInput] = useState("");
+  const [copySuggestions, setCopySuggestions] = useState<BookCopyLookupItem[]>([]);
   const [isLookingUpCopy, setIsLookingUpCopy] = useState(false);
   const [rows, setRows] = useState<BorrowDraftRow[]>([]);
 
@@ -294,6 +310,12 @@ export function CreateBorrowSlipPage() {
     readerEligibility.eligible &&
     !isQuotaReachedWithSlip;
 
+  const { cancelPendingLookup: cancelPendingCopyLookup } = useBookCopyLiveLookup({
+    query: copyIdInput,
+    enabled: canEnterCopy,
+    onResults: setCopySuggestions,
+  });
+
   const canSubmitBorrow =
     !isLocked &&
     !isSubmitting &&
@@ -346,6 +368,8 @@ export function CreateBorrowSlipPage() {
   const loadReaderContext = useCallback(
     async (readerId: number) => {
       cancelPendingLookup();
+      cancelPendingCopyLookup();
+      setCopySuggestions([]);
       setIsLookingUpReader(true);
       try {
         const fetched = await getBorrowContextApi(readerId);
@@ -385,7 +409,13 @@ export function CreateBorrowSlipPage() {
         setIsLookingUpReader(false);
       }
     },
-    [borrowDateText, cancelPendingLookup, evaluateContextMessage, rows]
+    [
+      borrowDateText,
+      cancelPendingCopyLookup,
+      cancelPendingLookup,
+      evaluateContextMessage,
+      rows,
+    ]
   );
 
   async function handleLookupReader() {
@@ -393,6 +423,8 @@ export function CreateBorrowSlipPage() {
       return;
     }
     cancelPendingLookup(searchInput);
+    cancelPendingCopyLookup();
+    setCopySuggestions([]);
     const normalizedQuery = normalizeReaderLookupQuery(searchInput);
     if (!normalizedQuery) {
       lastLoadedReaderIdRef.current = null;
@@ -461,15 +493,16 @@ export function CreateBorrowSlipPage() {
     }
   }
 
-  async function handleAddBook() {
+  async function handleAddBook(explicitCopyId?: number) {
     if (!canEnterCopy || isLookingUpCopy || !context || !activeParams || !parsedBorrowIso) {
       return;
     }
 
-    const parsedCopyId = parsePrefixedPositiveIntId(
-      copyIdInput,
-      BOOK_COPY_ID_PREFIXES
-    );
+    cancelPendingCopyLookup(copyIdInput);
+
+    const parsedCopyId =
+      explicitCopyId ??
+      parsePrefixedPositiveIntId(copyIdInput, BOOK_COPY_ID_PREFIXES);
     if (parsedCopyId === null) {
       setFeedback({ type: "error", message: c.errors.borrowCopyIdInvalid });
       return;
@@ -518,6 +551,7 @@ export function CreateBorrowSlipPage() {
       const nextRows = [...rows, candidateRow];
       setRows(nextRows);
       setCopyIdInput("");
+      setCopySuggestions([]);
 
       const anyRemainingViolation = nextRows.some(
         (row) => getCopyBorrowDateViolation(row, parsedBorrowIso) !== null
@@ -609,12 +643,15 @@ export function CreateBorrowSlipPage() {
 
   function handleResetForm() {
     const freshToday = formatDateVN(getTodayIsoVN());
+    cancelPendingLookup();
+    cancelPendingCopyLookup();
     lastLoadedReaderIdRef.current = null;
     setSearchInput("");
     setSuggestions([]);
     setContext(null);
     setBorrowDateText(freshToday);
     setCopyIdInput("");
+    setCopySuggestions([]);
     setRows([]);
     setSavedSlip(null);
     setFeedback(null);
@@ -739,6 +776,8 @@ export function CreateBorrowSlipPage() {
                       setContext(null);
                       setRows([]);
                       setCopyIdInput("");
+                      setCopySuggestions([]);
+                      cancelPendingCopyLookup();
                     }
                     setSuggestions([]);
                     if (feedback?.type === "error" || feedback?.type === "info") {
@@ -882,7 +921,11 @@ export function CreateBorrowSlipPage() {
                   disabled={!canEnterCopy || isLookingUpCopy}
                   value={copyIdInput}
                   onChange={(e) => {
-                    setCopyIdInput(e.target.value);
+                    const nextVal = e.target.value;
+                    setCopyIdInput(nextVal);
+                    if (!nextVal.trim()) {
+                      setCopySuggestions([]);
+                    }
                     if (feedback?.type === "error" && rowViolations.size === 0 && readerEligibility.eligible) {
                       setFeedback(null);
                     }
@@ -891,6 +934,9 @@ export function CreateBorrowSlipPage() {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       void handleAddBook();
+                    } else if (e.key === "Escape") {
+                      cancelPendingCopyLookup(copyIdInput);
+                      setCopySuggestions([]);
                     }
                   }}
                 />
@@ -907,6 +953,62 @@ export function CreateBorrowSlipPage() {
                   <span>{isLookingUpCopy ? c.addingBookButton : c.addBookButton}</span>
                 </Button>
               </div>
+
+              {/* Realtime Book Copy Autocomplete Dropdown (`lstGoiYCuonSach`) */}
+              {copySuggestions.length > 0 && canEnterCopy ? (
+                <ul
+                  role="listbox"
+                  data-testid="lstGoiYCuonSach"
+                  className="flat-popover max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/90 bg-white p-1"
+                >
+                  {copySuggestions.map((item) => {
+                    const isAvailable =
+                      item.status === UI_STRINGS.bookCopyStatus.available;
+                    const alreadyQueued = rows.some(
+                      (row) => row.copy_id === item.copy_id
+                    );
+                    const isDisabled = !isAvailable || alreadyQueued || isLookingUpCopy;
+                    return (
+                      <li key={item.copy_id}>
+                        <button
+                          type="button"
+                          data-testid={`optCuonSach-${item.copy_id}`}
+                          disabled={isDisabled}
+                          className={
+                            isDisabled
+                              ? "flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm opacity-70 cursor-not-allowed"
+                              : "flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-[#ECF6F2]/75 cursor-pointer"
+                          }
+                          onClick={() => void handleAddBook(item.copy_id)}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium text-slate-900">
+                              <span className="font-mono text-[#2D7A62] tabular-nums">
+                                #{item.copy_id}
+                              </span>{" "}
+                              – {item.title}
+                            </span>
+                            <span className="text-xs text-slate-500 tabular-nums">
+                              {item.genre_name} · {item.authors.join(", ")} ·{" "}
+                              {item.publisher} ({item.publish_year})
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {alreadyQueued ? (
+                              <Badge variant="secondary">
+                                {c.copyAlreadyQueuedBadge}
+                              </Badge>
+                            ) : null}
+                            <Badge variant={getCopyStatusBadgeVariant(item.status)}>
+                              {item.status}
+                            </Badge>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
             </div>
           </CardContent>
         </Card>

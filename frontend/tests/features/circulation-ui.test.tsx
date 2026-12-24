@@ -31,6 +31,7 @@ vi.mock("@/features/books/api/books-api", async (importOriginal) => {
   const actual = await importOriginal<typeof booksApi>();
   return {
     ...actual,
+    lookupBookCopiesApi: vi.fn(),
     getBookCopyDetailApi: vi.fn(),
   };
 });
@@ -103,6 +104,7 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
     window.sessionStorage.clear();
     vi.mocked(authApi.getMeApi).mockResolvedValue(LIBRARIAN_USER);
     vi.mocked(settingsApi.getSettingsApi).mockResolvedValue(DEFAULT_SETTINGS);
+    vi.mocked(booksApi.lookupBookCopiesApi).mockResolvedValue({ items: [] });
   });
 
   it("MH13 enforces QĐ6 eligibility, quota capping, copy lookup, save locking, and BM6 print", async () => {
@@ -985,5 +987,111 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
       "số nguyên dương lớn hơn 0"
     );
     expect(screen.getByTestId("butLapPhieuThu")).toBeDisabled();
+  });
+
+  it("MH13 previews book copies in realtime with all status badges and adds available copy on click", async () => {
+    vi.mocked(readersApi.lookupReadersApi).mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          full_name: "Trần Văn A",
+          birth_date: "1998-05-10",
+          email: "tranvana@example.com",
+          card_created_date: createdIso,
+          card_expiry_date: expiryIso,
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getBorrowContextApi).mockResolvedValue({
+      reader: {
+        id: 1,
+        full_name: "Trần Văn A",
+        card_created_date: createdIso,
+        card_expiry_date: expiryIso,
+      },
+      active_loans: [],
+      params: { max_borrow_books: 5, max_borrow_days: 4 },
+    });
+    vi.mocked(booksApi.lookupBookCopiesApi).mockResolvedValue({
+      items: [
+        {
+          copy_id: 10,
+          title: "Lập Trình Python",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          status: "Có thể mượn",
+        },
+        {
+          copy_id: 11,
+          title: "Lập Trình Python",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          status: "Đang được mượn",
+        },
+        {
+          copy_id: 12,
+          title: "Lập Trình Python",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          status: "Ngừng lưu hành",
+        },
+      ],
+    });
+    vi.mocked(booksApi.getBookCopyDetailApi).mockResolvedValue({
+      copy_id: 10,
+      edition_id: 1,
+      title_id: 1,
+      title: "Lập Trình Python",
+      genre_name: "A",
+      authors: ["Hồ Thanh Phong"],
+      publisher: "NXB Trẻ",
+      publish_year: 2024,
+      price: 90000,
+      receipt_date: receiptIso,
+      last_return_date: null,
+      status: "Có thể mượn",
+    });
+
+    renderAt("/circulation/borrows/new");
+
+    const readerInput = await screen.findByTestId("cboTimDocGia");
+    fireEvent.change(readerInput, { target: { value: "1" } });
+    fireEvent.click(screen.getByTestId("butTimDocGia"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("txtMaCuonSach")).not.toBeDisabled();
+    });
+
+    // Typing "1" previews matching copies with all 3 status badges in realtime.
+    fireEvent.change(screen.getByTestId("txtMaCuonSach"), {
+      target: { value: "1" },
+    });
+
+    await waitFor(() => {
+      expect(booksApi.lookupBookCopiesApi).toHaveBeenCalledWith("1");
+      expect(screen.getByTestId("lstGoiYCuonSach")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("optCuonSach-10")).toHaveTextContent("Có thể mượn");
+    expect(screen.getByTestId("optCuonSach-10")).not.toBeDisabled();
+    expect(screen.getByTestId("optCuonSach-11")).toHaveTextContent("Đang được mượn");
+    expect(screen.getByTestId("optCuonSach-11")).toBeDisabled();
+    expect(screen.getByTestId("optCuonSach-12")).toHaveTextContent("Ngừng lưu hành");
+    expect(screen.getByTestId("optCuonSach-12")).toBeDisabled();
+
+    // Clicking the available copy adds it to tblSachMuon and closes the dropdown.
+    fireEvent.click(screen.getByTestId("optCuonSach-10"));
+
+    await waitFor(() => {
+      expect(booksApi.getBookCopyDetailApi).toHaveBeenCalledWith(10);
+      expect(screen.getByTestId("rowSachMuon-10")).toBeInTheDocument();
+      expect(screen.queryByTestId("lstGoiYCuonSach")).not.toBeInTheDocument();
+    });
   });
 });
