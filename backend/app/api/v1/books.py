@@ -72,7 +72,7 @@ async def lookup_book_copies(
 @books_router.get("/copies/{copy_id}", response_model=BookCopyDetailResponse)
 async def get_book_copy(
     copy_id: CopyIdParam,
-    _user: CurrentUser = Depends(
+    user: CurrentUser = Depends(
         require_any_permission(
             FunctionId.SEARCH_BOOKS,
             FunctionId.BORROW_BOOKS,
@@ -81,8 +81,20 @@ async def get_book_copy(
     ),
     db: AsyncSession = Depends(get_db),
 ) -> BookCopyDetailResponse:
-    """Fetch complete metadata for a physical copy including intake & last return dates."""
-    return await books_service.get_book_copy_detail(db, copy_id)
+    """Fetch complete metadata for a physical copy including intake & last return dates.
+
+    Includes active borrower details (`current_loan`) only when the copy is currently
+    borrowed and the caller also holds at least one reader/circulation permission
+    (YC3, YC6, or YC7).
+    """
+    include_current_loan = bool(
+        books_service.BORROWER_INFO_PERMISSION_IDS.intersection(user.permission_set)
+    )
+    return await books_service.get_book_copy_detail(
+        db,
+        copy_id,
+        include_current_loan=include_current_loan,
+    )
 
 
 @books_router.patch("/copies/{copy_id}/retire", response_model=BookCopyRetireResponse)

@@ -19,6 +19,7 @@ from app.core.constants import (
     MAX_PG_INT32,
     MAX_PUBLISHER_LENGTH,
     BookCopyStatus,
+    FunctionId,
     Messages,
     ParamKey,
 )
@@ -40,11 +41,14 @@ from app.models import (
     BookTitle,
     BookTitleAuthor,
     BorrowDetail,
+    BorrowSlip,
     Genre,
+    Reader,
     ReturnSlip,
 )
 from app.schemas.books import (
     AuthorRefResponse,
+    BookCopyActiveLoanResponse,
     BookCopyDetailResponse,
     BookCopyListResponse,
     BookCopyLookupItemResponse,
@@ -319,8 +323,22 @@ async def lookup_book_copies(
     return BookCopyLookupListResponse(items=items)
 
 
-async def get_book_copy_detail(db: AsyncSession, copy_id: int) -> BookCopyDetailResponse:
-    """Fetch complete copy, edition, intake date, and latest return date (MH10 / MH13)."""
+BORROWER_INFO_PERMISSION_IDS: frozenset[int] = frozenset(
+    {
+        int(FunctionId.MANAGE_READERS),
+        int(FunctionId.BORROW_BOOKS),
+        int(FunctionId.RETURN_BOOKS),
+    }
+)
+
+
+async def get_book_copy_detail(
+    db: AsyncSession,
+    copy_id: int,
+    *,
+    include_current_loan: bool = False,
+) -> BookCopyDetailResponse:
+    """Fetch complete copy, edition, intake date, latest return date, and optional active loan."""
     _validate_positive_int32(copy_id, Messages.BOOK_COPY_NOT_FOUND)
 
     stmt = (
@@ -371,6 +389,46 @@ async def get_book_copy_detail(db: AsyncSession, copy_id: int) -> BookCopyDetail
         .where(BorrowDetail.copy_id == copy_id)
     )
 
+    current_loan: BookCopyActiveLoanResponse | None = None
+    if include_current_loan and row_status == BookCopyStatus.BORROWED.value:
+        active_loan_row = (
+            await db.execute(
+                select(
+                    BorrowSlip.id,
+                    Reader.id,
+                    Reader.full_name,
+                    BorrowSlip.borrow_date,
+                    BorrowSlip.due_date,
+                )
+                .select_from(BorrowDetail)
+                .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+                .join(Reader, BorrowSlip.reader_id == Reader.id)
+                .where(
+                    BorrowDetail.copy_id == copy_id,
+                    BorrowDetail.return_slip_id.is_(None),
+                )
+                .order_by(BorrowDetail.id.desc())
+                .limit(1)
+            )
+        ).first()
+        if active_loan_row is not None:
+            (
+                borrow_slip_id,
+                reader_id,
+                reader_full_name,
+                borrow_date,
+                due_date,
+            ) = active_loan_row
+            overdue_days = max(0, (get_today() - due_date).days)
+            current_loan = BookCopyActiveLoanResponse(
+                borrow_slip_id=int(borrow_slip_id),
+                reader_id=int(reader_id),
+                reader_full_name=reader_full_name,
+                borrow_date=borrow_date,
+                due_date=due_date,
+                overdue_days=overdue_days,
+            )
+
     return BookCopyDetailResponse(
         copy_id=row_copy_id,
         edition_id=edition_id,
@@ -384,6 +442,7 @@ async def get_book_copy_detail(db: AsyncSession, copy_id: int) -> BookCopyDetail
         receipt_date=receipt_date,
         last_return_date=last_return_date,
         status=row_status,
+        current_loan=current_loan,
     )
 
 

@@ -1313,3 +1313,184 @@ async def test_lookup_book_copies_by_id_prefix_and_title_with_all_statuses_and_r
     assert (await client.get("/api/v1/books/copies/lookup", params={"q": "   "})).json() == {
         "items": []
     }
+
+
+async def test_book_copy_detail_current_loan_rbac_and_overdue_calculation(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify `GET /api/v1/books/copies/{copy_id}` gates `current_loan` by YC3/YC6/YC7."""
+    await _login_admin(client)
+    today = get_today()
+
+    title = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Cơ Sở Dữ Liệu Nâng Cao", "genre_id": 1, "author_ids": [1]},
+        )
+    ).json()
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": (today - timedelta(days=20)).isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title["id"],
+                        "publisher": "NXB Giáo Dục",
+                        "publish_year": today.year,
+                        "price": 110000,
+                        "quantity": 3,
+                    }
+                ],
+            },
+        )
+    ).json()
+    copy_available, copy_on_time, copy_overdue = receipt["items"][0]["copy_ids"]
+
+    reader_on_time = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Nguyễn Văn Đúng Hạn",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 22, 3, 10).isoformat(),
+                "address": "TP.HCM",
+                "email": "dunghan_copy_detail@example.com",
+                "card_created_date": (today - timedelta(days=15)).isoformat(),
+            },
+        )
+    ).json()
+    reader_overdue = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Trần Thị Quá Hạn",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 24, 6, 12).isoformat(),
+                "address": "TP.HCM",
+                "email": "quahan_copy_detail@example.com",
+                "card_created_date": (today - timedelta(days=15)).isoformat(),
+            },
+        )
+    ).json()
+
+    slip_on_time = (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": reader_on_time["id"],
+                "borrow_date": today.isoformat(),
+                "copy_ids": [copy_on_time],
+            },
+        )
+    ).json()
+    slip_overdue = (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": reader_overdue["id"],
+                "borrow_date": (today - timedelta(days=7)).isoformat(),
+                "copy_ids": [copy_overdue],
+            },
+        )
+    ).json()
+
+    # Admin sees `current_loan: None` on available copy and accurate loan info on borrowed copies.
+    avail_detail = (await client.get(f"/api/v1/books/copies/{copy_available}")).json()
+    assert avail_detail["status"] == BookCopyStatus.AVAILABLE.value
+    assert avail_detail["current_loan"] is None
+
+    on_time_detail = (await client.get(f"/api/v1/books/copies/{copy_on_time}")).json()
+    assert on_time_detail["status"] == BookCopyStatus.BORROWED.value
+    assert on_time_detail["current_loan"] == {
+        "borrow_slip_id": slip_on_time["borrow_slip_id"],
+        "reader_id": reader_on_time["id"],
+        "reader_full_name": "Nguyễn Văn Đúng Hạn",
+        "borrow_date": today.isoformat(),
+        "due_date": (today + timedelta(days=4)).isoformat(),
+        "overdue_days": 0,
+    }
+
+    overdue_detail = (await client.get(f"/api/v1/books/copies/{copy_overdue}")).json()
+    assert overdue_detail["status"] == BookCopyStatus.BORROWED.value
+    assert overdue_detail["current_loan"] == {
+        "borrow_slip_id": slip_overdue["borrow_slip_id"],
+        "reader_id": reader_overdue["id"],
+        "reader_full_name": "Trần Thị Quá Hạn",
+        "borrow_date": (today - timedelta(days=7)).isoformat(),
+        "due_date": (today - timedelta(days=3)).isoformat(),
+        "overdue_days": 3,
+    }
+
+    # YC5-only user cannot view borrower info (`current_loan` is omitted/null).
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc5_no_borrower_info",
+        group_name="Chỉ tra cứu sách không xem người mượn",
+        function_ids=[FunctionId.SEARCH_BOOKS],
+    )
+    yc5_res = await client.get(f"/api/v1/books/copies/{copy_overdue}")
+    assert yc5_res.status_code == 200
+    assert yc5_res.json()["status"] == BookCopyStatus.BORROWED.value
+    assert yc5_res.json()["current_loan"] is None
+
+    # YC5 + YC9 (still lacks YC3/YC6/YC7) also receives `current_loan: None`.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc5_yc9_no_borrower_info",
+        group_name="Tra cứu và xử lý kho",
+        function_ids=[FunctionId.SEARCH_BOOKS, FunctionId.HANDLE_LOST_DAMAGED],
+    )
+    yc5_yc9_res = await client.get(f"/api/v1/books/copies/{copy_overdue}")
+    assert yc5_yc9_res.status_code == 200
+    assert yc5_yc9_res.json()["current_loan"] is None
+
+    # Each of YC3, YC6, and YC7 unlocks `current_loan`.
+    for username, group_name, fids in [
+        (
+            "yc5_yc3_borrower_info",
+            "Tra cứu sách và độc giả",
+            [FunctionId.SEARCH_BOOKS, FunctionId.MANAGE_READERS],
+        ),
+        (
+            "yc6_borrower_info",
+            "Cho mượn xem người giữ",
+            [FunctionId.BORROW_BOOKS],
+        ),
+        (
+            "yc5_yc7_borrower_info",
+            "Tra cứu sách và nhận trả",
+            [FunctionId.SEARCH_BOOKS, FunctionId.RETURN_BOOKS],
+        ),
+    ]:
+        await _create_and_login_custom_user(
+            client,
+            db_session,
+            username=username,
+            group_name=group_name,
+            function_ids=fids,
+        )
+        res = await client.get(f"/api/v1/books/copies/{copy_on_time}")
+        assert res.status_code == 200
+        assert res.json()["current_loan"] is not None
+        assert res.json()["current_loan"]["reader_id"] == reader_on_time["id"]
+        assert res.json()["current_loan"]["reader_full_name"] == "Nguyễn Văn Đúng Hạn"
+
+    # Once returned, `current_loan` clears back to None and `last_return_date` updates.
+    await _login_admin(client)
+    return_res = await client.post(
+        "/api/v1/returns",
+        json={
+            "reader_id": reader_on_time["id"],
+            "return_date": today.isoformat(),
+            "items": [{"copy_id": copy_on_time, "return_condition": "Bình thường"}],
+        },
+    )
+    assert return_res.status_code == 201
+    returned_detail = (await client.get(f"/api/v1/books/copies/{copy_on_time}")).json()
+    assert returned_detail["status"] == BookCopyStatus.AVAILABLE.value
+    assert returned_detail["current_loan"] is None
+    assert returned_detail["last_return_date"] == today.isoformat()

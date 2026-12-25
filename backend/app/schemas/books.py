@@ -53,8 +53,19 @@ class BookCopyLookupListResponse(BaseModel):
     items: list[BookCopyLookupItemResponse]
 
 
+class BookCopyActiveLoanResponse(BaseModel):
+    """Active loan and borrower metadata returned on `BookCopyDetailResponse` when authorized."""
+
+    borrow_slip_id: int
+    reader_id: int
+    reader_full_name: str
+    borrow_date: date
+    due_date: date
+    overdue_days: int
+
+
 class BookCopyDetailResponse(BaseModel):
-    """Full copy, edition, intake, and latest return metadata for MH10 and MH13."""
+    """Full copy, edition, intake, latest return, and optional active loan metadata."""
 
     copy_id: int
     edition_id: int
@@ -68,6 +79,7 @@ class BookCopyDetailResponse(BaseModel):
     receipt_date: date
     last_return_date: date | None
     status: str
+    current_loan: BookCopyActiveLoanResponse | None = None
 
 
 class BookCopyRetireResponse(BaseModel):
