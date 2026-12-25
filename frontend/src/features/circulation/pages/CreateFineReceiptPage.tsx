@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Eye,
   Printer,
   ReceiptText,
   RotateCcw,
@@ -12,19 +13,30 @@ import {
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
   createFineReceiptApi,
+  FINES_QUERY_KEY,
   getFineContextApi,
+  listFineReceiptsApi,
   type FineContextResponse,
   type FineReceiptResponse,
 } from "@/features/circulation/api/circulation-api";
 import { FineReceiptPrintBM8 } from "@/features/circulation/components/CirculationPrintTemplates";
+import { FineReceiptDetailDialog } from "@/features/circulation/components/CirculationSlipDetailDialogs";
 import {
   lookupReadersApi,
   READERS_QUERY_KEY,
@@ -64,11 +76,20 @@ export function CreateFineReceiptPage() {
   const [context, setContext] = useState<FineContextResponse | null>(null);
   const [amountInput, setAmountInput] = useState("");
   const [savedReceipt, setSavedReceipt] = useState<FineReceiptResponse | null>(null);
+  const [viewingFineReceipt, setViewingFineReceipt] =
+    useState<FineReceiptResponse | null>(null);
+
+  const finesQuery = useQuery({
+    queryKey: FINES_QUERY_KEY,
+    queryFn: listFineReceiptsApi,
+    retry: false,
+  });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "info" | "success" | "warning" | "error";
     message: string;
+    silentToast?: boolean;
   } | null>(null);
 
   const lookupInputRef = useRef<HTMLInputElement>(null);
@@ -236,13 +257,18 @@ export function CreateFineReceiptPage() {
     }
     const parsed = parsePositiveVndInput(trimmed);
     if (parsed === null) {
-      setFeedback({ type: "error", message: c.errors.fineAmountInvalid });
+      setFeedback({
+        type: "error",
+        message: c.errors.fineAmountInvalid,
+        silentToast: true,
+      });
       return;
     }
     if (parsed > context.total_debt) {
       setFeedback({
         type: "error",
         message: c.errors.fineAmountExceedsDebt(formatCurrencyVND(context.total_debt)),
+        silentToast: true,
       });
       return;
     }
@@ -267,7 +293,10 @@ export function CreateFineReceiptPage() {
         prev ? { ...prev, total_debt: created.remaining_debt } : prev
       );
       setFeedback({ type: "success", message: c.fineSuccessMessage });
-      await queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: FINES_QUERY_KEY }),
+      ]);
     } catch (err) {
       // Handle concurrent debt update (`409 FINE_DEBT_CHANGED`, Table 5.33 #4.5).
       if (
@@ -326,12 +355,11 @@ export function CreateFineReceiptPage() {
 
   return (
     <>
-      <div className="mx-auto max-w-4xl space-y-6 print:hidden">
+      <div className="mx-auto max-w-5xl space-y-6 print:hidden">
         <PageHeader
           icon={<ReceiptText className="h-5 w-5" aria-hidden="true" />}
           title={c.fineTitle}
           subtitle={c.fineSubtitle}
-          badge="MH16 · BM8"
           actions={
             <Button
               id="butQuayLai"
@@ -353,6 +381,7 @@ export function CreateFineReceiptPage() {
                 id="lblThongBao"
                 data-testid="lblThongBao"
                 variant={feedback.type}
+                silentToast={feedback.silentToast}
               >
                 {feedback.message}
               </Alert>
@@ -391,7 +420,7 @@ export function CreateFineReceiptPage() {
 
             {/* Row 2: Reader Searchable Lookup (`cboTimDocGia` + `butTimDocGia`) */}
             <div className="space-y-2">
-              <Label htmlFor="cboTimDocGia">{c.lookupLabel}</Label>
+              <Label htmlFor="cboTimDocGia" required>{c.lookupLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   ref={lookupInputRef}
@@ -515,7 +544,7 @@ export function CreateFineReceiptPage() {
             {/* Amount Collected & Remaining Balance (BM8, Formula 2.10) */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="numSoTienThu">{c.fineAmountLabel}</Label>
+                <Label htmlFor="numSoTienThu" required>{c.fineAmountLabel}</Label>
                 <Input
                   ref={amountInputRef}
                   id="numSoTienThu"
@@ -597,10 +626,134 @@ export function CreateFineReceiptPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Fine Receipt History Table (`tblLichSuPhieuThu`) */}
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
+            <CardTitle className="text-base">{c.fineHistorySectionTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="table-flush p-0">
+            <Table id="tblLichSuPhieuThu" data-testid="tblLichSuPhieuThu">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10 px-2.5 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-24 px-2.5 whitespace-normal leading-tight">
+                    {c.colFineReceiptId}
+                  </TableHead>
+                  <TableHead className="min-w-[160px] px-2.5">
+                    {r.readerFullNameLabel}
+                  </TableHead>
+                  <TableHead className="w-24 px-2.5 whitespace-nowrap">
+                    {c.fineDateLabel}
+                  </TableHead>
+                  <TableHead className="w-28 px-2.5 text-right whitespace-nowrap">
+                    {c.fineDebtBeforeLabel}
+                  </TableHead>
+                  <TableHead className="w-28 px-2.5 text-right whitespace-normal leading-tight">
+                    {c.fineAmountLabel}
+                  </TableHead>
+                  <TableHead className="w-28 px-2.5 text-right whitespace-nowrap">
+                    {c.fineRemainingLabel}
+                  </TableHead>
+                  <TableHead className="w-32 px-2.5 text-right whitespace-nowrap">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {finesQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.app.loading}
+                    </TableCell>
+                  </TableRow>
+                ) : finesQuery.isError ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-red-700">
+                      {finesQuery.error instanceof ApiError
+                        ? finesQuery.error.message
+                        : UI_STRINGS.errors.unexpectedError}
+                    </TableCell>
+                  </TableRow>
+                ) : (finesQuery.data?.items ?? []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-slate-500">
+                      {c.fineHistoryEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (finesQuery.data?.items ?? []).map((item, idx) => (
+                    <TableRow key={item.fine_receipt_id}>
+                      <TableCell className="px-2.5 text-center text-xs tabular-nums text-slate-400">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell className="px-2.5 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                        #{item.fine_receipt_id}
+                      </TableCell>
+                      <TableCell className="px-2.5">
+                        <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
+                          #{item.reader_id}
+                        </span>{" "}
+                        <span className="font-medium text-slate-900">
+                          {item.full_name}
+                        </span>
+                      </TableCell>
+                      <TableCell className="px-2.5 tabular-nums whitespace-nowrap text-slate-700">
+                        {formatDateVN(item.collection_date)}
+                      </TableCell>
+                      <TableCell className="px-2.5 text-right text-xs tabular-nums whitespace-nowrap text-slate-700">
+                        {formatCurrencyVND(item.debt_before)}
+                      </TableCell>
+                      <TableCell className="px-2.5 text-right text-xs tabular-nums whitespace-nowrap font-semibold text-[#2D7A62]">
+                        {formatCurrencyVND(item.amount_collected)}
+                      </TableCell>
+                      <TableCell
+                        className={
+                          item.remaining_debt > 0
+                            ? "px-2.5 text-right text-xs tabular-nums whitespace-nowrap font-semibold text-red-700"
+                            : "px-2.5 text-right text-xs tabular-nums whitespace-nowrap text-slate-600"
+                        }
+                      >
+                        {formatCurrencyVND(item.remaining_debt)}
+                      </TableCell>
+                      <TableCell className="px-2.5 whitespace-nowrap text-right">
+                        <Button
+                          id={`butXemPhieuThu-${item.fine_receipt_id}`}
+                          data-testid={`butXemPhieuThu-${item.fine_receipt_id}`}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => setViewingFineReceipt(item)}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{c.viewSlipDetailButton}</span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       </div>
 
+      {/* Historical Fine Receipt Detail & BM8 Reprint Dialog */}
+      <FineReceiptDetailDialog
+        receipt={viewingFineReceipt}
+        onClose={() => setViewingFineReceipt(null)}
+        onReprint={() => {
+          if (viewingFineReceipt) {
+            window.print();
+          }
+        }}
+      />
+
       {/* Browser Print View (BM8 — Fine Collection Receipt) */}
-      <FineReceiptPrintBM8 receipt={savedReceipt} />
+      <FineReceiptPrintBM8 receipt={viewingFineReceipt ?? savedReceipt} />
     </>
   );
 }

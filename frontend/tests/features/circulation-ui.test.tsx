@@ -41,11 +41,16 @@ vi.mock("@/features/circulation/api/circulation-api", async (importOriginal) => 
     ...actual,
     getBorrowContextApi: vi.fn(),
     createBorrowSlipApi: vi.fn(),
+    listBorrowSlipsApi: vi.fn(),
+    getBorrowSlipDetailApi: vi.fn(),
     getReturnContextApi: vi.fn(),
     createReturnSlipApi: vi.fn(),
+    listReturnSlipsApi: vi.fn(),
+    getReturnSlipDetailApi: vi.fn(),
     getLossRecordApi: vi.fn(),
     getFineContextApi: vi.fn(),
     createFineReceiptApi: vi.fn(),
+    listFineReceiptsApi: vi.fn(),
   };
 });
 
@@ -105,6 +110,9 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
     vi.mocked(authApi.getMeApi).mockResolvedValue(LIBRARIAN_USER);
     vi.mocked(settingsApi.getSettingsApi).mockResolvedValue(DEFAULT_SETTINGS);
     vi.mocked(booksApi.lookupBookCopiesApi).mockResolvedValue({ items: [] });
+    vi.mocked(circulationApi.listBorrowSlipsApi).mockResolvedValue({ items: [] });
+    vi.mocked(circulationApi.listReturnSlipsApi).mockResolvedValue({ items: [] });
+    vi.mocked(circulationApi.listFineReceiptsApi).mockResolvedValue({ items: [] });
   });
 
   it("MH13 enforces QĐ6 eligibility, quota capping, copy lookup, save locking, and BM6 print", async () => {
@@ -429,6 +437,7 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
     const dmgOpt = Array.from(select.options).find((o) => o.value === "Hư hỏng");
     expect(lostOpt?.disabled).toBe(true);
     expect(dmgOpt?.disabled).toBe(true);
+    expect(screen.queryByTestId("butChuyenThuPhat")).not.toBeInTheDocument();
   });
 
   it("MH15 redirects to MH14 when opened directly at pre-save route without draft context", async () => {
@@ -1093,5 +1102,217 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
       expect(screen.getByTestId("rowSachMuon-10")).toBeInTheDocument();
       expect(screen.queryByTestId("lstGoiYCuonSach")).not.toBeInTheDocument();
     });
+  });
+
+  it("MH13 displays borrow slip history (tblLichSuPhieuMuon), opens detail dialog, and reprints BM6", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+
+    vi.mocked(circulationApi.listBorrowSlipsApi).mockResolvedValue({
+      items: [
+        {
+          borrow_slip_id: 44,
+          reader_id: 1,
+          full_name: "Trần Văn A",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+          total_books: 2,
+          returned_books: 1,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getBorrowSlipDetailApi).mockResolvedValue({
+      borrow_slip_id: 44,
+      reader_id: 1,
+      full_name: "Trần Văn A",
+      borrow_date: borrowPastIso,
+      due_date: duePastIso,
+      items: [
+        {
+          copy_id: 10,
+          title: "Lập Trình Python",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          is_returned: true,
+          return_slip_id: 66,
+          return_date: todayIso,
+        },
+        {
+          copy_id: 11,
+          title: "Cấu Trúc Dữ Liệu",
+          genre_name: "B",
+          authors: ["Nam Cao"],
+          is_returned: false,
+          return_slip_id: null,
+          return_date: null,
+        },
+      ],
+    });
+
+    renderAt("/circulation/borrows/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblLichSuPhieuMuon")).toHaveTextContent("#44");
+    });
+    expect(screen.getByTestId("tblLichSuPhieuMuon")).toHaveTextContent("Đã trả 1/2");
+
+    fireEvent.click(screen.getByTestId("butXemPhieuMuon-44"));
+
+    await waitFor(() => {
+      expect(circulationApi.getBorrowSlipDetailApi).toHaveBeenCalledWith(44);
+      expect(screen.getByTestId("tblChiTietPhieuMuonLichSu")).toHaveTextContent(
+        "Lập Trình Python"
+      );
+    });
+    expect(screen.getByTestId("tblChiTietPhieuMuonLichSu")).toHaveTextContent("Đã trả");
+    expect(screen.getByTestId("tblChiTietPhieuMuonLichSu")).toHaveTextContent("Đang mượn");
+
+    fireEvent.click(screen.getByTestId("butInLaiBM6"));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("butDongChiTietPhieuMuon"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietPhieuMuon")).not.toBeInTheDocument();
+    });
+
+    printSpy.mockRestore();
+  });
+
+  it("MH14 displays return slip history (tblLichSuPhieuTra), reprints BM7, and navigates to BM9", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+
+    vi.mocked(circulationApi.listReturnSlipsApi).mockResolvedValue({
+      items: [
+        {
+          return_slip_id: 66,
+          reader_id: 2,
+          full_name: "Nguyễn Thị Lan",
+          return_date: todayIso,
+          total_books: 2,
+          loss_damage_count: 1,
+          period_fine_total: 36000,
+          new_total_debt: 38000,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getReturnSlipDetailApi).mockResolvedValue({
+      return_slip_id: 66,
+      reader_id: 2,
+      full_name: "Nguyễn Thị Lan",
+      return_date: todayIso,
+      applied_fine_rate: 1000,
+      period_fine_total: 36000,
+      new_total_debt: 38000,
+      items: [
+        {
+          borrow_detail_id: 101,
+          copy_id: 75,
+          title: "Sách Bình Thường",
+          borrow_date: todayIso,
+          due_date: addDaysIso(todayIso, 4)!,
+          borrow_days: 0,
+          late_days: 0,
+          return_condition: "Bình thường",
+          late_fine: 0,
+          compensation_amount: 0,
+          loss_record_id: null,
+        },
+        {
+          borrow_detail_id: 102,
+          copy_id: 76,
+          title: "Thuật Toán",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+          borrow_days: 10,
+          late_days: 6,
+          return_condition: "Mất",
+          late_fine: 6000,
+          compensation_amount: 30000,
+          loss_record_id: 21,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getLossRecordApi).mockResolvedValue({
+      loss_record_id: 21,
+      copy_id: 76,
+      title: "Thuật Toán",
+      return_date: todayIso,
+      book_condition: "Mất",
+      reader_full_name: "Nguyễn Thị Lan",
+      applied_price: 30000,
+      applied_comp_rate: 1,
+      compensation_amount: 30000,
+      new_total_debt: 38000,
+    });
+
+    renderAt("/circulation/returns/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblLichSuPhieuTra")).toHaveTextContent("#66");
+    });
+    expect(screen.getByTestId("tblLichSuPhieuTra")).toHaveTextContent("36.000 đồng");
+
+    fireEvent.click(screen.getByTestId("butXemPhieuTra-66"));
+
+    await waitFor(() => {
+      expect(circulationApi.getReturnSlipDetailApi).toHaveBeenCalledWith(66);
+      expect(screen.getByTestId("tblChiTietPhieuTraLichSu")).toHaveTextContent(
+        "Thuật Toán"
+      );
+    });
+    expect(screen.getByTestId("butXemBM9LichSu-21")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("butInLaiBM7"));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("butXemBM9LichSu-21"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lblMaPhieuXuLy")).toHaveTextContent("21");
+    });
+
+    printSpy.mockRestore();
+  });
+
+  it("MH16 displays fine receipt history (tblLichSuPhieuThu), opens detail dialog, and reprints BM8", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+
+    vi.mocked(circulationApi.listFineReceiptsApi).mockResolvedValue({
+      items: [
+        {
+          fine_receipt_id: 33,
+          reader_id: 5,
+          full_name: "Ngô Kinh",
+          collection_date: todayIso,
+          debt_before: 4000,
+          amount_collected: 3000,
+          remaining_debt: 1000,
+        },
+      ],
+    });
+
+    renderAt("/circulation/fines/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblLichSuPhieuThu")).toHaveTextContent("#33");
+    });
+    expect(screen.getByTestId("tblLichSuPhieuThu")).toHaveTextContent("Ngô Kinh");
+    expect(screen.getByTestId("tblLichSuPhieuThu")).toHaveTextContent("3.000 đồng");
+
+    fireEvent.click(screen.getByTestId("butXemPhieuThu-33"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgChiTietPhieuThu")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("dlgChiTietPhieuThu")).toHaveTextContent("4.000 đồng");
+    expect(screen.getByTestId("dlgChiTietPhieuThu")).toHaveTextContent("1.000 đồng");
+
+    fireEvent.click(screen.getByTestId("butInLaiBM8"));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("butDongChiTietPhieuThu"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietPhieuThu")).not.toBeInTheDocument();
+    });
+
+    printSpy.mockRestore();
   });
 });

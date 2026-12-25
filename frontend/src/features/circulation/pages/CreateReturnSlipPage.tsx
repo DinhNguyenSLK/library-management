@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookDown,
+  Eye,
   FileWarning,
   Printer,
   ReceiptText,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -33,14 +35,20 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import { BOOK_COPIES_QUERY_KEY } from "@/features/books/api/books-api";
 import {
+  BORROWS_QUERY_KEY,
   createReturnSlipApi,
   getReturnContextApi,
+  getReturnSlipDetailApi,
+  listReturnSlipsApi,
+  returnDetailQueryKey,
+  RETURNS_QUERY_KEY,
   type ReturnCondition,
   type ReturnContextActiveLoan,
   type ReturnContextResponse,
   type ReturnSlipResponse,
 } from "@/features/circulation/api/circulation-api";
 import { ReturnSlipPrintBM7 } from "@/features/circulation/components/CirculationPrintTemplates";
+import { ReturnSlipDetailDialog } from "@/features/circulation/components/CirculationSlipDetailDialogs";
 import {
   clearReturnFlowState,
   readReturnFlowState,
@@ -62,6 +70,7 @@ import {
   formatCompensationRatePercent,
   formatCurrencyVND,
   formatDateVN,
+  formatIntegerVN,
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
@@ -111,6 +120,21 @@ export function CreateReturnSlipPage() {
     retry: false,
   });
 
+  const returnsQuery = useQuery({
+    queryKey: RETURNS_QUERY_KEY,
+    queryFn: listReturnSlipsApi,
+    retry: false,
+  });
+
+  const [viewingReturnId, setViewingReturnId] = useState<number | null>(null);
+
+  const returnDetailQuery = useQuery({
+    queryKey: returnDetailQueryKey(viewingReturnId ?? 0),
+    queryFn: () => getReturnSlipDetailApi(viewingReturnId!),
+    enabled: viewingReturnId !== null,
+    retry: false,
+  });
+
   // Restore MH14 context when returning from MH15 (Table 5.29 #1).
   // Keep `useState` initializer pure so React 19 `<StrictMode>` double-invocation preserves it;
   // clear storage in `useEffect` once mounted.
@@ -150,6 +174,7 @@ export function CreateReturnSlipPage() {
   const [feedback, setFeedback] = useState<{
     type: "info" | "success" | "warning" | "error";
     message: string;
+    silentToast?: boolean;
   } | null>(() => {
     if (restoredFlow?.savedSlip) {
       const lossIds = restoredFlow.savedSlip.items
@@ -158,6 +183,7 @@ export function CreateReturnSlipPage() {
       return {
         type: "success",
         message: c.returnSuccessMessage(restoredFlow.savedSlip.return_slip_id, lossIds),
+        silentToast: true,
       };
     }
     return null;
@@ -557,6 +583,8 @@ export function CreateReturnSlipPage() {
         queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
         queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: RETURNS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: BORROWS_QUERY_KEY }),
       ]);
     } catch (err) {
       setFeedback({
@@ -603,7 +631,7 @@ export function CreateReturnSlipPage() {
   }
 
   const activeBanner = settingsError
-    ? { type: "error" as const, message: settingsError }
+    ? { type: "error" as const, message: settingsError, silentToast: false }
     : feedback;
 
   return (
@@ -613,7 +641,6 @@ export function CreateReturnSlipPage() {
           icon={<BookDown className="h-5 w-5" aria-hidden="true" />}
           title={c.returnTitle}
           subtitle={c.returnSubtitle}
-          badge="MH14 · BM7"
           actions={
             <Button
               id="butQuayLai"
@@ -642,6 +669,7 @@ export function CreateReturnSlipPage() {
             id="lblThongBao"
             data-testid="lblThongBao"
             variant={activeBanner.type}
+            silentToast={activeBanner.silentToast}
           >
             {activeBanner.message}
           </Alert>
@@ -670,7 +698,7 @@ export function CreateReturnSlipPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dtpNgayTra">{c.returnDateLabel}</Label>
+                <Label htmlFor="dtpNgayTra" required>{c.returnDateLabel}</Label>
                 <DatePickerVN
                   id="dtpNgayTra"
                   data-testid="dtpNgayTra"
@@ -684,7 +712,7 @@ export function CreateReturnSlipPage() {
 
             {/* Row 2: Reader Searchable Lookup (`cboTimDocGia` + `butTimDocGia`) */}
             <div className="space-y-2">
-              <Label htmlFor="cboTimDocGia">{c.lookupLabel}</Label>
+              <Label htmlFor="cboTimDocGia" required>{c.lookupLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   ref={lookupInputRef}
@@ -1022,17 +1050,19 @@ export function CreateReturnSlipPage() {
                 <Printer className="h-4 w-4" aria-hidden="true" />
                 <span>{c.printReturnButton}</span>
               </Button>
-              <Button
-                id="butChuyenThuPhat"
-                data-testid="butChuyenThuPhat"
-                type="button"
-                variant="secondary"
-                disabled={!canGoToFine}
-                onClick={handleGoToFine}
-              >
-                <ReceiptText className="h-4 w-4" aria-hidden="true" />
-                <span>{c.goToFineButton}</span>
-              </Button>
+              {canCollectFines ? (
+                <Button
+                  id="butChuyenThuPhat"
+                  data-testid="butChuyenThuPhat"
+                  type="button"
+                  variant="secondary"
+                  disabled={!canGoToFine}
+                  onClick={handleGoToFine}
+                >
+                  <ReceiptText className="h-4 w-4" aria-hidden="true" />
+                  <span>{c.goToFineButton}</span>
+                </Button>
+              ) : null}
               <Button
                 id="butLapPhieuTra"
                 data-testid="butLapPhieuTra"
@@ -1048,10 +1078,146 @@ export function CreateReturnSlipPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Return Slip History Table (`tblLichSuPhieuTra`) */}
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
+            <CardTitle className="text-base">{c.returnHistorySectionTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="table-flush p-0">
+            <Table id="tblLichSuPhieuTra" data-testid="tblLichSuPhieuTra">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-12 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-28">{c.colReturnSlipId}</TableHead>
+                  <TableHead>{r.readerFullNameLabel}</TableHead>
+                  <TableHead className="w-28">{c.returnDateLabel}</TableHead>
+                  <TableHead className="w-28 text-right">{c.colReturnCount}</TableHead>
+                  <TableHead className="w-28 text-center">
+                    {c.colLossDamageCount}
+                  </TableHead>
+                  <TableHead className="w-36 text-right">{c.periodFineLabel}</TableHead>
+                  <TableHead className="w-36 text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {returnsQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.app.loading}
+                    </TableCell>
+                  </TableRow>
+                ) : returnsQuery.isError ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-red-700">
+                      {returnsQuery.error instanceof ApiError
+                        ? returnsQuery.error.message
+                        : UI_STRINGS.errors.unexpectedError}
+                    </TableCell>
+                  </TableRow>
+                ) : (returnsQuery.data?.items ?? []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-slate-500">
+                      {c.returnHistoryEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (returnsQuery.data?.items ?? []).map((item, idx) => (
+                    <TableRow key={item.return_slip_id}>
+                      <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell className="font-mono text-sm font-medium text-slate-700 tabular-nums">
+                        #{item.return_slip_id}
+                      </TableCell>
+                      <TableCell>
+                        <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
+                          #{item.reader_id}
+                        </span>{" "}
+                        <span className="font-medium text-slate-900">
+                          {item.full_name}
+                        </span>
+                      </TableCell>
+                      <TableCell className="tabular-nums text-slate-700">
+                        {formatDateVN(item.return_date)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium text-slate-800">
+                        {formatIntegerVN(item.total_books)}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {item.loss_damage_count > 0 ? (
+                          <Badge variant="danger">
+                            {formatIntegerVN(item.loss_damage_count)}
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-slate-400">0</span>
+                        )}
+                      </TableCell>
+                      <TableCell
+                        className={
+                          item.period_fine_total > 0
+                            ? "text-right tabular-nums font-semibold text-red-700"
+                            : "text-right tabular-nums text-slate-600"
+                        }
+                      >
+                        {formatCurrencyVND(item.period_fine_total)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        <Button
+                          id={`butXemPhieuTra-${item.return_slip_id}`}
+                          data-testid={`butXemPhieuTra-${item.return_slip_id}`}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => setViewingReturnId(item.return_slip_id)}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{c.viewSlipDetailButton}</span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       </div>
 
+      {/* Historical Return Slip Detail & BM7 Reprint Dialog */}
+      <ReturnSlipDetailDialog
+        slipId={viewingReturnId}
+        detail={returnDetailQuery.data ?? null}
+        isLoading={returnDetailQuery.isLoading}
+        errorMessage={
+          returnDetailQuery.isError
+            ? returnDetailQuery.error instanceof ApiError
+              ? returnDetailQuery.error.message
+              : UI_STRINGS.errors.unexpectedError
+            : null
+        }
+        canOpenLossRecord={canHandleLostDamaged}
+        onClose={() => setViewingReturnId(null)}
+        onReprint={() => {
+          if (returnDetailQuery.data) {
+            window.print();
+          }
+        }}
+        onOpenLossRecord={(lossRecordId) => {
+          setViewingReturnId(null);
+          navigate(`/circulation/loss-records/${lossRecordId}`);
+        }}
+      />
+
       {/* Browser Print View (BM7 — Book Return Slip) */}
-      <ReturnSlipPrintBM7 slip={savedSlip} />
+      <ReturnSlipPrintBM7
+        slip={viewingReturnId !== null ? (returnDetailQuery.data ?? null) : savedSlip}
+      />
     </>
   );
 }

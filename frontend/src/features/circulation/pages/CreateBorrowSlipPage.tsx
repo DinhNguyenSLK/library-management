@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookOpenCheck,
+  Eye,
   Plus,
   Printer,
   RotateCcw,
@@ -36,12 +37,17 @@ import {
 } from "@/features/books/api/books-api";
 import { useBookCopyLiveLookup } from "@/features/books/hooks/use-book-copy-live-lookup";
 import {
+  borrowDetailQueryKey,
+  BORROWS_QUERY_KEY,
   createBorrowSlipApi,
   getBorrowContextApi,
+  getBorrowSlipDetailApi,
+  listBorrowSlipsApi,
   type BorrowContextResponse,
   type BorrowSlipResponse,
 } from "@/features/circulation/api/circulation-api";
 import { BorrowSlipPrintBM6 } from "@/features/circulation/components/CirculationPrintTemplates";
+import { BorrowSlipDetailDialog } from "@/features/circulation/components/CirculationSlipDetailDialogs";
 import {
   lookupReadersApi,
   READERS_QUERY_KEY,
@@ -121,6 +127,12 @@ export function CreateBorrowSlipPage() {
     retry: false,
   });
 
+  const borrowsQuery = useQuery({
+    queryKey: BORROWS_QUERY_KEY,
+    queryFn: listBorrowSlipsApi,
+    retry: false,
+  });
+
   const todayIso = getTodayIsoVN();
   const [searchInput, setSearchInput] = useState("");
   const [suggestions, setSuggestions] = useState<ReaderLookupItem[]>([]);
@@ -135,6 +147,14 @@ export function CreateBorrowSlipPage() {
   const [rows, setRows] = useState<BorrowDraftRow[]>([]);
 
   const [savedSlip, setSavedSlip] = useState<BorrowSlipResponse | null>(null);
+  const [viewingBorrowId, setViewingBorrowId] = useState<number | null>(null);
+
+  const borrowDetailQuery = useQuery({
+    queryKey: borrowDetailQueryKey(viewingBorrowId ?? 0),
+    queryFn: () => getBorrowSlipDetailApi(viewingBorrowId!),
+    enabled: viewingBorrowId !== null,
+    retry: false,
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "info" | "success" | "warning" | "error";
@@ -629,6 +649,7 @@ export function CreateBorrowSlipPage() {
         queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
         queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: BORROWS_QUERY_KEY }),
       ]);
     } catch (err) {
       setFeedback({
@@ -676,7 +697,6 @@ export function CreateBorrowSlipPage() {
           icon={<BookOpenCheck className="h-5 w-5" aria-hidden="true" />}
           title={c.borrowTitle}
           subtitle={c.borrowSubtitle}
-          badge="MH13 · BM6"
           actions={
             <Button
               id="butQuayLai"
@@ -733,7 +753,7 @@ export function CreateBorrowSlipPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dtpNgayMuon">{c.borrowDateLabel}</Label>
+                <Label htmlFor="dtpNgayMuon" required>{c.borrowDateLabel}</Label>
                 <DatePickerVN
                   id="dtpNgayMuon"
                   data-testid="dtpNgayMuon"
@@ -758,7 +778,7 @@ export function CreateBorrowSlipPage() {
 
             {/* Row 2: Reader Searchable Lookup (`cboTimDocGia` + `butTimDocGia`) */}
             <div className="space-y-2">
-              <Label htmlFor="cboTimDocGia">{c.lookupLabel}</Label>
+              <Label htmlFor="cboTimDocGia" required>{c.lookupLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   ref={lookupInputRef}
@@ -910,7 +930,7 @@ export function CreateBorrowSlipPage() {
 
             {/* Book Copy Entry (`txtMaCuonSach` + `butThemSach`) */}
             <div className="space-y-1.5">
-              <Label htmlFor="txtMaCuonSach">{c.copyCodeInputLabel}</Label>
+              <Label htmlFor="txtMaCuonSach" required>{c.copyCodeInputLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   ref={copyInputRef}
@@ -1132,10 +1152,134 @@ export function CreateBorrowSlipPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Borrow Slip History Table (`tblLichSuPhieuMuon`) */}
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
+            <CardTitle className="text-base">{c.borrowHistorySectionTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="table-flush p-0">
+            <Table id="tblLichSuPhieuMuon" data-testid="tblLichSuPhieuMuon">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-12 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-32">{c.colBorrowSlipId}</TableHead>
+                  <TableHead>{r.readerFullNameLabel}</TableHead>
+                  <TableHead className="w-28">{c.borrowDateLabel}</TableHead>
+                  <TableHead className="w-28">{c.dueDateLabel}</TableHead>
+                  <TableHead className="w-36 text-center">
+                    {c.colBorrowProgress}
+                  </TableHead>
+                  <TableHead className="w-36 text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {borrowsQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.app.loading}
+                    </TableCell>
+                  </TableRow>
+                ) : borrowsQuery.isError ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-red-700">
+                      {borrowsQuery.error instanceof ApiError
+                        ? borrowsQuery.error.message
+                        : UI_STRINGS.errors.unexpectedError}
+                    </TableCell>
+                  </TableRow>
+                ) : (borrowsQuery.data?.items ?? []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {c.borrowHistoryEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (borrowsQuery.data?.items ?? []).map((item, idx) => {
+                    const allReturned =
+                      item.total_books > 0 && item.returned_books >= item.total_books;
+                    return (
+                      <TableRow key={item.borrow_slip_id}>
+                        <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="font-mono text-sm font-medium text-slate-700 tabular-nums">
+                          #{item.borrow_slip_id}
+                        </TableCell>
+                        <TableCell>
+                          <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
+                            #{item.reader_id}
+                          </span>{" "}
+                          <span className="font-medium text-slate-900">
+                            {item.full_name}
+                          </span>
+                        </TableCell>
+                        <TableCell className="tabular-nums text-slate-700">
+                          {formatDateVN(item.borrow_date)}
+                        </TableCell>
+                        <TableCell className="tabular-nums text-slate-700">
+                          {formatDateVN(item.due_date)}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          <Badge variant={allReturned ? "available" : "borrowed"}>
+                            {c.borrowProgressRatio(
+                              item.returned_books,
+                              item.total_books
+                            )}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right">
+                          <Button
+                            id={`butXemPhieuMuon-${item.borrow_slip_id}`}
+                            data-testid={`butXemPhieuMuon-${item.borrow_slip_id}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs"
+                            onClick={() => setViewingBorrowId(item.borrow_slip_id)}
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{c.viewSlipDetailButton}</span>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       </div>
 
+      {/* Historical Borrow Slip Detail & BM6 Reprint Dialog */}
+      <BorrowSlipDetailDialog
+        slipId={viewingBorrowId}
+        detail={borrowDetailQuery.data ?? null}
+        isLoading={borrowDetailQuery.isLoading}
+        errorMessage={
+          borrowDetailQuery.isError
+            ? borrowDetailQuery.error instanceof ApiError
+              ? borrowDetailQuery.error.message
+              : UI_STRINGS.errors.unexpectedError
+            : null
+        }
+        onClose={() => setViewingBorrowId(null)}
+        onReprint={() => {
+          if (borrowDetailQuery.data) {
+            window.print();
+          }
+        }}
+      />
+
       {/* Browser Print View (BM6 — Book Borrow Slip) */}
-      <BorrowSlipPrintBM6 slip={savedSlip} />
+      <BorrowSlipPrintBM6
+        slip={viewingBorrowId !== null ? (borrowDetailQuery.data ?? null) : savedSlip}
+      />
     </>
   );
 }

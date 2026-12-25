@@ -53,6 +53,35 @@ export interface BorrowSlipResponse {
   items: BorrowSlipItem[];
 }
 
+export interface BorrowSlipSummary {
+  borrow_slip_id: number;
+  reader_id: number;
+  full_name: string;
+  borrow_date: string;
+  due_date: string;
+  total_books: number;
+  returned_books: number;
+}
+
+export interface BorrowSlipListResponse {
+  items: BorrowSlipSummary[];
+}
+
+export interface BorrowSlipDetailItem extends BorrowSlipItem {
+  is_returned: boolean;
+  return_slip_id: number | null;
+  return_date: string | null;
+}
+
+export interface BorrowSlipDetailResponse {
+  borrow_slip_id: number;
+  reader_id: number;
+  full_name: string;
+  borrow_date: string;
+  due_date: string;
+  items: BorrowSlipDetailItem[];
+}
+
 // --- MH14: Return Slip (YC7 + YC9, BM7) ---
 
 export interface ReturnContextReader {
@@ -117,6 +146,21 @@ export interface ReturnSlipResponse {
   items: ReturnSlipItem[];
 }
 
+export interface ReturnSlipSummary {
+  return_slip_id: number;
+  reader_id: number;
+  full_name: string;
+  return_date: string;
+  total_books: number;
+  loss_damage_count: number;
+  period_fine_total: number;
+  new_total_debt: number;
+}
+
+export interface ReturnSlipListResponse {
+  items: ReturnSlipSummary[];
+}
+
 // --- MH15: Lost / Damaged Book Record (YC7 & YC9, BM9) ---
 
 export interface LossRecordResponse {
@@ -156,10 +200,36 @@ export interface FineReceiptResponse {
   remaining_debt: number;
 }
 
+export interface FineReceiptListResponse {
+  items: FineReceiptResponse[];
+}
+
+export const BORROWS_QUERY_KEY = ["circulation", "borrows"] as const;
+export const RETURNS_QUERY_KEY = ["circulation", "returns"] as const;
+export const FINES_QUERY_KEY = ["circulation", "fines"] as const;
+
+export function borrowDetailQueryKey(borrowSlipId: number) {
+  return ["circulation", "borrows", "detail", borrowSlipId] as const;
+}
+
+export function returnDetailQueryKey(returnSlipId: number) {
+  return ["circulation", "returns", "detail", returnSlipId] as const;
+}
+
 // --- API Functions ---
 
 export function getBorrowContextApi(readerId: number): Promise<BorrowContextResponse> {
   return apiRequest<BorrowContextResponse>(`/readers/${readerId}/borrow-context`);
+}
+
+export function listBorrowSlipsApi(): Promise<BorrowSlipListResponse> {
+  return apiRequest<BorrowSlipListResponse>("/borrows");
+}
+
+export function getBorrowSlipDetailApi(
+  borrowSlipId: number
+): Promise<BorrowSlipDetailResponse> {
+  return apiRequest<BorrowSlipDetailResponse>(`/borrows/${borrowSlipId}`);
 }
 
 export function createBorrowSlipApi(
@@ -173,6 +243,16 @@ export function createBorrowSlipApi(
 
 export function getReturnContextApi(readerId: number): Promise<ReturnContextResponse> {
   return apiRequest<ReturnContextResponse>(`/readers/${readerId}/return-context`);
+}
+
+export function listReturnSlipsApi(): Promise<ReturnSlipListResponse> {
+  return apiRequest<ReturnSlipListResponse>("/returns");
+}
+
+export function getReturnSlipDetailApi(
+  returnSlipId: number
+): Promise<ReturnSlipResponse> {
+  return apiRequest<ReturnSlipResponse>(`/returns/${returnSlipId}`);
 }
 
 export function createReturnSlipApi(
@@ -190,6 +270,10 @@ export function getLossRecordApi(recordId: number): Promise<LossRecordResponse> 
 
 export function getFineContextApi(readerId: number): Promise<FineContextResponse> {
   return apiRequest<FineContextResponse>(`/readers/${readerId}/fine-context`);
+}
+
+export function listFineReceiptsApi(): Promise<FineReceiptListResponse> {
+  return apiRequest<FineReceiptListResponse>("/fines");
 }
 
 export function createFineReceiptApi(

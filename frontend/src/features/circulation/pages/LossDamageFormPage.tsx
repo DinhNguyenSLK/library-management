@@ -218,7 +218,6 @@ export function LossDamageFormPage() {
           icon={<FileWarning className="h-5 w-5" aria-hidden="true" />}
           title={c.lossFormTitle}
           subtitle={c.lossFormSubtitle}
-          badge="MH15 · BM9"
           actions={
             <Button
               id="butQuayLai"
@@ -306,7 +305,11 @@ export function LossDamageFormPage() {
                   </div>
 
                   <div className="space-y-1.5 sm:col-span-4">
-                    <Label htmlFor="cboTinhTrangSach" className="text-xs text-slate-500">
+                    <Label
+                      htmlFor="cboTinhTrangSach"
+                      className="text-xs text-slate-500"
+                      required={!isPostSaveMode}
+                    >
                       {c.lossBookConditionLabel}
                     </Label>
                     <Select
