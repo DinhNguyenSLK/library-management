@@ -229,15 +229,17 @@ async def seed_database(session: AsyncSession) -> None:
     )
 
     # 6. CHUCNANG (exact IDs 1..12 — Table 2.20)
+    chucnang_insert = pg_insert(SystemFunction).values(
+        [
+            {"machucnang": func_id.value, "tenchucnang": func_name}
+            for func_id, func_name in FUNCTION_NAMES.items()
+        ]
+    )
     await session.execute(
-        pg_insert(SystemFunction)
-        .values(
-            [
-                {"machucnang": func_id.value, "tenchucnang": func_name}
-                for func_id, func_name in FUNCTION_NAMES.items()
-            ]
+        chucnang_insert.on_conflict_do_update(
+            index_elements=["machucnang"],
+            set_={"tenchucnang": chucnang_insert.excluded.tenchucnang},
         )
-        .on_conflict_do_nothing()
     )
 
     await session.flush()

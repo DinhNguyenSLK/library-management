@@ -62,7 +62,7 @@ FUNCTION_NAMES: dict[FunctionId, str] = {
     FunctionId.COLLECT_FINES: "Lập phiếu thu tiền phạt",
     FunctionId.HANDLE_LOST_DAMAGED: "Xử lý sách mất, hư hỏng",
     FunctionId.GENERATE_REPORTS: "Lập báo cáo",
-    FunctionId.CHANGE_REGULATIONS: "Thay đổi qui định",
+    FunctionId.CHANGE_REGULATIONS: "Thay đổi quy định",
     FunctionId.MANAGE_ACCOUNTS_RBAC: "Quản lý tài khoản và phân quyền",
 }
 
@@ -168,8 +168,7 @@ class Messages:
     BOOK_COPY_GONE = "Cuốn sách không còn tồn tại"
     BOOK_COPY_RETIRE_SUCCESS = "Đã chuyển cuốn sách sang trạng thái Ngừng lưu hành"
     BOOK_COPY_RETIRE_BORROWED = (
-        "Cuốn sách hiện đang được mượn, vui lòng xử lý mất hoặc hư hỏng qua màn hình "
-        "Lập phiếu trả sách (MH14)"
+        "Cuốn sách hiện đang được mượn, vui lòng xử lý mất hoặc hư hỏng tại mục Lập phiếu trả sách"
     )
     BOOK_COPY_RETIRE_ALREADY = "Cuốn sách đã ở trạng thái Ngừng lưu hành"
     BOOK_TITLE_NAME_INVALID = "Tên đầu sách không được để trống và tối đa 200 ký tự"
@@ -184,7 +183,7 @@ class Messages:
     BOOK_TITLE_GONE = "Đầu sách không còn tồn tại"
     BOOK_TITLE_GENRE_LOCKED = (
         "Không thể thay đổi thể loại của đầu sách đã phát sinh lượt mượn "
-        "(để bảo toàn số liệu thống kê BM10.1)"
+        "(để bảo toàn số liệu thống kê theo thể loại)"
     )
     BOOK_TITLE_DELETE_RESTRICTED = (
         "Không thể xóa đầu sách đã có ấn bản nhập kho trong hệ thống"
@@ -216,8 +215,10 @@ class Messages:
     BORROW_COPY_UNAVAILABLE = "Có cuốn sách không ở trạng thái Có thể mượn"
     BORROW_DATE_BEFORE_RECEIPT = "Ngày mượn không được trước ngày nhập của cuốn sách"
     BORROW_DATE_BEFORE_LAST_RETURN = "Ngày mượn không được trước ngày trả gần nhất của cuốn sách"
+    BORROW_SLIP_NOT_FOUND = "Không tìm thấy phiếu mượn sách"
 
     RETURN_DATE_FUTURE = "Ngày trả không được sau ngày hiện tại"
+    RETURN_SLIP_NOT_FOUND = "Không tìm thấy phiếu trả sách"
     RETURN_ITEMS_REQUIRED = "Phiếu trả phải có ít nhất một cuốn sách được chọn trả"
     RETURN_COPIES_DUPLICATE = "Danh sách sách trả không được chứa mã cuốn sách trùng lặp"
     RETURN_CONDITION_INVALID = "Tình trạng sách khi trả phải là Bình thường, Mất hoặc Hư hỏng"
@@ -255,7 +256,7 @@ class Messages:
 
     # YC11 — Regulation Parameters (MH19)
     SETTINGS_NO_CHANGE = "Không có thay đổi"
-    SETTINGS_UPDATE_SUCCESS = "Cập nhật qui định thành công"
+    SETTINGS_UPDATE_SUCCESS = "Cập nhật quy định thành công"
     SETTINGS_INTEGER_REQUIRED = "Giá trị tham số phải là số nguyên hợp lệ"
     SETTINGS_MIN_AGE_INVALID = "Tuổi tối thiểu phải là số nguyên không âm và nhỏ hơn Tuổi tối đa"
     SETTINGS_MAX_AGE_INVALID = "Tuổi tối đa phải là số nguyên lớn hơn Tuổi tối thiểu"
