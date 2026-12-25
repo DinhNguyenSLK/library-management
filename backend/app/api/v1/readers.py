@@ -21,6 +21,7 @@ from app.schemas.readers import (
     ReaderUpdateRequest,
     RenewalContextResponse,
     RenewalCreateRequest,
+    RenewalListResponse,
     RenewalResponse,
 )
 from app.services import readers_service
@@ -68,6 +69,15 @@ async def lookup_readers(
     return await readers_service.lookup_readers(db, q=q)
 
 
+@router.get("/renewals", response_model=RenewalListResponse)
+async def list_renewals(
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> RenewalListResponse:
+    """List persisted card renewal slips ordered newest first (MH08, YC2)."""
+    return await readers_service.list_renewals(db)
+
+
 @router.post("/check-duplicate", response_model=ReaderDuplicateCheckResponse)
 async def check_duplicate_readers(
     payload: ReaderDuplicateCheckRequest,
@@ -95,11 +105,22 @@ async def create_reader(
 @router.get("/{reader_id}", response_model=ReaderDetailResponse)
 async def get_reader(
     reader_id: ReaderIdParam,
-    _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
+    user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
     db: AsyncSession = Depends(get_db),
 ) -> ReaderDetailResponse:
-    """Fetch reader details alongside live `can_delete` & transaction counts (MH06/MH07, YC3)."""
-    return await readers_service.get_reader_detail(db, reader_id)
+    """Fetch reader details alongside live `can_delete` & transaction counts (MH04/MH06/MH07).
+
+    Includes unreturned copies (`active_loans`) only when the caller also holds at least
+    one book/circulation permission (YC5, YC6, or YC7).
+    """
+    include_active_loans = bool(
+        readers_service.READER_ACTIVE_LOANS_PERMISSION_IDS.intersection(user.permission_set)
+    )
+    return await readers_service.get_reader_detail(
+        db,
+        reader_id,
+        include_active_loans=include_active_loans,
+    )
 
 
 @router.put("/{reader_id}", response_model=ReaderResponse)

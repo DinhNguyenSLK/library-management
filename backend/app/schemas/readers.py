@@ -73,11 +73,23 @@ class ReaderTransactionCounts(BaseModel):
     fines: int
 
 
+class ReaderActiveLoanItemResponse(BaseModel):
+    """Single unreturned physical copy currently held by a reader (MH04 detail dialog)."""
+
+    borrow_slip_id: int
+    copy_id: int
+    title: str
+    borrow_date: date
+    due_date: date
+    overdue_days: int
+
+
 class ReaderDetailResponse(ReaderResponse):
-    """Detailed reader payload including `can_delete` flag and transaction counts (MH06/MH07)."""
+    """Detailed reader payload including `can_delete`, tx counts, and optional active loans."""
 
     can_delete: bool
     transaction_counts: ReaderTransactionCounts
+    active_loans: list[ReaderActiveLoanItemResponse] | None = None
 
 
 class ReaderCreateRequest(BaseModel):
@@ -174,3 +186,9 @@ class RenewalResponse(BaseModel):
     renewal_date: date
     old_expiry_date: date
     new_expiry_date: date
+
+
+class RenewalListResponse(BaseModel):
+    """List envelope for `GET /api/v1/readers/renewals` (MH08 history)."""
+
+    items: list[RenewalResponse]

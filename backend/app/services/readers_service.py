@@ -17,6 +17,7 @@ from app.core.constants import (
     MAX_FULL_NAME_LENGTH,
     MAX_INTEGER_STR_LEN,
     MAX_PG_INT32,
+    FunctionId,
     Messages,
     ParamKey,
 )
@@ -29,6 +30,10 @@ from app.db.errors import (
     get_pg_error_code,
 )
 from app.models import (
+    BookCopy,
+    BookEdition,
+    BookTitle,
+    BorrowDetail,
     BorrowSlip,
     CardRenewalSlip,
     FineReceipt,
@@ -39,6 +44,7 @@ from app.models import (
 from app.schemas.readers import (
     CardStatusFilter,
     DebtStatusFilter,
+    ReaderActiveLoanItemResponse,
     ReaderCreateRequest,
     ReaderDetailResponse,
     ReaderDuplicateCheckRequest,
@@ -54,6 +60,7 @@ from app.schemas.readers import (
     RenewalContextReader,
     RenewalContextResponse,
     RenewalCreateRequest,
+    RenewalListResponse,
     RenewalPolicyParams,
     RenewalResponse,
 )
@@ -434,8 +441,22 @@ async def create_reader(db: AsyncSession, payload: ReaderCreateRequest) -> Reade
     return _to_reader_response(reader, reader_type.name)
 
 
-async def get_reader_detail(db: AsyncSession, reader_id: int) -> ReaderDetailResponse:
-    """Fetch full reader details plus `can_delete` & transaction counts (MH06/MH07)."""
+READER_ACTIVE_LOANS_PERMISSION_IDS: frozenset[int] = frozenset(
+    {
+        int(FunctionId.SEARCH_BOOKS),
+        int(FunctionId.BORROW_BOOKS),
+        int(FunctionId.RETURN_BOOKS),
+    }
+)
+
+
+async def get_reader_detail(
+    db: AsyncSession,
+    reader_id: int,
+    *,
+    include_active_loans: bool = False,
+) -> ReaderDetailResponse:
+    """Fetch full reader details plus `can_delete`, tx counts, and optional active loans."""
     _validate_positive_int32(reader_id, Messages.READER_NOT_FOUND)
 
     stmt = (
@@ -454,6 +475,42 @@ async def get_reader_detail(db: AsyncSession, reader_id: int) -> ReaderDetailRes
     counts = await _get_transaction_counts(db, reader.id)
     can_delete = (counts.renewals + counts.borrows + counts.returns + counts.fines) == 0
 
+    active_loans: list[ReaderActiveLoanItemResponse] | None = None
+    if include_active_loans:
+        today = get_today()
+        loan_rows = (
+            await db.execute(
+                select(
+                    BorrowSlip.id,
+                    BookCopy.id,
+                    BookTitle.title,
+                    BorrowSlip.borrow_date,
+                    BorrowSlip.due_date,
+                )
+                .select_from(BorrowDetail)
+                .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+                .join(BookCopy, BorrowDetail.copy_id == BookCopy.id)
+                .join(BookEdition, BookCopy.edition_id == BookEdition.id)
+                .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
+                .where(
+                    BorrowSlip.reader_id == reader.id,
+                    BorrowDetail.return_slip_id.is_(None),
+                )
+                .order_by(BorrowSlip.due_date.asc(), BookCopy.id.asc())
+            )
+        ).all()
+        active_loans = [
+            ReaderActiveLoanItemResponse(
+                borrow_slip_id=int(slip_id),
+                copy_id=int(copy_id),
+                title=title,
+                borrow_date=borrow_date,
+                due_date=due_date,
+                overdue_days=max(0, (today - due_date).days),
+            )
+            for slip_id, copy_id, title, borrow_date, due_date in loan_rows
+        ]
+
     return ReaderDetailResponse(
         id=reader.id,
         full_name=reader.full_name,
@@ -467,6 +524,7 @@ async def get_reader_detail(db: AsyncSession, reader_id: int) -> ReaderDetailRes
         total_debt=int(reader.total_debt),
         can_delete=can_delete,
         transaction_counts=counts,
+        active_loans=active_loans,
     )
 
 
@@ -780,3 +838,25 @@ async def renew_reader_card(
         old_expiry_date=slip.old_expiry_date,
         new_expiry_date=slip.new_expiry_date,
     )
+
+
+async def list_renewals(db: AsyncSession) -> RenewalListResponse:
+    """List persisted card renewal slips ordered newest first (`MaPhieuGiaHan DESC`, MH08)."""
+    stmt = (
+        select(CardRenewalSlip, Reader.full_name)
+        .join(Reader, CardRenewalSlip.reader_id == Reader.id)
+        .order_by(CardRenewalSlip.id.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        RenewalResponse(
+            id=slip.id,
+            reader_id=slip.reader_id,
+            full_name=full_name,
+            renewal_date=slip.renewal_date,
+            old_expiry_date=slip.old_expiry_date,
+            new_expiry_date=slip.new_expiry_date,
+        )
+        for slip, full_name in rows
+    ]
+    return RenewalListResponse(items=items)

@@ -1031,3 +1031,285 @@ async def test_check_duplicate_readers_and_disambiguation_fields(
         item["birth_date"] == birth_date and item["email"] == "an.nguyen@example.com"
         for item in lookup_items
     )
+
+
+async def test_list_renewals_history_and_rbac(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify `GET /readers/renewals` RBAC (YC2) and newest-first BM2 history items."""
+    today = get_today()
+
+    # Unauthenticated request rejected with 401.
+    assert (await client.get("/api/v1/readers/renewals")).status_code == 401
+
+    # YC1-only user lacks YC2 -> 403.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc1_no_renew_hist",
+        group_name="Chỉ lập thẻ không lịch sử",
+        function_ids=[FunctionId.CREATE_READER],
+    )
+    assert (await client.get("/api/v1/readers/renewals")).status_code == 403
+
+    # Admin creates a reader and performs two renewals.
+    await _login_admin(client)
+    base_year = today.year - 2
+    created_res = await client.post(
+        "/api/v1/readers",
+        json={
+            "full_name": "Lê Hoàng Minh",
+            "reader_type_id": 1,
+            "birth_date": date(base_year - 25, 4, 10).isoformat(),
+            "address": "15 Đồng Khởi",
+            "email": "minh.le@example.com",
+            "card_created_date": date(base_year, 1, 10).isoformat(),
+        },
+    )
+    assert created_res.status_code == 201
+    rid = created_res.json()["id"]
+
+    first_renew = await client.post(
+        f"/api/v1/readers/{rid}/renewals",
+        json={"renewal_date": date(base_year, 8, 10).isoformat(), "confirmed": False},
+    )
+    assert first_renew.status_code == 201
+
+    second_renew = await client.post(
+        f"/api/v1/readers/{rid}/renewals",
+        json={"renewal_date": date(base_year + 1, 3, 10).isoformat(), "confirmed": False},
+    )
+    assert second_renew.status_code == 201
+
+    # YC2-only user can inspect renewal history ordered newest-first.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc2_renew_hist",
+        group_name="Chỉ gia hạn lịch sử",
+        function_ids=[FunctionId.RENEW_READER],
+    )
+    hist_res = await client.get("/api/v1/readers/renewals")
+    assert hist_res.status_code == 200
+    items = hist_res.json()["items"]
+    assert len(items) == 2
+    assert items[0]["id"] == second_renew.json()["id"]
+    assert items[1]["id"] == first_renew.json()["id"]
+    assert items[0]["reader_id"] == rid
+    assert items[0]["full_name"] == "Lê Hoàng Minh"
+    assert items[0]["renewal_date"] == date(base_year + 1, 3, 10).isoformat()
+    assert items[0]["old_expiry_date"] == first_renew.json()["new_expiry_date"]
+    assert items[0]["new_expiry_date"] == second_renew.json()["new_expiry_date"]
+
+
+async def test_reader_detail_active_loans_rbac_and_overdue_ordering(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify `GET /readers/{id}` gates `active_loans` by YC5/YC6/YC7 and excludes returned."""
+    await _login_admin(client)
+    today = get_today()
+
+    # Create two readers: one with active/returned loans and one with zero loans.
+    reader_with_loans = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Nguyễn Thị Đang Mượn",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 23, 5, 10).isoformat(),
+                "address": "10 Nguyễn Huệ",
+                "email": "dangmuon_detail@example.com",
+                "card_created_date": (today - timedelta(days=20)).isoformat(),
+            },
+        )
+    ).json()
+    reader_empty = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Trần Văn Chưa Mượn",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 24, 6, 15).isoformat(),
+                "address": "20 Lê Lợi",
+                "email": "chuamuon_detail@example.com",
+                "card_created_date": (today - timedelta(days=10)).isoformat(),
+            },
+        )
+    ).json()
+
+    # Create 2 book titles & intake 3 copies (1 returned, 1 overdue, 1 on-time).
+    t_overdue = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Lão Hạc", "genre_id": 1, "author_ids": [1]},
+        )
+    ).json()
+    t_on_time = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Công Nghệ Phần Mềm", "genre_id": 1, "author_ids": [2]},
+        )
+    ).json()
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": (today - timedelta(days=20)).isoformat(),
+                "items": [
+                    {
+                        "book_title_id": t_overdue["id"],
+                        "publisher": "NXB Văn Học",
+                        "publish_year": today.year,
+                        "price": 50000,
+                        "quantity": 2,
+                    },
+                    {
+                        "book_title_id": t_on_time["id"],
+                        "publisher": "NXB Trẻ",
+                        "publish_year": today.year,
+                        "price": 90000,
+                        "quantity": 1,
+                    },
+                ],
+            },
+        )
+    ).json()
+    copy_returned, copy_overdue = receipt["items"][0]["copy_ids"]
+    copy_on_time = receipt["items"][1]["copy_ids"][0]
+
+    # Slip 1 at `today - 7d` (due `today - 3d`): borrow returned + overdue copies, return 1 copy.
+    slip_1 = (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": reader_with_loans["id"],
+                "borrow_date": (today - timedelta(days=7)).isoformat(),
+                "copy_ids": [copy_returned, copy_overdue],
+            },
+        )
+    ).json()
+    assert (
+        await client.post(
+            "/api/v1/returns",
+            json={
+                "reader_id": reader_with_loans["id"],
+                "return_date": (today - timedelta(days=6)).isoformat(),
+                "items": [{"copy_id": copy_returned, "return_condition": "Bình thường"}],
+            },
+        )
+    ).status_code == 201
+
+    # Slip 2 at `today - 3d` (due `today + 1d`): still eligible on `today - 3d` under "QĐ6".
+    slip_2 = (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": reader_with_loans["id"],
+                "borrow_date": (today - timedelta(days=3)).isoformat(),
+                "copy_ids": [copy_on_time],
+            },
+        )
+    ).json()
+
+    # Admin sees `active_loans: []` for reader with zero loans and 2 ordered loans for borrower.
+    empty_detail = (await client.get(f"/api/v1/readers/{reader_empty['id']}")).json()
+    assert empty_detail["active_loans"] == []
+
+    borrower_detail = (await client.get(f"/api/v1/readers/{reader_with_loans['id']}")).json()
+    assert borrower_detail["active_loans"] == [
+        {
+            "borrow_slip_id": slip_1["borrow_slip_id"],
+            "copy_id": copy_overdue,
+            "title": "Lão Hạc",
+            "borrow_date": (today - timedelta(days=7)).isoformat(),
+            "due_date": (today - timedelta(days=3)).isoformat(),
+            "overdue_days": 3,
+        },
+        {
+            "borrow_slip_id": slip_2["borrow_slip_id"],
+            "copy_id": copy_on_time,
+            "title": "Công Nghệ Phần Mềm",
+            "borrow_date": (today - timedelta(days=3)).isoformat(),
+            "due_date": (today + timedelta(days=1)).isoformat(),
+            "overdue_days": 0,
+        },
+    ]
+
+    # YC3-only user receives `active_loans: None` (hidden).
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc3_only_no_loans",
+        group_name="Chỉ tra cứu độc giả không xem sách",
+        function_ids=[FunctionId.MANAGE_READERS],
+    )
+    yc3_only_res = await client.get(f"/api/v1/readers/{reader_with_loans['id']}")
+    assert yc3_only_res.status_code == 200
+    assert yc3_only_res.json()["active_loans"] is None
+
+    # YC3 + YC2 + YC8 (still lacks YC5/YC6/YC7) also receives `active_loans: None`.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc3_yc2_yc8_no_loans",
+        group_name="Độc giả và thu phạt",
+        function_ids=[
+            FunctionId.MANAGE_READERS,
+            FunctionId.RENEW_READER,
+            FunctionId.COLLECT_FINES,
+        ],
+    )
+    yc3_extra_res = await client.get(f"/api/v1/readers/{reader_with_loans['id']}")
+    assert yc3_extra_res.status_code == 200
+    assert yc3_extra_res.json()["active_loans"] is None
+
+    # Each of YC5, YC6, and YC7 (alongside YC3) unlocks `active_loans`.
+    for username, group_name, fids in [
+        (
+            "yc3_yc5_loans",
+            "Tra cứu độc giả và sách",
+            [FunctionId.MANAGE_READERS, FunctionId.SEARCH_BOOKS],
+        ),
+        (
+            "yc3_yc6_loans",
+            "Tra cứu độc giả và cho mượn",
+            [FunctionId.MANAGE_READERS, FunctionId.BORROW_BOOKS],
+        ),
+        (
+            "yc3_yc7_loans",
+            "Tra cứu độc giả và nhận trả",
+            [FunctionId.MANAGE_READERS, FunctionId.RETURN_BOOKS],
+        ),
+    ]:
+        await _create_and_login_custom_user(
+            client,
+            db_session,
+            username=username,
+            group_name=group_name,
+            function_ids=fids,
+        )
+        res = await client.get(f"/api/v1/readers/{reader_with_loans['id']}")
+        assert res.status_code == 200
+        loans = res.json()["active_loans"]
+        assert loans is not None
+        assert [item["copy_id"] for item in loans] == [copy_overdue, copy_on_time]
+
+    # Returning remaining copies clears `active_loans` back to `[]`.
+    await _login_admin(client)
+    assert (
+        await client.post(
+            "/api/v1/returns",
+            json={
+                "reader_id": reader_with_loans["id"],
+                "return_date": today.isoformat(),
+                "items": [
+                    {"copy_id": copy_overdue, "return_condition": "Bình thường"},
+                    {"copy_id": copy_on_time, "return_condition": "Bình thường"},
+                ],
+            },
+        )
+    ).status_code == 201
+    after_return = (await client.get(f"/api/v1/readers/{reader_with_loans['id']}")).json()
+    assert after_return["active_loans"] == []
