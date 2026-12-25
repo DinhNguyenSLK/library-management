@@ -240,7 +240,6 @@ export function EditAccountPage() {
         icon={<UserCog className="h-5 w-5" aria-hidden="true" />}
         title={s.editTitle}
         subtitle={s.editSubtitle}
-        badge="MH31 · BM12"
         actions={
           <Button
             type="button"
@@ -282,7 +281,7 @@ export function EditAccountPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="txtHoTen">{s.fullNameLabel}</Label>
+                <Label htmlFor="txtHoTen" required>{s.fullNameLabel}</Label>
                 <Input
                   id="txtHoTen"
                   data-testid="txtHoTen"
@@ -299,7 +298,7 @@ export function EditAccountPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="cboNhomNguoiDung">{s.groupLabel}</Label>
+                <Label htmlFor="cboNhomNguoiDung" required>{s.groupLabel}</Label>
                 <Select
                   id="cboNhomNguoiDung"
                   data-testid="cboNhomNguoiDung"
@@ -376,7 +375,10 @@ export function EditAccountPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="txtXacNhanMatKhauMoi">
+                    <Label
+                      htmlFor="txtXacNhanMatKhauMoi"
+                      required={newPassword.length > 0}
+                    >
                       {s.confirmNewPasswordLabel}
                     </Label>
                     <div className="relative">

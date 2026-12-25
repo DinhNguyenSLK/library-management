@@ -66,7 +66,7 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
     vi.mocked(settingsApi.getSettingsApi).mockResolvedValue(initial);
     vi.mocked(settingsApi.updateSettingsApi).mockResolvedValue({
       changed: true,
-      message: "Cập nhật qui định thành công",
+      message: "Cập nhật quy định thành công",
       settings: { ...initial, TuoiToiThieu: 16, TiLeBoiThuong: 1.5 },
     });
 
@@ -99,7 +99,7 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
-        "Cập nhật qui định thành công"
+        "Cập nhật quy định thành công"
       );
     });
     expect(settingsApi.updateSettingsApi).toHaveBeenCalledWith({
@@ -158,7 +158,9 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       expect(screen.getByTestId("lblSoDocGiaThamChieu")).toHaveTextContent("3");
     });
     expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
-    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent(
+      "đang được độc giả sử dụng"
+    );
   });
 
   it("MH21 redirects back with no-change flash when name is unmodified, and MH22 handles concurrent 409", async () => {
@@ -363,7 +365,9 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       expect(screen.getByTestId("lblSoDauSachThamChieu")).toHaveTextContent("4");
     });
     expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
-    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent(
+      "đang được đầu sách sử dụng"
+    );
     mh25Blocked.unmount();
 
     // MH25 (allowed): unreferenced genre deletes cleanly and redirects to MH23.
@@ -433,7 +437,9 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       expect(screen.getByTestId("lblSoDauSachThamChieu")).toHaveTextContent("2");
     });
     expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
-    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent(
+      "đang được đầu sách sử dụng"
+    );
     mh28Blocked.unmount();
 
     // MH28 (allowed): unreferenced author deletes cleanly and redirects to MH26.

@@ -125,12 +125,17 @@ function createDefaultFetchStub(currentUser: typeof ADMIN_ME | null = ADMIN_ME) 
             full_name: "Ngô Kinh",
             reader_type_id: 1,
             reader_type_name: "X",
+            birth_date: "1998-05-10",
+            email: "ngokinh@example.com",
             card_expiry_date: expiryIso,
             total_debt: 3000,
           },
         ],
         total: 1,
       });
+    }
+    if (pathname === "/api/v1/readers/renewals") {
+      return makeJsonResponse({ items: [] });
     }
     if (/^\/api\/v1\/readers\/\d+$/.test(pathname)) {
       return makeJsonResponse({
@@ -196,6 +201,15 @@ function createDefaultFetchStub(currentUser: typeof ADMIN_ME | null = ADMIN_ME) 
       });
     }
     if (pathname === "/api/v1/book-receipts") {
+      return makeJsonResponse({ items: [] });
+    }
+    if (pathname === "/api/v1/borrows") {
+      return makeJsonResponse({ items: [] });
+    }
+    if (pathname === "/api/v1/returns") {
+      return makeJsonResponse({ items: [] });
+    }
+    if (pathname === "/api/v1/fines") {
       return makeJsonResponse({ items: [] });
     }
     if (/^\/api\/v1\/loss-records\/\d+$/.test(pathname)) {
@@ -652,9 +666,27 @@ describe("Phase 7 Parity Suite — Circulation Wire Contract, All 36 Screens, 11
       expect(section.className).toContain("print:block");
     });
 
+    const formCodes = Array.from(sections).map((s) =>
+      s.getAttribute("data-form-code")
+    );
+    expect(formCodes).toEqual([
+      "BM1",
+      "BM2",
+      "BM3",
+      "BM4",
+      "BM5",
+      "BM6",
+      "BM7",
+      "BM8",
+      "BM9",
+      "BM10.1",
+      "BM10.2",
+    ]);
+
     const fullText = container.textContent ?? "";
+    // Printed sheets must not leak raw academic form codes (BM1..BM10.2) visibly.
     for (const code of ["BM1", "BM2", "BM3", "BM4", "BM5", "BM6", "BM7", "BM8", "BM9", "BM10.1", "BM10.2"]) {
-      expect(fullText).toContain(code);
+      expect(fullText).not.toContain(code);
     }
     // Exact Vietnamese report copy, dates, currency, percentages, and zero Action columns.
     expect(fullText).toContain("Họ tên độc giả");

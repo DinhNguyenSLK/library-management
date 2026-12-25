@@ -229,7 +229,6 @@ export function ParametersPage() {
         icon={<SlidersHorizontal className="h-5 w-5" aria-hidden="true" />}
         title={s.pageTitle}
         subtitle={s.subtitle}
-        badge="MH19"
         actions={
           <Button
             id="butQuayLai"
@@ -264,7 +263,7 @@ export function ParametersPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-2">
-              <Label htmlFor="numTuoiToiThieu">
+              <Label htmlFor="numTuoiToiThieu" required>
                 {s.minAgeLabel} ({s.minAgeUnit})
               </Label>
               <Input
@@ -279,7 +278,7 @@ export function ParametersPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="numTuoiToiDa">
+              <Label htmlFor="numTuoiToiDa" required>
                 {s.maxAgeLabel} ({s.maxAgeUnit})
               </Label>
               <Input
@@ -294,7 +293,7 @@ export function ParametersPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="numThoiHanThe">
+              <Label htmlFor="numThoiHanThe" required>
                 {s.cardMonthsLabel} ({s.cardMonthsUnit})
               </Label>
               <Input
@@ -318,7 +317,7 @@ export function ParametersPage() {
               <CardTitle className="text-base">{s.sectionBook}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-1 flex-col justify-between gap-2">
-              <Label htmlFor="numKhoangCachNamXB" className="leading-snug">
+              <Label htmlFor="numKhoangCachNamXB" className="leading-snug" required>
                 {s.publishGapLabel} ({s.publishGapUnit})
               </Label>
               <Input
@@ -342,7 +341,7 @@ export function ParametersPage() {
             </CardHeader>
             <CardContent className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col justify-between gap-2">
-                <Label htmlFor="numSoSachMuonToiDa" className="leading-snug">
+                <Label htmlFor="numSoSachMuonToiDa" className="leading-snug" required>
                   {s.maxBorrowBooksLabel} ({s.maxBorrowBooksUnit})
                 </Label>
                 <Input
@@ -357,7 +356,7 @@ export function ParametersPage() {
                 />
               </div>
               <div className="flex flex-col justify-between gap-2">
-                <Label htmlFor="numSoNgayMuonToiDa" className="leading-snug">
+                <Label htmlFor="numSoNgayMuonToiDa" className="leading-snug" required>
                   {s.maxBorrowDaysLabel} ({s.maxBorrowDaysUnit})
                 </Label>
                 <Input
@@ -382,7 +381,7 @@ export function ParametersPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="numMucPhatMoiNgay">
+              <Label htmlFor="numMucPhatMoiNgay" required>
                 {s.dailyFineLabel} ({s.dailyFineUnit})
               </Label>
               <Input
@@ -397,7 +396,9 @@ export function ParametersPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="numTiLeBoiThuong">{s.compensationRateLabel}</Label>
+              <Label htmlFor="numTiLeBoiThuong" required>
+                {s.compensationRateLabel}
+              </Label>
               <Input
                 id="numTiLeBoiThuong"
                 data-testid="numTiLeBoiThuong"

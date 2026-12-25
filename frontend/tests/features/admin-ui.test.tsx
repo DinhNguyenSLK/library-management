@@ -286,7 +286,9 @@ describe("Phase 2 Accounts & RBAC screens (MH29–MH36)", () => {
       expect(screen.getByTestId("lblSoTaiKhoanThuocNhom")).toHaveTextContent("1");
     });
     expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
-    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent(
+      "đang có tài khoản trực thuộc"
+    );
     blockedRender.unmount();
 
     // Empty custom group 3 enables delete, calls deleteGroupApi(3), and redirects to MH33 with flash.

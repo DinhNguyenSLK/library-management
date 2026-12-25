@@ -194,7 +194,6 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
         icon={config.icon}
         title={config.title}
         subtitle={config.subtitle}
-        badge={config.screenCode}
         actions={
           <Button
             type="button"
@@ -235,7 +234,9 @@ export function CatalogEditScreen({ config }: { config: CatalogEditScreenConfig 
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor={config.inputControlId}>{config.nameLabel}</Label>
+              <Label htmlFor={config.inputControlId} required>
+                {config.nameLabel}
+              </Label>
               <Input
                 ref={inputRef}
                 id={config.inputControlId}

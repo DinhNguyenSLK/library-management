@@ -142,7 +142,6 @@ export function CreateAccountPage() {
         icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}
         title={s.createTitle}
         subtitle={s.createSubtitle}
-        badge="MH30 · BM12"
         actions={
           <Button
             type="button"
@@ -171,7 +170,7 @@ export function CreateAccountPage() {
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="txtHoTen">{s.fullNameLabel}</Label>
+                <Label htmlFor="txtHoTen" required>{s.fullNameLabel}</Label>
                 <Input
                   ref={fullNameRef}
                   id="txtHoTen"
@@ -189,7 +188,7 @@ export function CreateAccountPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="cboNhomNguoiDung">{s.groupLabel}</Label>
+                <Label htmlFor="cboNhomNguoiDung" required>{s.groupLabel}</Label>
                 <Select
                   id="cboNhomNguoiDung"
                   data-testid="cboNhomNguoiDung"
@@ -211,7 +210,7 @@ export function CreateAccountPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="txtTenDangNhap">{s.usernameLabel}</Label>
+              <Label htmlFor="txtTenDangNhap" required>{s.usernameLabel}</Label>
               <Input
                 id="txtTenDangNhap"
                 data-testid="txtTenDangNhap"
@@ -230,7 +229,7 @@ export function CreateAccountPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="txtMatKhau">{s.passwordLabel}</Label>
+                <Label htmlFor="txtMatKhau" required>{s.passwordLabel}</Label>
                 <div className="relative">
                   <Input
                     id="txtMatKhau"
@@ -271,7 +270,9 @@ export function CreateAccountPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="txtXacNhanMatKhau">{s.confirmPasswordLabel}</Label>
+                <Label htmlFor="txtXacNhanMatKhau" required>
+                  {s.confirmPasswordLabel}
+                </Label>
                 <div className="relative">
                   <Input
                     id="txtXacNhanMatKhau"

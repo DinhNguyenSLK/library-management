@@ -190,7 +190,6 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
         icon={config.icon}
         title={config.title}
         subtitle={config.subtitle}
-        badge={config.screenCode}
         actions={
           <Button
             id="butQuayLai"
@@ -227,7 +226,9 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
             noValidate
           >
             <div className="flex-1 space-y-1.5">
-              <Label htmlFor={config.inputControlId}>{config.newNameLabel}</Label>
+              <Label htmlFor={config.inputControlId} required>
+                {config.newNameLabel}
+              </Label>
               <Input
                 id={config.inputControlId}
                 data-testid={config.inputControlId}

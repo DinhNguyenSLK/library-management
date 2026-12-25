@@ -75,7 +75,6 @@ export function CreateGroupPage() {
         icon={<ShieldPlus className="h-5 w-5" aria-hidden="true" />}
         title={s.createTitle}
         subtitle={s.createSubtitle}
-        badge="MH34"
         actions={
           <Button
             type="button"
@@ -102,7 +101,7 @@ export function CreateGroupPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="space-y-2">
-              <Label htmlFor="txtTenNhom">{s.groupNameLabel}</Label>
+              <Label htmlFor="txtTenNhom" required>{s.groupNameLabel}</Label>
               <Input
                 ref={nameRef}
                 id="txtTenNhom"

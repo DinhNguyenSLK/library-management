@@ -61,7 +61,6 @@ export function GroupsPage() {
         icon={<Shield className="h-5 w-5" aria-hidden="true" />}
         title={s.listTitle}
         subtitle={s.listSubtitle}
-        badge="MH33"
         actions={
           <>
             <Button

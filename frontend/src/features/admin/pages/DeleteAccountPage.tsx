@@ -154,7 +154,6 @@ export function DeleteAccountPage() {
         icon={<UserX className="h-5 w-5" aria-hidden="true" />}
         title={s.deleteTitle}
         subtitle={s.deleteSubtitle}
-        badge="MH32"
         tone="danger"
         actions={
           <Button

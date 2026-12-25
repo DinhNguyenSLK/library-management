@@ -159,7 +159,6 @@ export function DeleteGroupPage() {
         icon={<ShieldAlert className="h-5 w-5" aria-hidden="true" />}
         title={s.deleteTitle}
         subtitle={s.deleteSubtitle}
-        badge="MH36"
         tone="danger"
         actions={
           <Button

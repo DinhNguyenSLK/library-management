@@ -110,7 +110,6 @@ export function AccountsPage() {
         icon={<UserCog className="h-5 w-5" aria-hidden="true" />}
         title={s.listTitle}
         subtitle={s.listSubtitle}
-        badge="MH29 · BM12"
         actions={
           <>
             <Button

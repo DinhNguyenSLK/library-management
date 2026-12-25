@@ -175,7 +175,6 @@ export function CatalogDeleteScreen({ config }: { config: CatalogDeleteScreenCon
         icon={config.icon}
         title={config.title}
         subtitle={config.subtitle}
-        badge={config.screenCode}
         tone="danger"
         actions={
           <Button

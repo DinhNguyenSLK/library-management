@@ -201,7 +201,6 @@ export function GroupPermissionsPage() {
         icon={<ShieldCheck className="h-5 w-5" aria-hidden="true" />}
         title={s.permissionsTitle}
         subtitle={s.permissionsSubtitle}
-        badge="MH35"
         actions={
           <Button
             type="button"
@@ -324,8 +323,8 @@ export function GroupPermissionsPage() {
                       />
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex min-w-[44px] shrink-0 justify-center rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 tabular-nums font-mono text-[11px] font-semibold text-slate-600">
-                            YC{fn.id}
+                          <span className="inline-flex min-w-[32px] shrink-0 justify-center rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 tabular-nums font-mono text-[11px] font-semibold text-slate-600">
+                            #{fn.id}
                           </span>
                           <span className="text-sm font-medium text-slate-900">
                             {fn.name}
