@@ -62,9 +62,19 @@ export interface ReaderTransactionCounts {
   fines: number;
 }
 
+export interface ReaderActiveLoanItem {
+  borrow_slip_id: number;
+  copy_id: number;
+  title: string;
+  borrow_date: string;
+  due_date: string;
+  overdue_days: number;
+}
+
 export interface ReaderDetail extends ReaderRecord {
   can_delete: boolean;
   transaction_counts: ReaderTransactionCounts;
+  active_loans?: ReaderActiveLoanItem[] | null;
 }
 
 export interface ReaderCreatePayload {
@@ -141,11 +151,16 @@ export interface RenewalSlipResponse {
   new_expiry_date: string;
 }
 
+export interface RenewalListResponse {
+  items: RenewalSlipResponse[];
+}
+
 export interface MessageResponse {
   message: string;
 }
 
 export const READERS_QUERY_KEY = ["readers"] as const;
+export const RENEWALS_QUERY_KEY = ["readers", "renewals"] as const;
 
 export function readerDetailQueryKey(id: number) {
   return ["readers", "detail", id] as const;
@@ -229,6 +244,12 @@ export function getRenewalContextApi(
   readerId: number
 ): Promise<RenewalContextResponse> {
   return apiRequest<RenewalContextResponse>(`/readers/${readerId}/renewal-context`, {
+    method: "GET",
+  });
+}
+
+export function listRenewalsApi(): Promise<RenewalListResponse> {
+  return apiRequest<RenewalListResponse>("/readers/renewals", {
     method: "GET",
   });
 }

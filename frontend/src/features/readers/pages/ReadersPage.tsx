@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CalendarClock,
+  Eye,
   Pencil,
   Printer,
   ReceiptText,
@@ -33,13 +34,19 @@ import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
+  getReaderDetailApi,
+  readerDetailQueryKey,
   READERS_QUERY_KEY,
   searchReadersApi,
   type CardStatusFilter,
   type DebtStatusFilter,
   type ReaderSearchParams,
 } from "@/features/readers/api/readers-api";
-import { ReaderListPrintBM3 } from "@/features/readers/components/ReaderPrintTemplates";
+import { ReaderDetailDialog } from "@/features/readers/components/ReaderDetailDialog";
+import {
+  ReaderCardPrintBM1,
+  ReaderListPrintBM3,
+} from "@/features/readers/components/ReaderPrintTemplates";
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
@@ -62,12 +69,17 @@ const FILTER_DEBOUNCE_MS = 250;
  */
 export function ReadersPage() {
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasAnyPermission } = useAuth();
   const [flash, setFlash] = useRouteFlash();
 
   const canCreateReader = hasPermission(FUNCTION_IDS.CREATE_READER);
   const canRenewReader = hasPermission(FUNCTION_IDS.RENEW_READER);
   const canCollectFines = hasPermission(FUNCTION_IDS.COLLECT_FINES);
+  const canViewActiveLoans = hasAnyPermission([
+    FUNCTION_IDS.SEARCH_BOOKS,
+    FUNCTION_IDS.BORROW_BOOKS,
+    FUNCTION_IDS.RETURN_BOOKS,
+  ]);
 
   // Draft filter inputs.
   const [readerIdInput, setReaderIdInput] = useState("");
@@ -79,6 +91,7 @@ export function ReadersPage() {
   // Active filters executed against GET /api/v1/readers.
   const [activeFilters, setActiveFilters] = useState<ReaderSearchParams>({});
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [viewingReaderId, setViewingReaderId] = useState<number | null>(null);
 
   const readerTypesQuery = useQuery({
     queryKey: catalogQueryKey("reader-types"),
@@ -90,6 +103,14 @@ export function ReadersPage() {
     queryKey: [...READERS_QUERY_KEY, activeFilters],
     queryFn: () => searchReadersApi(activeFilters),
     placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const readerDetailQuery = useQuery({
+    queryKey: readerDetailQueryKey(viewingReaderId ?? 0),
+    queryFn: () => getReaderDetailApi(viewingReaderId!),
+    enabled: viewingReaderId !== null,
+    staleTime: 0,
     retry: false,
   });
 
@@ -282,7 +303,6 @@ export function ReadersPage() {
           icon={<Users className="h-5 w-5" aria-hidden="true" />}
           title={r.searchTitle}
           subtitle={r.searchSubtitle}
-          badge="MH04 · BM3"
           actions={
             <>
               {canCreateReader ? (
@@ -459,15 +479,25 @@ export function ReadersPage() {
             <Table id="tblDanhSachDocGia" data-testid="tblDanhSachDocGia">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-12 px-3 text-center">
+                  <TableHead className="w-[4%] px-2 text-center whitespace-nowrap">
                     {UI_STRINGS.common.stt}
                   </TableHead>
-                  <TableHead className="w-20 px-3">{r.colReaderId}</TableHead>
-                  <TableHead className="min-w-[200px] px-3">{r.colFullName}</TableHead>
-                  <TableHead className="w-20 px-3 text-center">{r.colReaderType}</TableHead>
-                  <TableHead className="w-40 px-3">{r.colExpiryDate}</TableHead>
-                  <TableHead className="w-28 px-3 text-right">{r.colTotalDebt}</TableHead>
-                  <TableHead className="w-auto px-3 text-right">
+                  <TableHead className="w-[9%] px-2 text-center whitespace-nowrap">
+                    {r.colReaderId}
+                  </TableHead>
+                  <TableHead className="w-[24%] min-w-[140px] px-2.5 whitespace-nowrap">
+                    {r.colFullName}
+                  </TableHead>
+                  <TableHead className="w-[11%] px-2 text-center whitespace-nowrap">
+                    {r.colReaderType}
+                  </TableHead>
+                  <TableHead className="w-[18%] px-2 text-left whitespace-nowrap">
+                    {r.colExpiryDate}
+                  </TableHead>
+                  <TableHead className="w-[12%] pl-2 pr-3.5 text-right whitespace-nowrap">
+                    {r.colTotalDebt}
+                  </TableHead>
+                  <TableHead className="w-px px-2 text-center whitespace-nowrap">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -491,29 +521,32 @@ export function ReadersPage() {
                     const hasDebt = reader.total_debt > 0;
                     return (
                       <TableRow key={reader.id}>
-                        <TableCell className="px-3 text-center text-xs tabular-nums text-slate-400">
+                        <TableCell className="px-2 py-3 text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
-                        <TableCell className="px-3 tabular-nums text-sm font-medium text-slate-700">
+                        <TableCell className="px-2 py-3 text-center tabular-nums text-sm font-medium text-slate-700 whitespace-nowrap">
                           {reader.id}
                         </TableCell>
-                        <TableCell className="min-w-[200px] px-3">
+                        <TableCell className="min-w-[140px] px-2.5 py-3">
                           <div className="font-medium text-slate-900">
                             {reader.full_name}
                           </div>
                           <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                            {formatDateVN(reader.birth_date)} · {reader.email}
+                            {formatDateVN(reader.birth_date)}
                           </div>
                         </TableCell>
-                        <TableCell className="px-3 text-center">
+                        <TableCell className="px-2 py-3 text-center whitespace-nowrap">
                           <Badge variant="secondary">{reader.reader_type_name}</Badge>
                         </TableCell>
-                        <TableCell className="whitespace-nowrap px-3">
-                          <div className="flex items-center gap-2">
-                            <span className="tabular-nums">
+                        <TableCell className="whitespace-nowrap px-2 py-3">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="text-[13px] font-medium tabular-nums text-slate-800">
                               {formatDateVN(reader.card_expiry_date)}
                             </span>
-                            <Badge variant={isExpired ? "danger" : "available"}>
+                            <Badge
+                              variant={isExpired ? "danger" : "available"}
+                              className="px-2 py-0.5 text-[11px]"
+                            >
                               {isExpired ? r.cardStatusExpired : r.cardStatusValid}
                             </Badge>
                           </div>
@@ -521,24 +554,36 @@ export function ReadersPage() {
                         <TableCell
                           className={
                             hasDebt
-                              ? "whitespace-nowrap px-3 text-right tabular-nums font-semibold text-red-700"
-                              : "whitespace-nowrap px-3 text-right tabular-nums text-slate-600"
+                              ? "whitespace-nowrap pl-2 pr-3.5 py-3 text-right text-[13px] tabular-nums font-semibold text-red-700"
+                              : "whitespace-nowrap pl-2 pr-3.5 py-3 text-right text-[13px] tabular-nums text-slate-600"
                           }
                         >
                           {formatCurrencyVND(reader.total_debt)}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap px-3 text-right">
-                          <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+                        <TableCell className="w-px whitespace-nowrap px-2 py-3 text-center">
+                          <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                            <Button
+                              id={`butXem-${reader.id}`}
+                              data-testid={`butXem-${reader.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1 px-1.5 text-[11px] xl:px-2"
+                              onClick={() => setViewingReaderId(reader.id)}
+                            >
+                              <Eye className="h-3 w-3" aria-hidden="true" />
+                              <span>{r.viewDetailButton}</span>
+                            </Button>
                             <Button
                               id={`butSua-${reader.id}`}
                               data-testid={`butSua-${reader.id}`}
                               type="button"
                               variant="outline"
                               size="sm"
-                              className="h-8 px-2.5 text-xs"
+                              className="h-7 gap-1 px-1.5 text-[11px] xl:px-2"
                               onClick={() => navigate(`/readers/${reader.id}/edit`)}
                             >
-                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
                               <span>{UI_STRINGS.common.edit}</span>
                             </Button>
                             {canRenewReader ? (
@@ -548,13 +593,13 @@ export function ReadersPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="h-8 px-2.5 text-xs"
+                                className="h-7 gap-1 px-1.5 text-[11px] xl:px-2"
                                 onClick={() =>
                                   navigate(`/readers/renew?readerId=${reader.id}`)
                                 }
                               >
                                 <CalendarClock
-                                  className="h-3.5 w-3.5"
+                                  className="h-3 w-3"
                                   aria-hidden="true"
                                 />
                                 <span>{r.renewButton}</span>
@@ -567,7 +612,7 @@ export function ReadersPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="h-8 px-2.5 text-xs disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
+                                className="h-7 gap-1 px-1.5 text-[11px] xl:px-2 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
                                 disabled={!hasDebt}
                                 title={!hasDebt ? r.noDebtTooltip : undefined}
                                 onClick={() =>
@@ -577,7 +622,7 @@ export function ReadersPage() {
                                 }
                               >
                                 <ReceiptText
-                                  className="h-3.5 w-3.5"
+                                  className="h-3 w-3"
                                   aria-hidden="true"
                                 />
                                 <span>{r.collectFineButton}</span>
@@ -589,10 +634,10 @@ export function ReadersPage() {
                               type="button"
                               variant="outline"
                               size="sm"
-                              className="h-8 border-slate-200 px-2.5 text-xs text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                              className="h-7 gap-1 border-slate-200 px-1.5 text-[11px] xl:px-2 text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
                               onClick={() => navigate(`/readers/${reader.id}/delete`)}
                             >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <Trash2 className="h-3 w-3" aria-hidden="true" />
                               <span>{UI_STRINGS.common.delete}</span>
                             </Button>
                           </div>
@@ -607,8 +652,33 @@ export function ReadersPage() {
         </Card>
       </div>
 
-      {/* Browser Print View (BM3 — 6 columns without "Thao tác") */}
-      <ReaderListPrintBM3 readers={readers} />
+      {/* Reader Detail & BM1 Reprint Dialog (`dlgChiTietDocGia`) */}
+      <ReaderDetailDialog
+        readerId={viewingReaderId}
+        detail={readerDetailQuery.data ?? null}
+        isLoading={readerDetailQuery.isLoading}
+        errorMessage={
+          readerDetailQuery.isError
+            ? readerDetailQuery.error instanceof ApiError
+              ? readerDetailQuery.error.message
+              : UI_STRINGS.errors.unexpectedError
+            : null
+        }
+        canViewActiveLoans={canViewActiveLoans}
+        onClose={() => setViewingReaderId(null)}
+        onReprint={() => {
+          if (readerDetailQuery.data) {
+            window.print();
+          }
+        }}
+      />
+
+      {/* Browser Print View: BM1 card when reprinting from detail dialog, else BM3 list */}
+      {viewingReaderId !== null ? (
+        <ReaderCardPrintBM1 reader={readerDetailQuery.data ?? null} />
+      ) : (
+        <ReaderListPrintBM3 readers={readers} />
+      )}
     </>
   );
 }

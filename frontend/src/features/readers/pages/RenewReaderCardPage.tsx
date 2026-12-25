@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CalendarClock,
+  Eye,
   Printer,
   RotateCcw,
   Search,
@@ -19,23 +20,34 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
   getRenewalContextApi,
+  listRenewalsApi,
   lookupReadersApi,
   READERS_QUERY_KEY,
+  RENEWALS_QUERY_KEY,
   renewReaderCardApi,
   type ReaderLookupItem,
   type RenewalContextResponse,
   type RenewalCreatePayload,
   type RenewalSlipResponse,
 } from "@/features/readers/api/readers-api";
+import { RenewalSlipDetailDialog } from "@/features/readers/components/RenewalSlipDetailDialog";
 import { useReaderLiveLookup } from "@/features/readers/hooks/use-reader-live-lookup";
 import { RenewalSlipPrintBM2 } from "@/features/readers/components/ReaderPrintTemplates";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
@@ -76,6 +88,12 @@ export function RenewReaderCardPage() {
     retry: false,
   });
 
+  const renewalsQuery = useQuery({
+    queryKey: RENEWALS_QUERY_KEY,
+    queryFn: listRenewalsApi,
+    retry: false,
+  });
+
   const todayIso = getTodayIsoVN();
   const [searchInput, setSearchInput] = useState("");
   const [suggestions, setSuggestions] = useState<ReaderLookupItem[]>([]);
@@ -84,6 +102,8 @@ export function RenewReaderCardPage() {
   const [context, setContext] = useState<RenewalContextResponse | null>(null);
   const [renewalDateText, setRenewalDateText] = useState(() => formatDateVN(todayIso));
   const [savedSlip, setSavedSlip] = useState<RenewalSlipResponse | null>(null);
+  const [viewingRenewalSlip, setViewingRenewalSlip] =
+    useState<RenewalSlipResponse | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [earlyModal, setEarlyModal] = useState<EarlyRenewalModalState | null>(null);
@@ -361,7 +381,10 @@ export function RenewReaderCardPage() {
           : prev
       );
       setFeedback({ type: "success", message: r.renewSuccessMessage });
-      await queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: RENEWALS_QUERY_KEY }),
+      ]);
     } catch (err) {
       // Concurrent renewal pushed expiry date forward while `confirmed === false` (Table 5.17 #5).
       if (
@@ -536,12 +559,11 @@ export function RenewReaderCardPage() {
 
   return (
     <>
-      <div className="mx-auto max-w-3xl space-y-6 print:hidden">
+      <div className="mx-auto max-w-5xl space-y-6 print:hidden">
         <PageHeader
           icon={<CalendarClock className="h-5 w-5" aria-hidden="true" />}
           title={r.renewTitle}
           subtitle={r.renewSubtitle}
-          badge="MH08 · BM2"
           actions={
             <Button
               id="butQuayLai"
@@ -580,7 +602,7 @@ export function RenewReaderCardPage() {
 
             {/* Reader Searchable Lookup (`cboTimDocGia` + `butTimDocGia`) */}
             <div className="space-y-2">
-              <Label htmlFor="cboTimDocGia">{r.lookupLabel}</Label>
+              <Label htmlFor="cboTimDocGia" required>{r.lookupLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   ref={lookupInputRef}
@@ -716,7 +738,7 @@ export function RenewReaderCardPage() {
             {/* Renewal Date & New Expiry Preview */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="dtpNgayGiaHan">{r.renewalDateLabel}</Label>
+                <Label htmlFor="dtpNgayGiaHan" required>{r.renewalDateLabel}</Label>
                 <DatePickerVN
                   id="dtpNgayGiaHan"
                   data-testid="dtpNgayGiaHan"
@@ -781,6 +803,107 @@ export function RenewReaderCardPage() {
                 <span>{isSubmitting ? r.renewingButton : r.renewSubmitButton}</span>
               </Button>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Renewal History Table (`tblLichSuGiaHan`) */}
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-slate-100 pb-3">
+            <CardTitle className="text-base">{r.renewalHistorySectionTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="table-flush p-0">
+            <Table id="tblLichSuGiaHan" data-testid="tblLichSuGiaHan">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-12 px-3 text-center">
+                    {UI_STRINGS.common.stt}
+                  </TableHead>
+                  <TableHead className="w-28 px-3 whitespace-normal leading-tight">
+                    {r.colRenewalSlipId}
+                  </TableHead>
+                  <TableHead className="min-w-[180px] px-3">
+                    {r.readerFullNameLabel}
+                  </TableHead>
+                  <TableHead className="w-28 px-3 whitespace-nowrap">
+                    {r.renewalDateLabel}
+                  </TableHead>
+                  <TableHead className="w-28 px-3 whitespace-normal leading-tight">
+                    {r.oldExpiryLabel}
+                  </TableHead>
+                  <TableHead className="w-28 px-3 whitespace-normal leading-tight">
+                    {r.newExpiryLabel}
+                  </TableHead>
+                  <TableHead className="w-32 px-3 text-right whitespace-nowrap">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {renewalsQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.app.loading}
+                    </TableCell>
+                  </TableRow>
+                ) : renewalsQuery.isError ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-red-700">
+                      {renewalsQuery.error instanceof ApiError
+                        ? renewalsQuery.error.message
+                        : UI_STRINGS.errors.unexpectedError}
+                    </TableCell>
+                  </TableRow>
+                ) : (renewalsQuery.data?.items ?? []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {r.renewalHistoryEmpty}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (renewalsQuery.data?.items ?? []).map((item, idx) => (
+                    <TableRow key={item.id}>
+                      <TableCell className="px-3 text-center text-xs tabular-nums text-slate-400">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell className="px-3 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                        #{item.id}
+                      </TableCell>
+                      <TableCell className="px-3">
+                        <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
+                          #{item.reader_id}
+                        </span>{" "}
+                        <span className="font-medium text-slate-900">
+                          {item.full_name}
+                        </span>
+                      </TableCell>
+                      <TableCell className="px-3 tabular-nums whitespace-nowrap text-slate-700">
+                        {formatDateVN(item.renewal_date)}
+                      </TableCell>
+                      <TableCell className="px-3 tabular-nums whitespace-nowrap text-slate-600">
+                        {formatDateVN(item.old_expiry_date)}
+                      </TableCell>
+                      <TableCell className="px-3 tabular-nums whitespace-nowrap font-medium text-[#2D7A62]">
+                        {formatDateVN(item.new_expiry_date)}
+                      </TableCell>
+                      <TableCell className="px-3 whitespace-nowrap text-right">
+                        <Button
+                          id={`butXemPhieuGiaHan-${item.id}`}
+                          data-testid={`butXemPhieuGiaHan-${item.id}`}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => setViewingRenewalSlip(item)}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{r.viewRenewalDetailButton}</span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
           </CardContent>
         </Card>
       </div>
@@ -865,8 +988,19 @@ export function RenewReaderCardPage() {
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Historical Renewal Detail & BM2 Reprint Dialog */}
+      <RenewalSlipDetailDialog
+        slip={viewingRenewalSlip}
+        onClose={() => setViewingRenewalSlip(null)}
+        onReprint={() => {
+          if (viewingRenewalSlip) {
+            window.print();
+          }
+        }}
+      />
+
       {/* Browser Print View (BM2 — Card Renewal Slip) */}
-      <RenewalSlipPrintBM2 slip={savedSlip} />
+      <RenewalSlipPrintBM2 slip={viewingRenewalSlip ?? savedSlip} />
     </>
   );
 }

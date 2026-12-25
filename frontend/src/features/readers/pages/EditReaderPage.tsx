@@ -73,6 +73,7 @@ export function EditReaderPage() {
   const [feedback, setFeedback] = useState<{
     type: "warning" | "error";
     message: string;
+    silentToast?: boolean;
   } | null>(null);
 
   const fullNameRef = useRef<HTMLInputElement>(null);
@@ -167,11 +168,19 @@ export function EditReaderPage() {
     if (nextBirthText.trim().length === 10) {
       const birthIso = parseDateVN(nextBirthText);
       if (!birthIso) {
-        setFeedback({ type: "error", message: r.errors.birthDateInvalid });
+        setFeedback({
+          type: "error",
+          message: r.errors.birthDateInvalid,
+          silentToast: true,
+        });
         return;
       }
       if (birthIso > detail.card_created_date) {
-        setFeedback({ type: "error", message: r.errors.birthAfterCreated });
+        setFeedback({
+          type: "error",
+          message: r.errors.birthAfterCreated,
+          silentToast: true,
+        });
         return;
       }
       if (birthIso !== snapshot.birth_date) {
@@ -187,6 +196,7 @@ export function EditReaderPage() {
               settings.TuoiToiDa,
               age
             ),
+            silentToast: true,
           });
           return;
         }
@@ -199,7 +209,11 @@ export function EditReaderPage() {
   function validateEmailLive(nextEmail: string) {
     const trimmed = normalizeTrimmedText(nextEmail);
     if (trimmed && !isValidEmail(trimmed)) {
-      setFeedback({ type: "error", message: r.errors.emailInvalid });
+      setFeedback({
+        type: "error",
+        message: r.errors.emailInvalid,
+        silentToast: true,
+      });
       return;
     }
 
@@ -332,7 +346,6 @@ export function EditReaderPage() {
         icon={<UserCog className="h-5 w-5" aria-hidden="true" />}
         title={r.editTitle}
         subtitle={r.editSubtitle}
-        badge="MH06"
         actions={
           <Button
             type="button"
@@ -348,7 +361,12 @@ export function EditReaderPage() {
       <Card>
         <CardContent className="space-y-5 pt-6">
           {feedback ? (
-            <Alert id="lblThongBao" data-testid="lblThongBao" variant={feedback.type}>
+            <Alert
+              id="lblThongBao"
+              data-testid="lblThongBao"
+              variant={feedback.type}
+              silentToast={feedback.silentToast}
+            >
               {feedback.message}
             </Alert>
           ) : null}
@@ -408,7 +426,7 @@ export function EditReaderPage() {
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="txtHoTen">{r.fullNameLabel}</Label>
+                <Label htmlFor="txtHoTen" required>{r.fullNameLabel}</Label>
                 <Input
                   ref={fullNameRef}
                   id="txtHoTen"
@@ -426,7 +444,7 @@ export function EditReaderPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="cboLoaiDocGia">{r.readerTypeLabel}</Label>
+                <Label htmlFor="cboLoaiDocGia" required>{r.readerTypeLabel}</Label>
                 <Select
                   id="cboLoaiDocGia"
                   data-testid="cboLoaiDocGia"
@@ -447,7 +465,7 @@ export function EditReaderPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dtpNgaySinh">{r.birthDateLabel}</Label>
+                <Label htmlFor="dtpNgaySinh" required>{r.birthDateLabel}</Label>
                 <DatePickerVN
                   id="dtpNgaySinh"
                   data-testid="dtpNgaySinh"
@@ -462,7 +480,7 @@ export function EditReaderPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="txtEmail">{r.emailLabel}</Label>
+                <Label htmlFor="txtEmail" required>{r.emailLabel}</Label>
                 <Input
                   id="txtEmail"
                   data-testid="txtEmail"
@@ -479,7 +497,7 @@ export function EditReaderPage() {
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="txtDiaChi">{r.addressLabel}</Label>
+                <Label htmlFor="txtDiaChi" required>{r.addressLabel}</Label>
                 <Input
                   id="txtDiaChi"
                   data-testid="txtDiaChi"

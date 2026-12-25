@@ -31,6 +31,7 @@ vi.mock("@/features/readers/api/readers-api", async (importOriginal) => {
     deleteReaderApi: vi.fn(),
     getRenewalContextApi: vi.fn(),
     renewReaderCardApi: vi.fn(),
+    listRenewalsApi: vi.fn(),
   };
 });
 
@@ -83,6 +84,9 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       items: [],
       total: 0,
     });
+    vi.mocked(readersApi.listRenewalsApi).mockResolvedValue({
+      items: [],
+    });
   });
 
   it("MH04 renders BM3 list, gates action buttons, runs 5 AND filters, and prints BM3", async () => {
@@ -119,8 +123,9 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent("Ngô Kinh");
     });
-    expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent(
-      "27/09/1978 · nmkhang@yahoo.com"
+    expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent("27/09/1978");
+    expect(screen.getByTestId("tblDanhSachDocGia")).not.toHaveTextContent(
+      "nmkhang@yahoo.com"
     );
 
     // Debt-aware fine button gating: reader 1 (debt 5.000) enabled, reader 2 (debt 0) disabled.
@@ -351,7 +356,9 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       );
     });
     expect(screen.getByTestId("butXacNhanXoa")).toBeDisabled();
-    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent("ON DELETE RESTRICT");
+    expect(screen.getByTestId("lblCanhBaoXoa")).toHaveTextContent(
+      "đã phát sinh giao dịch trong hệ thống"
+    );
   });
 
   it("MH08 supports multi-match lookup, early-renewal confirmation modal, concurrent 409, and BM2 print", async () => {
@@ -964,5 +971,282 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent("Nguyễn Văn An");
       expect(screen.queryByTestId("lstGoiYDocGia")).not.toBeInTheDocument();
     });
+  });
+
+  it("MH04 opens reader detail dialog (dlgChiTietDocGia) with full profile & transaction counts and reprints BM1", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+
+    vi.mocked(readersApi.searchReadersApi).mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          id: 1,
+          full_name: "Ngô Kinh",
+          reader_type_id: 1,
+          reader_type_name: "X",
+          birth_date: "1978-09-27",
+          email: "nmkhang@yahoo.com",
+          card_expiry_date: "2027-04-22",
+          total_debt: 5000,
+        },
+      ],
+    });
+    vi.mocked(readersApi.getReaderDetailApi).mockResolvedValue({
+      id: 1,
+      full_name: "Ngô Kinh",
+      reader_type_id: 1,
+      reader_type_name: "X",
+      birth_date: "1978-09-27",
+      address: "98 Yên Đỗ, Quận 1",
+      email: "nmkhang@yahoo.com",
+      card_created_date: "2026-10-22",
+      card_expiry_date: "2027-04-22",
+      total_debt: 5000,
+      can_delete: false,
+      transaction_counts: { renewals: 2, borrows: 3, returns: 1, fines: 1 },
+    });
+
+    renderAt("/readers");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butXem-1")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("butXem-1"));
+
+    await waitFor(() => {
+      expect(readersApi.getReaderDetailApi).toHaveBeenCalledWith(1);
+      expect(screen.getByTestId("dlgChiTietDocGia")).toHaveTextContent("98 Yên Đỗ, Quận 1");
+    });
+    expect(screen.getByTestId("dlgChiTietDocGia")).toHaveTextContent("22/10/2026");
+    expect(screen.getByTestId("dlgChiTietDocGia")).toHaveTextContent("5.000 đồng");
+    expect(screen.getByTestId("butInLaiTheBM1")).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("butInLaiTheBM1"));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("butDongChiTietDocGia"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietDocGia")).not.toBeInTheDocument();
+    });
+
+    printSpy.mockRestore();
+  });
+
+  it("MH08 renders renewal history table (tblLichSuGiaHan), opens detail dialog, and reprints BM2", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+
+    vi.mocked(readersApi.listRenewalsApi).mockResolvedValue({
+      items: [
+        {
+          id: 55,
+          reader_id: 10,
+          full_name: "Nguyễn Văn A",
+          renewal_date: "2026-12-01",
+          old_expiry_date: "2026-10-31",
+          new_expiry_date: "2027-06-01",
+        },
+      ],
+    });
+
+    renderAt("/readers/renew");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblLichSuGiaHan")).toHaveTextContent("#55");
+    });
+    expect(screen.getByTestId("tblLichSuGiaHan")).toHaveTextContent("Nguyễn Văn A");
+    expect(screen.getByTestId("tblLichSuGiaHan")).toHaveTextContent("01/12/2026");
+    expect(screen.getByTestId("tblLichSuGiaHan")).toHaveTextContent("01/06/2027");
+
+    fireEvent.click(screen.getByTestId("butXemPhieuGiaHan-55"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgChiTietPhieuGiaHan")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("dlgChiTietPhieuGiaHan")).toHaveTextContent("31/10/2026");
+
+    fireEvent.click(screen.getByTestId("butInLaiBM2"));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("butDongChiTietPhieuGiaHan"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietPhieuGiaHan")).not.toBeInTheDocument();
+    });
+
+    printSpy.mockRestore();
+  });
+
+  it("MH04 renders active loans table and empty state in ReaderDetailDialog when authorized (YC5/YC6/YC7)", async () => {
+    vi.mocked(readersApi.searchReadersApi).mockResolvedValue({
+      total: 2,
+      items: [
+        {
+          id: 11,
+          full_name: "Nguyễn Thị Đang Mượn",
+          reader_type_id: 1,
+          reader_type_name: "X",
+          birth_date: "2000-05-10",
+          email: "dangmuon@example.com",
+          card_expiry_date: "2027-04-22",
+          total_debt: 0,
+        },
+        {
+          id: 12,
+          full_name: "Trần Văn Chưa Mượn",
+          reader_type_id: 1,
+          reader_type_name: "X",
+          birth_date: "1999-08-15",
+          email: "chuamuon@example.com",
+          card_expiry_date: "2027-04-22",
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(readersApi.getReaderDetailApi).mockImplementation(async (readerId) => {
+      if (readerId === 11) {
+        return {
+          id: 11,
+          full_name: "Nguyễn Thị Đang Mượn",
+          reader_type_id: 1,
+          reader_type_name: "X",
+          birth_date: "2000-05-10",
+          address: "10 Nguyễn Huệ",
+          email: "dangmuon@example.com",
+          card_created_date: "2026-10-22",
+          card_expiry_date: "2027-04-22",
+          total_debt: 0,
+          can_delete: false,
+          transaction_counts: { renewals: 0, borrows: 2, returns: 1, fines: 0 },
+          active_loans: [
+            {
+              borrow_slip_id: 31,
+              copy_id: 101,
+              title: "Lão Hạc",
+              borrow_date: "2026-12-10",
+              due_date: "2026-12-14",
+              overdue_days: 3,
+            },
+            {
+              borrow_slip_id: 32,
+              copy_id: 105,
+              title: "Công Nghệ Phần Mềm",
+              borrow_date: "2026-12-22",
+              due_date: "2026-12-26",
+              overdue_days: 0,
+            },
+          ],
+        };
+      }
+      return {
+        id: 12,
+        full_name: "Trần Văn Chưa Mượn",
+        reader_type_id: 1,
+        reader_type_name: "X",
+        birth_date: "1999-08-15",
+        address: "20 Lê Lợi",
+        email: "chuamuon@example.com",
+        card_created_date: "2026-10-22",
+        card_expiry_date: "2027-04-22",
+        total_debt: 0,
+        can_delete: true,
+        transaction_counts: { renewals: 0, borrows: 0, returns: 0, fines: 0 },
+        active_loans: [],
+      };
+    });
+
+    renderAt("/readers");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butXem-11")).toBeInTheDocument();
+    });
+
+    // Reader with 2 active loans shows table with overdue and on-time badges.
+    fireEvent.click(screen.getByTestId("butXem-11"));
+    await waitFor(() => {
+      expect(screen.getByTestId("secSachDangMuon")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("secSachDangMuon")).toHaveTextContent(
+      "Sách đang mượn (2 cuốn)"
+    );
+    expect(screen.getByTestId("rowSachDangMuonDocGia-101")).toHaveTextContent("#101");
+    expect(screen.getByTestId("rowSachDangMuonDocGia-101")).toHaveTextContent("Lão Hạc");
+    expect(screen.getByTestId("rowSachDangMuonDocGia-101")).toHaveTextContent(
+      "10/12/2026"
+    );
+    expect(screen.getByTestId("rowSachDangMuonDocGia-101")).toHaveTextContent(
+      "14/12/2026"
+    );
+    expect(screen.getByTestId("rowSachDangMuonDocGia-101")).toHaveTextContent(
+      "Quá hạn 3 ngày"
+    );
+    expect(screen.getByTestId("rowSachDangMuonDocGia-105")).toHaveTextContent(
+      "Trong hạn trả"
+    );
+
+    fireEvent.click(screen.getByTestId("butDongChiTietDocGia"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietDocGia")).not.toBeInTheDocument();
+    });
+
+    // Reader with 0 active loans shows friendly empty state.
+    fireEvent.click(screen.getByTestId("butXem-12"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lblKhongCoSachDangMuon")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("secSachDangMuon")).toHaveTextContent(
+      "Sách đang mượn (0 cuốn)"
+    );
+    expect(screen.getByTestId("lblKhongCoSachDangMuon")).toHaveTextContent(
+      "Độc giả hiện không mượn cuốn sách nào."
+    );
+  });
+
+  it("MH04 hides active loans section in ReaderDetailDialog when user holds only YC3", async () => {
+    vi.mocked(authApi.getMeApi).mockResolvedValue({
+      ...LIBRARIAN_USER,
+      permissions: [3],
+    });
+    vi.mocked(readersApi.searchReadersApi).mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          id: 13,
+          full_name: "Lê Văn Ẩn Sách",
+          reader_type_id: 1,
+          reader_type_name: "X",
+          birth_date: "1998-03-10",
+          email: "ansach@example.com",
+          card_expiry_date: "2027-04-22",
+          total_debt: 0,
+        },
+      ],
+    });
+    vi.mocked(readersApi.getReaderDetailApi).mockResolvedValue({
+      id: 13,
+      full_name: "Lê Văn Ẩn Sách",
+      reader_type_id: 1,
+      reader_type_name: "X",
+      birth_date: "1998-03-10",
+      address: "30 Hai Bà Trưng",
+      email: "ansach@example.com",
+      card_created_date: "2026-10-22",
+      card_expiry_date: "2027-04-22",
+      total_debt: 0,
+      can_delete: false,
+      transaction_counts: { renewals: 0, borrows: 1, returns: 0, fines: 0 },
+      active_loans: null,
+    });
+
+    renderAt("/readers");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butXem-13")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("butXem-13"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgChiTietDocGia")).toHaveTextContent("30 Hai Bà Trưng");
+    });
+    expect(screen.queryByTestId("secSachDangMuon")).not.toBeInTheDocument();
   });
 });

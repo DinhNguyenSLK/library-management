@@ -92,6 +92,7 @@ export function CreateReaderPage() {
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
+    silentToast?: boolean;
   } | null>(null);
 
   const fullNameRef = useRef<HTMLInputElement>(null);
@@ -140,22 +141,38 @@ export function CreateReaderPage() {
     const currentTodayIso = getTodayIsoVN();
     const createdIso = parseDateVN(nextCreatedText);
     if (!nextCreatedText.trim() || !createdIso) {
-      setFeedback({ type: "error", message: r.errors.cardCreatedDateInvalid });
+      setFeedback({
+        type: "error",
+        message: r.errors.cardCreatedDateInvalid,
+        silentToast: true,
+      });
       return;
     }
     if (createdIso > currentTodayIso) {
-      setFeedback({ type: "error", message: r.errors.cardCreatedFuture });
+      setFeedback({
+        type: "error",
+        message: r.errors.cardCreatedFuture,
+        silentToast: true,
+      });
       return;
     }
 
     if (nextBirthText.trim().length === 10) {
       const birthIso = parseDateVN(nextBirthText);
       if (!birthIso) {
-        setFeedback({ type: "error", message: r.errors.birthDateInvalid });
+        setFeedback({
+          type: "error",
+          message: r.errors.birthDateInvalid,
+          silentToast: true,
+        });
         return;
       }
       if (birthIso > createdIso) {
-        setFeedback({ type: "error", message: r.errors.birthAfterCreated });
+        setFeedback({
+          type: "error",
+          message: r.errors.birthAfterCreated,
+          silentToast: true,
+        });
         return;
       }
       if (settings) {
@@ -171,6 +188,7 @@ export function CreateReaderPage() {
               settings.TuoiToiDa,
               age
             ),
+            silentToast: true,
           });
           return;
         }
@@ -179,7 +197,11 @@ export function CreateReaderPage() {
 
     const normalizedEmail = normalizeTrimmedText(nextEmail);
     if (normalizedEmail && !isValidEmail(normalizedEmail)) {
-      setFeedback({ type: "error", message: r.errors.emailInvalid });
+      setFeedback({
+        type: "error",
+        message: r.errors.emailInvalid,
+        silentToast: true,
+      });
       return;
     }
 
@@ -397,8 +419,12 @@ export function CreateReaderPage() {
     navigate(canSearchReaders ? "/readers" : "/");
   }
 
-  const activeBanner = metadataError
-    ? { type: "error" as const, message: metadataError }
+  const activeBanner: {
+    type: "success" | "error";
+    message: string;
+    silentToast?: boolean;
+  } | null = metadataError
+    ? { type: "error", message: metadataError }
     : feedback;
 
   return (
@@ -408,7 +434,6 @@ export function CreateReaderPage() {
           icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}
           title={r.createTitle}
           subtitle={r.createSubtitle}
-          badge="MH05 · BM1"
           actions={
             <Button
               id="butQuayLai"
@@ -440,6 +465,7 @@ export function CreateReaderPage() {
                 id="lblThongBao"
                 data-testid="lblThongBao"
                 variant={activeBanner.type}
+                silentToast={activeBanner.silentToast}
               >
                 {activeBanner.message}
               </Alert>
@@ -494,7 +520,7 @@ export function CreateReaderPage() {
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label htmlFor="txtHoTen">{r.fullNameLabel}</Label>
+                  <Label htmlFor="txtHoTen" required>{r.fullNameLabel}</Label>
                   <Input
                     ref={fullNameRef}
                     id="txtHoTen"
@@ -514,7 +540,7 @@ export function CreateReaderPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="cboLoaiDocGia">{r.readerTypeLabel}</Label>
+                  <Label htmlFor="cboLoaiDocGia" required>{r.readerTypeLabel}</Label>
                   <Select
                     id="cboLoaiDocGia"
                     data-testid="cboLoaiDocGia"
@@ -537,7 +563,7 @@ export function CreateReaderPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="dtpNgaySinh">{r.birthDateLabel}</Label>
+                  <Label htmlFor="dtpNgaySinh" required>{r.birthDateLabel}</Label>
                   <DatePickerVN
                     id="dtpNgaySinh"
                     data-testid="dtpNgaySinh"
@@ -549,7 +575,7 @@ export function CreateReaderPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="dtpNgayLapThe">{r.cardCreatedDateLabel}</Label>
+                  <Label htmlFor="dtpNgayLapThe" required>{r.cardCreatedDateLabel}</Label>
                   <DatePickerVN
                     id="dtpNgayLapThe"
                     data-testid="dtpNgayLapThe"
@@ -561,7 +587,7 @@ export function CreateReaderPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="txtEmail">{r.emailLabel}</Label>
+                  <Label htmlFor="txtEmail" required>{r.emailLabel}</Label>
                   <Input
                     id="txtEmail"
                     data-testid="txtEmail"
@@ -575,7 +601,7 @@ export function CreateReaderPage() {
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="txtDiaChi">{r.addressLabel}</Label>
+                  <Label htmlFor="txtDiaChi" required>{r.addressLabel}</Label>
                   <Input
                     id="txtDiaChi"
                     data-testid="txtDiaChi"

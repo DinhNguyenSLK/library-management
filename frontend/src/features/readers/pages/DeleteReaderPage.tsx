@@ -186,7 +186,6 @@ export function DeleteReaderPage() {
         icon={<UserX className="h-5 w-5" aria-hidden="true" />}
         title={r.deleteTitle}
         subtitle={r.deleteSubtitle}
-        badge="MH07"
         tone="danger"
         actions={
           <Button
