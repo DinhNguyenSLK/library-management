@@ -22,6 +22,7 @@ import {
 } from "@/features/auth/context/use-auth";
 import { clearReturnFlowState } from "@/features/circulation/lib/return-draft";
 import { ApiError, registerApiInterceptors } from "@/lib/api-client";
+import { clearToasts } from "@/lib/toast-store";
 import { UI_STRINGS } from "@/constants/ui-strings";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -52,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       queryClient.clear();
       clearReturnFlowState();
+      clearToasts();
       navigate("/login", {
         replace: true,
         state: { flash },
@@ -124,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (payload: LoginPayload): Promise<AuthUser> => {
       const authenticated = await loginApi(payload);
       setPendingLoginFlash(null);
+      clearToasts();
       queryClient.clear();
       userRef.current = authenticated;
       setUser(authenticated);
@@ -143,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       queryClient.clear();
       clearReturnFlowState();
+      clearToasts();
       navigate("/login", { replace: true });
     }
   }, [navigate, queryClient]);

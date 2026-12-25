@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AlertCircle, AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { pushToast } from "@/lib/toast-store";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
@@ -27,17 +28,48 @@ const ALERT_ICONS = {
   error: { Icon: AlertCircle, className: "text-red-600" },
 } as const;
 
+function extractAlertText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractAlertText).join("");
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractAlertText(node.props.children);
+  }
+  return "";
+}
+
 export interface AlertProps
   extends React.HTMLAttributes<HTMLDivElement>,
-    VariantProps<typeof alertVariants> {}
+    VariantProps<typeof alertVariants> {
+  /** Suppress floating top-right toast mirroring (e.g. keystroke-only live checks). */
+  silentToast?: boolean;
+}
 
 export const Alert = React.forwardRef<HTMLDivElement, AlertProps>(
-  ({ className, variant = "info", children, ...props }, ref) => {
+  ({ className, variant = "info", silentToast = false, id, children, ...props }, ref) => {
     const resolvedVariant = variant ?? "info";
     const { Icon, className: iconClassName } = ALERT_ICONS[resolvedVariant];
+    const messageText = extractAlertText(children).trim();
+    const shouldToast =
+      !silentToast &&
+      Boolean(id?.startsWith("lblThongBao")) &&
+      resolvedVariant !== "info" &&
+      messageText.length > 0;
+
+    React.useEffect(() => {
+      if (!shouldToast) {
+        return;
+      }
+      pushToast({ variant: resolvedVariant, message: messageText });
+    }, [messageText, resolvedVariant, shouldToast]);
+
     return (
       <div
         ref={ref}
+        id={id}
         role="alert"
         className={cn(alertVariants({ variant: resolvedVariant }), className)}
         {...props}
