@@ -931,3 +931,168 @@ async def test_concurrent_fine_payments_prevent_negative_debt(
         assert receipt_count == 1
 
     await engine.dispose()
+
+
+async def test_circulation_history_and_detail_endpoints_with_rbac(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify list/detail history endpoints for BM6/BM7/BM8, 404 handling, and YC6/YC7/YC8 RBAC."""
+    # Unauthenticated access rejected with 401.
+    assert (await client.get("/api/v1/borrows")).status_code == 401
+    assert (await client.get("/api/v1/returns")).status_code == 401
+    assert (await client.get("/api/v1/fines")).status_code == 401
+
+    await _login_admin(client)
+    today = get_today()
+    reader = await _seed_reader(client, card_created_date=today - timedelta(days=30))
+    copy_ids = await _seed_book_copies(
+        client,
+        title="Sách Lịch Sử Giao Dịch",
+        price=30000,
+        quantity=2,
+        receipt_date=today - timedelta(days=20),
+    )
+
+    # Create a 2-book borrow slip.
+    borrow_date = today - timedelta(days=10)
+    borrow_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": borrow_date.isoformat(),
+            "copy_ids": [copy_ids[0], copy_ids[1]],
+        },
+    )
+    assert borrow_res.status_code == 201
+    borrow_id = borrow_res.json()["borrow_slip_id"]
+
+    # Return 1 of 2 copies as `"Mất"` (6 late days * 1.000 + 30.000 comp = 36.000).
+    return_res = await client.post(
+        "/api/v1/returns",
+        json={
+            "reader_id": reader["id"],
+            "return_date": today.isoformat(),
+            "items": [
+                {"copy_id": copy_ids[0], "return_condition": ReturnCondition.LOST.value},
+            ],
+        },
+    )
+    assert return_res.status_code == 201
+    return_data = return_res.json()
+    return_id = return_data["return_slip_id"]
+
+    # Collect partial fine receipt (10.000 out of 36.000).
+    fine_res = await client.post(
+        "/api/v1/fines",
+        json={"reader_id": reader["id"], "amount_collected": 10000},
+    )
+    assert fine_res.status_code == 201
+    fine_id = fine_res.json()["fine_receipt_id"]
+
+    # Verify borrow history & detail.
+    borrows_list = await client.get("/api/v1/borrows")
+    assert borrows_list.status_code == 200
+    assert borrows_list.json()["items"] == [
+        {
+            "borrow_slip_id": borrow_id,
+            "reader_id": reader["id"],
+            "full_name": reader["full_name"],
+            "borrow_date": borrow_date.isoformat(),
+            "due_date": (borrow_date + timedelta(days=4)).isoformat(),
+            "total_books": 2,
+            "returned_books": 1,
+        }
+    ]
+
+    borrow_detail = await client.get(f"/api/v1/borrows/{borrow_id}")
+    assert borrow_detail.status_code == 200
+    bd = borrow_detail.json()
+    assert bd["borrow_slip_id"] == borrow_id
+    assert len(bd["items"]) == 2
+    by_copy = {item["copy_id"]: item for item in bd["items"]}
+    assert by_copy[copy_ids[0]]["is_returned"] is True
+    assert by_copy[copy_ids[0]]["return_slip_id"] == return_id
+    assert by_copy[copy_ids[0]]["return_date"] == today.isoformat()
+    assert by_copy[copy_ids[1]]["is_returned"] is False
+    assert by_copy[copy_ids[1]]["return_slip_id"] is None
+    assert by_copy[copy_ids[1]]["return_date"] is None
+
+    # Verify return history & detail.
+    returns_list = await client.get("/api/v1/returns")
+    assert returns_list.status_code == 200
+    assert returns_list.json()["items"] == [
+        {
+            "return_slip_id": return_id,
+            "reader_id": reader["id"],
+            "full_name": reader["full_name"],
+            "return_date": today.isoformat(),
+            "total_books": 1,
+            "loss_damage_count": 1,
+            "period_fine_total": 36000,
+            "new_total_debt": 36000,
+        }
+    ]
+
+    return_detail = await client.get(f"/api/v1/returns/{return_id}")
+    assert return_detail.status_code == 200
+    assert return_detail.json() == return_data
+
+    # Verify fine history.
+    fines_list = await client.get("/api/v1/fines")
+    assert fines_list.status_code == 200
+    assert fines_list.json()["items"] == [
+        {
+            "fine_receipt_id": fine_id,
+            "reader_id": reader["id"],
+            "full_name": reader["full_name"],
+            "collection_date": today.isoformat(),
+            "debt_before": 36000,
+            "amount_collected": 10000,
+            "remaining_debt": 26000,
+        }
+    ]
+
+    # Verify 404 for nonexistent and invalid <= 0 slip IDs.
+    assert (await client.get("/api/v1/borrows/0")).status_code == 404
+    assert (await client.get("/api/v1/borrows/999999")).status_code == 404
+    assert (await client.get("/api/v1/returns/0")).status_code == 404
+    assert (await client.get("/api/v1/returns/999999")).status_code == 404
+
+    # Strict RBAC separation across YC6 / YC7 / YC8.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc6_hist_only",
+        group_name="Chỉ mượn lịch sử",
+        function_ids=[FunctionId.BORROW_BOOKS],
+    )
+    assert (await client.get("/api/v1/borrows")).status_code == 200
+    assert (await client.get(f"/api/v1/borrows/{borrow_id}")).status_code == 200
+    assert (await client.get("/api/v1/returns")).status_code == 403
+    assert (await client.get(f"/api/v1/returns/{return_id}")).status_code == 403
+    assert (await client.get("/api/v1/fines")).status_code == 403
+
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc7_hist_only",
+        group_name="Chỉ trả lịch sử",
+        function_ids=[FunctionId.RETURN_BOOKS],
+    )
+    assert (await client.get("/api/v1/returns")).status_code == 200
+    assert (await client.get(f"/api/v1/returns/{return_id}")).status_code == 200
+    assert (await client.get("/api/v1/borrows")).status_code == 403
+    assert (await client.get(f"/api/v1/borrows/{borrow_id}")).status_code == 403
+    assert (await client.get("/api/v1/fines")).status_code == 403
+
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc8_hist_only",
+        group_name="Chỉ thu phạt lịch sử",
+        function_ids=[FunctionId.COLLECT_FINES],
+    )
+    assert (await client.get("/api/v1/fines")).status_code == 200
+    assert (await client.get("/api/v1/borrows")).status_code == 403
+    assert (await client.get("/api/v1/returns")).status_code == 403

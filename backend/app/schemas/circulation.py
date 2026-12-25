@@ -71,6 +71,43 @@ class BorrowSlipResponse(BaseModel):
     items: list[BorrowSlipItemResponse]
 
 
+class BorrowSlipSummaryResponse(BaseModel):
+    """Single borrow slip history row returned by `GET /api/v1/borrows` (MH13)."""
+
+    borrow_slip_id: int
+    reader_id: int
+    full_name: str
+    borrow_date: date
+    due_date: date
+    total_books: int
+    returned_books: int
+
+
+class BorrowSlipListResponse(BaseModel):
+    """List envelope for `GET /api/v1/borrows` (MH13)."""
+
+    items: list[BorrowSlipSummaryResponse]
+
+
+class BorrowSlipDetailItemResponse(BorrowSlipItemResponse):
+    """Borrowed copy line with live return state for `GET /api/v1/borrows/{id}` (MH13)."""
+
+    is_returned: bool
+    return_slip_id: int | None
+    return_date: date | None
+
+
+class BorrowSlipDetailResponse(BaseModel):
+    """Full borrow slip detail returned by `GET /api/v1/borrows/{id}` (MH13, BM6)."""
+
+    borrow_slip_id: int
+    reader_id: int
+    full_name: str
+    borrow_date: date
+    due_date: date
+    items: list[BorrowSlipDetailItemResponse]
+
+
 # --- MH14: Create Return Slip (BM7, "QĐ7", "QĐ9", Formulas 2.5–2.9 & 2.11) ---
 
 
@@ -140,7 +177,7 @@ class ReturnSlipItemResponse(BaseModel):
 
 
 class ReturnSlipResponse(BaseModel):
-    """Response payload for `POST /api/v1/returns` (`201 Created`)."""
+    """Response payload for `POST/GET /api/v1/returns` (MH14, BM7)."""
 
     return_slip_id: int
     reader_id: int
@@ -150,6 +187,25 @@ class ReturnSlipResponse(BaseModel):
     period_fine_total: int
     new_total_debt: int
     items: list[ReturnSlipItemResponse]
+
+
+class ReturnSlipSummaryResponse(BaseModel):
+    """Single return slip history row returned by `GET /api/v1/returns` (MH14)."""
+
+    return_slip_id: int
+    reader_id: int
+    full_name: str
+    return_date: date
+    total_books: int
+    loss_damage_count: int
+    period_fine_total: int
+    new_total_debt: int
+
+
+class ReturnSlipListResponse(BaseModel):
+    """List envelope for `GET /api/v1/returns` (MH14)."""
+
+    items: list[ReturnSlipSummaryResponse]
 
 
 # --- MH15: Lost / Damaged Book Record (BM9, "QĐ9", Formula 2.11) ---
@@ -190,7 +246,7 @@ class FineCreateRequest(BaseModel):
 
 
 class FineReceiptResponse(BaseModel):
-    """Response payload for `POST /api/v1/fines` (`201 Created`)."""
+    """Response payload for `POST/GET /api/v1/fines` (MH16, BM8)."""
 
     fine_receipt_id: int
     reader_id: int
@@ -199,3 +255,9 @@ class FineReceiptResponse(BaseModel):
     debt_before: int
     amount_collected: int
     remaining_debt: int
+
+
+class FineReceiptListResponse(BaseModel):
+    """List envelope for `GET /api/v1/fines` (MH16)."""
+
+    items: list[FineReceiptResponse]

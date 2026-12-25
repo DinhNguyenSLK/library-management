@@ -10,13 +10,17 @@ from app.schemas.base import ReaderIdParam
 from app.schemas.circulation import (
     BorrowContextResponse,
     BorrowCreateRequest,
+    BorrowSlipDetailResponse,
+    BorrowSlipListResponse,
     BorrowSlipResponse,
     FineContextResponse,
     FineCreateRequest,
+    FineReceiptListResponse,
     FineReceiptResponse,
     LossRecordResponse,
     ReturnContextResponse,
     ReturnCreateRequest,
+    ReturnSlipListResponse,
     ReturnSlipResponse,
 )
 from app.services import circulation_service
@@ -65,6 +69,25 @@ async def get_fine_context(
 # --- Borrow Slip (`/api/v1/borrows`, MH13, YC6) ---
 
 
+@borrows_router.get("", response_model=BorrowSlipListResponse)
+async def list_borrow_slips(
+    _user: CurrentUser = Depends(require_permissions(FunctionId.BORROW_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BorrowSlipListResponse:
+    """List persisted borrow slips ordered newest first (MH13, YC6)."""
+    return await circulation_service.list_borrow_slips(db)
+
+
+@borrows_router.get("/{borrow_slip_id}", response_model=BorrowSlipDetailResponse)
+async def get_borrow_slip(
+    borrow_slip_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.BORROW_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BorrowSlipDetailResponse:
+    """Fetch complete BM6 borrow slip detail with per-copy return status (MH13, YC6)."""
+    return await circulation_service.get_borrow_slip_detail(db, borrow_slip_id)
+
+
 @borrows_router.post(
     "",
     response_model=BorrowSlipResponse,
@@ -80,6 +103,25 @@ async def create_borrow_slip(
 
 
 # --- Return Slip (`/api/v1/returns`, MH14, YC7 + optional YC9) ---
+
+
+@returns_router.get("", response_model=ReturnSlipListResponse)
+async def list_return_slips(
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RETURN_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> ReturnSlipListResponse:
+    """List persisted return slips ordered newest first (MH14, YC7)."""
+    return await circulation_service.list_return_slips(db)
+
+
+@returns_router.get("/{return_slip_id}", response_model=ReturnSlipResponse)
+async def get_return_slip(
+    return_slip_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RETURN_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> ReturnSlipResponse:
+    """Fetch complete BM7 return slip detail with fines and BM9 links (MH14, YC7)."""
+    return await circulation_service.get_return_slip_detail(db, return_slip_id)
 
 
 @returns_router.post(
@@ -117,6 +159,15 @@ async def get_loss_record(
 
 
 # --- Fine Collection Receipt (`/api/v1/fines`, MH16, YC8) ---
+
+
+@fines_router.get("", response_model=FineReceiptListResponse)
+async def list_fine_receipts(
+    _user: CurrentUser = Depends(require_permissions(FunctionId.COLLECT_FINES)),
+    db: AsyncSession = Depends(get_db),
+) -> FineReceiptListResponse:
+    """List persisted fine receipts ordered newest first (MH16, YC8)."""
+    return await circulation_service.list_fine_receipts(db)
 
 
 @fines_router.post(

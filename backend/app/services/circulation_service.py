@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import status
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,10 +43,15 @@ from app.schemas.circulation import (
     BorrowContextResponse,
     BorrowCreateRequest,
     BorrowPolicyParams,
+    BorrowSlipDetailItemResponse,
+    BorrowSlipDetailResponse,
     BorrowSlipItemResponse,
+    BorrowSlipListResponse,
     BorrowSlipResponse,
+    BorrowSlipSummaryResponse,
     FineContextResponse,
     FineCreateRequest,
+    FineReceiptListResponse,
     FineReceiptResponse,
     LossRecordResponse,
     ReturnContextActiveLoan,
@@ -55,7 +60,9 @@ from app.schemas.circulation import (
     ReturnCreateRequest,
     ReturnPolicyParams,
     ReturnSlipItemResponse,
+    ReturnSlipListResponse,
     ReturnSlipResponse,
+    ReturnSlipSummaryResponse,
 )
 from app.services.settings_service import get_settings_map
 
@@ -1125,3 +1132,285 @@ async def create_fine_receipt(
         amount_collected=payload.amount_collected,
         remaining_debt=remaining_debt,
     )
+
+
+# --- History & Detail Queries for MH13, MH14, MH16 ---
+
+
+async def list_borrow_slips(db: AsyncSession) -> BorrowSlipListResponse:
+    """List persisted borrow slips ordered newest first (`MaPhieuMuon DESC`, MH13)."""
+    stmt = (
+        select(
+            BorrowSlip.id,
+            BorrowSlip.reader_id,
+            Reader.full_name,
+            BorrowSlip.borrow_date,
+            BorrowSlip.due_date,
+            func.count(BorrowDetail.id),
+            func.coalesce(
+                func.sum(case((BorrowDetail.return_slip_id.is_not(None), 1), else_=0)),
+                0,
+            ),
+        )
+        .join(Reader, BorrowSlip.reader_id == Reader.id)
+        .outerjoin(BorrowDetail, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+        .group_by(
+            BorrowSlip.id,
+            BorrowSlip.reader_id,
+            Reader.full_name,
+            BorrowSlip.borrow_date,
+            BorrowSlip.due_date,
+        )
+        .order_by(BorrowSlip.id.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        BorrowSlipSummaryResponse(
+            borrow_slip_id=int(slip_id),
+            reader_id=int(reader_id),
+            full_name=full_name,
+            borrow_date=borrow_date,
+            due_date=due_date,
+            total_books=int(total_books),
+            returned_books=int(returned_books),
+        )
+        for (
+            slip_id,
+            reader_id,
+            full_name,
+            borrow_date,
+            due_date,
+            total_books,
+            returned_books,
+        ) in rows
+    ]
+    return BorrowSlipListResponse(items=items)
+
+
+async def get_borrow_slip_detail(
+    db: AsyncSession,
+    borrow_slip_id: int,
+) -> BorrowSlipDetailResponse:
+    """Fetch complete BM6 borrow slip detail with per-copy return status (MH13)."""
+    _validate_positive_int32(borrow_slip_id, Messages.BORROW_SLIP_NOT_FOUND)
+
+    header = (
+        await db.execute(
+            select(BorrowSlip, Reader.full_name)
+            .join(Reader, BorrowSlip.reader_id == Reader.id)
+            .where(BorrowSlip.id == borrow_slip_id)
+        )
+    ).first()
+    if header is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BORROW_SLIP_NOT_FOUND,
+        )
+    slip, full_name = header
+
+    detail_rows = (
+        await db.execute(
+            select(
+                BorrowDetail.copy_id,
+                BorrowDetail.return_slip_id,
+                ReturnSlip.return_date,
+                BookTitle.id,
+                BookTitle.title,
+                Genre.name,
+            )
+            .join(BookCopy, BorrowDetail.copy_id == BookCopy.id)
+            .join(BookEdition, BookCopy.edition_id == BookEdition.id)
+            .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
+            .join(Genre, BookTitle.genre_id == Genre.id)
+            .outerjoin(ReturnSlip, BorrowDetail.return_slip_id == ReturnSlip.id)
+            .where(BorrowDetail.borrow_slip_id == slip.id)
+            .order_by(BorrowDetail.copy_id.asc())
+        )
+    ).all()
+
+    title_ids = {int(row[3]) for row in detail_rows}
+    authors_by_title = await _load_author_names_by_title_ids(db, title_ids)
+
+    items = [
+        BorrowSlipDetailItemResponse(
+            copy_id=int(copy_id),
+            title=title,
+            genre_name=genre_name,
+            authors=authors_by_title.get(int(title_id), []),
+            is_returned=return_slip_id is not None,
+            return_slip_id=int(return_slip_id) if return_slip_id is not None else None,
+            return_date=return_date,
+        )
+        for copy_id, return_slip_id, return_date, title_id, title, genre_name in detail_rows
+    ]
+    return BorrowSlipDetailResponse(
+        borrow_slip_id=slip.id,
+        reader_id=slip.reader_id,
+        full_name=full_name,
+        borrow_date=slip.borrow_date,
+        due_date=slip.due_date,
+        items=items,
+    )
+
+
+async def list_return_slips(db: AsyncSession) -> ReturnSlipListResponse:
+    """List persisted return slips ordered newest first (`MaPhieuTra DESC`, MH14)."""
+    stmt = (
+        select(
+            ReturnSlip.id,
+            ReturnSlip.reader_id,
+            Reader.full_name,
+            ReturnSlip.return_date,
+            func.count(BorrowDetail.id),
+            func.count(LossDamageRecord.id),
+            ReturnSlip.period_fine_total,
+            ReturnSlip.new_total_debt,
+        )
+        .join(Reader, ReturnSlip.reader_id == Reader.id)
+        .outerjoin(BorrowDetail, BorrowDetail.return_slip_id == ReturnSlip.id)
+        .outerjoin(LossDamageRecord, LossDamageRecord.borrow_detail_id == BorrowDetail.id)
+        .group_by(
+            ReturnSlip.id,
+            ReturnSlip.reader_id,
+            Reader.full_name,
+            ReturnSlip.return_date,
+            ReturnSlip.period_fine_total,
+            ReturnSlip.new_total_debt,
+        )
+        .order_by(ReturnSlip.id.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        ReturnSlipSummaryResponse(
+            return_slip_id=int(slip_id),
+            reader_id=int(reader_id),
+            full_name=full_name,
+            return_date=return_date,
+            total_books=int(total_books),
+            loss_damage_count=int(loss_damage_count),
+            period_fine_total=int(period_fine_total),
+            new_total_debt=int(new_total_debt),
+        )
+        for (
+            slip_id,
+            reader_id,
+            full_name,
+            return_date,
+            total_books,
+            loss_damage_count,
+            period_fine_total,
+            new_total_debt,
+        ) in rows
+    ]
+    return ReturnSlipListResponse(items=items)
+
+
+async def get_return_slip_detail(
+    db: AsyncSession,
+    return_slip_id: int,
+) -> ReturnSlipResponse:
+    """Fetch complete BM7 return slip detail including fines and optional BM9 links (MH14)."""
+    _validate_positive_int32(return_slip_id, Messages.RETURN_SLIP_NOT_FOUND)
+
+    header = (
+        await db.execute(
+            select(ReturnSlip, Reader.full_name)
+            .join(Reader, ReturnSlip.reader_id == Reader.id)
+            .where(ReturnSlip.id == return_slip_id)
+        )
+    ).first()
+    if header is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.RETURN_SLIP_NOT_FOUND,
+        )
+    slip, full_name = header
+
+    detail_rows = (
+        await db.execute(
+            select(
+                BorrowDetail.id,
+                BorrowDetail.copy_id,
+                BorrowDetail.late_fine,
+                BorrowSlip.borrow_date,
+                BorrowSlip.due_date,
+                BookTitle.title,
+                LossDamageRecord.id,
+                LossDamageRecord.book_condition,
+                LossDamageRecord.compensation_amount,
+            )
+            .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+            .join(BookCopy, BorrowDetail.copy_id == BookCopy.id)
+            .join(BookEdition, BookCopy.edition_id == BookEdition.id)
+            .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
+            .outerjoin(LossDamageRecord, LossDamageRecord.borrow_detail_id == BorrowDetail.id)
+            .where(BorrowDetail.return_slip_id == slip.id)
+            .order_by(BorrowDetail.copy_id.asc())
+        )
+    ).all()
+
+    items: list[ReturnSlipItemResponse] = []
+    for (
+        detail_id,
+        copy_id,
+        late_fine,
+        borrow_date,
+        due_date,
+        title,
+        loss_id,
+        loss_condition,
+        compensation_amount,
+    ) in detail_rows:
+        borrow_days = calculate_borrow_days(borrow_date, slip.return_date)
+        late_days = calculate_late_days(due_date, slip.return_date)
+        items.append(
+            ReturnSlipItemResponse(
+                borrow_detail_id=int(detail_id),
+                copy_id=int(copy_id),
+                title=title,
+                borrow_date=borrow_date,
+                due_date=due_date,
+                borrow_days=borrow_days,
+                late_days=late_days,
+                return_condition=loss_condition or ReturnCondition.NORMAL.value,
+                late_fine=int(late_fine),
+                compensation_amount=int(compensation_amount) if compensation_amount else 0,
+                loss_record_id=int(loss_id) if loss_id is not None else None,
+            )
+        )
+
+    return ReturnSlipResponse(
+        return_slip_id=slip.id,
+        reader_id=slip.reader_id,
+        full_name=full_name,
+        return_date=slip.return_date,
+        applied_fine_rate=int(slip.applied_fine_rate),
+        period_fine_total=int(slip.period_fine_total),
+        new_total_debt=int(slip.new_total_debt),
+        items=items,
+    )
+
+
+async def list_fine_receipts(db: AsyncSession) -> FineReceiptListResponse:
+    """List persisted fine receipts ordered newest first (`MaPhieuThu DESC`, MH16)."""
+    stmt = (
+        select(FineReceipt, Reader.full_name)
+        .join(Reader, FineReceipt.reader_id == Reader.id)
+        .order_by(FineReceipt.id.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        FineReceiptResponse(
+            fine_receipt_id=receipt.id,
+            reader_id=receipt.reader_id,
+            full_name=full_name,
+            collection_date=receipt.collection_date,
+            debt_before=int(receipt.debt_before),
+            amount_collected=int(receipt.amount_collected),
+            remaining_debt=int(receipt.remaining_debt),
+        )
+        for receipt, full_name in rows
+    ]
+    return FineReceiptListResponse(items=items)
