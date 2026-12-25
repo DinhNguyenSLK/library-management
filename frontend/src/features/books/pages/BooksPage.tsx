@@ -6,6 +6,7 @@ import {
   Ban,
   BookOpen,
   BookPlus,
+  Eye,
   PackagePlus,
   Printer,
   RotateCcw,
@@ -33,15 +34,18 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
   BOOK_COPIES_QUERY_KEY,
+  bookCopyDetailQueryKey,
+  getBookCopyDetailApi,
   searchBookCopiesApi,
   type BookCopySearchParams,
   type BookCopyStatus,
 } from "@/features/books/api/books-api";
+import { BookCopyDetailDialog } from "@/features/books/components/BookCopyDetailDialog";
 import { BookListPrintBM5 } from "@/features/books/components/BookPrintTemplates";
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
-import { formatCurrencyVND, formatDateVN, formatIntegerVN } from "@/lib/formatters";
+import { formatIntegerVN } from "@/lib/formatters";
 import {
   BOOK_COPY_ID_PREFIXES,
   normalizeTrimmedText,
@@ -67,11 +71,16 @@ const FILTER_DEBOUNCE_MS = 250;
  */
 export function BooksPage() {
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasAnyPermission } = useAuth();
   const [flash, setFlash] = useRouteFlash();
 
   const canReceiveBooks = hasPermission(FUNCTION_IDS.RECEIVE_BOOKS);
   const canHandleLostDamaged = hasPermission(FUNCTION_IDS.HANDLE_LOST_DAMAGED);
+  const canViewBorrowerInfo = hasAnyPermission([
+    FUNCTION_IDS.MANAGE_READERS,
+    FUNCTION_IDS.BORROW_BOOKS,
+    FUNCTION_IDS.RETURN_BOOKS,
+  ]);
 
   // Draft filter inputs.
   const [copyIdInput, setCopyIdInput] = useState("");
@@ -83,6 +92,7 @@ export function BooksPage() {
   // Active filters sent to `GET /api/v1/books/copies`.
   const [activeFilters, setActiveFilters] = useState<BookCopySearchParams>({});
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [viewingCopyId, setViewingCopyId] = useState<number | null>(null);
 
   const genresQuery = useQuery({
     queryKey: catalogQueryKey("genres"),
@@ -100,6 +110,14 @@ export function BooksPage() {
     queryKey: [...BOOK_COPIES_QUERY_KEY, activeFilters],
     queryFn: () => searchBookCopiesApi(activeFilters),
     placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const copyDetailQuery = useQuery({
+    queryKey: bookCopyDetailQueryKey(viewingCopyId ?? 0),
+    queryFn: () => getBookCopyDetailApi(viewingCopyId!),
+    enabled: viewingCopyId !== null,
+    staleTime: 0,
     retry: false,
   });
 
@@ -297,7 +315,7 @@ export function BooksPage() {
     }
   }
 
-  const colCount = canHandleLostDamaged ? 7 : 6;
+  const colCount = 7;
 
   return (
     <>
@@ -306,7 +324,6 @@ export function BooksPage() {
           icon={<BookOpen className="h-5 w-5" aria-hidden="true" />}
           title={b.searchTitle}
           subtitle={b.searchSubtitle}
-          badge="MH09 · BM5"
           actions={
             <>
               {canReceiveBooks ? (
@@ -507,15 +524,13 @@ export function BooksPage() {
                     {UI_STRINGS.common.stt}
                   </TableHead>
                   <TableHead className="w-28">{b.colCopyId}</TableHead>
-                  <TableHead className="min-w-[260px]">{b.colBookTitle}</TableHead>
+                  <TableHead>{b.colBookTitle}</TableHead>
                   <TableHead className="w-24 text-center">{b.colGenre}</TableHead>
                   <TableHead>{b.colAuthors}</TableHead>
                   <TableHead className="w-36">{b.colStatus}</TableHead>
-                  {canHandleLostDamaged ? (
-                    <TableHead className="w-40 text-right">
-                      {UI_STRINGS.common.actions}
-                    </TableHead>
-                  ) : null}
+                  <TableHead className="w-auto text-right">
+                    {UI_STRINGS.common.actions}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -551,15 +566,8 @@ export function BooksPage() {
                         <TableCell className="tabular-nums text-sm font-medium text-slate-700">
                           {copy.copy_id}
                         </TableCell>
-                        <TableCell className="min-w-[260px]">
-                          <div className="font-medium text-slate-900">
-                            {copy.title}
-                          </div>
-                          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                            {copy.publisher} · {copy.publish_year} ·{" "}
-                            {formatCurrencyVND(copy.price)} · {b.receiptDateShortLabel}:{" "}
-                            {formatDateVN(copy.receipt_date)}
-                          </div>
+                        <TableCell className="font-medium text-slate-900">
+                          {copy.title}
                         </TableCell>
                         <TableCell className="text-center">
                           <Badge variant="secondary">{copy.genre_name}</Badge>
@@ -572,42 +580,60 @@ export function BooksPage() {
                             {copy.status}
                           </Badge>
                         </TableCell>
-                        {canHandleLostDamaged ? (
-                          <TableCell className="whitespace-nowrap text-right">
-                            {isAvailable ? (
-                              <Button
-                                id={`butNgungLuuHanh-${copy.copy_id}`}
-                                data-testid={`butNgungLuuHanh-${copy.copy_id}`}
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="border-amber-200/90 text-amber-800 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
-                                onClick={() =>
-                                  navigate(`/books/${copy.copy_id}/retire`)
-                                }
-                              >
-                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{b.retireActionButton}</span>
-                              </Button>
-                            ) : isBorrowed ? (
-                              <Button
-                                id={`butNgungLuuHanh-${copy.copy_id}`}
-                                data-testid={`butNgungLuuHanh-${copy.copy_id}`}
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled
-                                className="disabled:border-slate-200/75 disabled:bg-slate-50 disabled:text-slate-400"
-                                title={b.borrowedRetireTooltip}
-                              >
-                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{b.retireActionButton}</span>
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-slate-400">—</span>
-                            )}
-                          </TableCell>
-                        ) : null}
+                        <TableCell className="whitespace-nowrap text-right">
+                          <div
+                            className={
+                              canHandleLostDamaged
+                                ? "inline-flex min-w-[252px] flex-nowrap items-center justify-start gap-1.5"
+                                : "inline-flex flex-nowrap items-center justify-end gap-1.5"
+                            }
+                          >
+                            <Button
+                              id={`butXemChiTiet-${copy.copy_id}`}
+                              data-testid={`butXemChiTiet-${copy.copy_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => setViewingCopyId(copy.copy_id)}
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{b.viewCopyDetailButton}</span>
+                            </Button>
+                            {canHandleLostDamaged ? (
+                              isAvailable ? (
+                                <Button
+                                  id={`butNgungLuuHanh-${copy.copy_id}`}
+                                  data-testid={`butNgungLuuHanh-${copy.copy_id}`}
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 border-amber-200/90 px-2.5 text-xs text-amber-800 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                                  onClick={() =>
+                                    navigate(`/books/${copy.copy_id}/retire`)
+                                  }
+                                >
+                                  <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>{b.retireActionButton}</span>
+                                </Button>
+                              ) : isBorrowed ? (
+                                <Button
+                                  id={`butNgungLuuHanh-${copy.copy_id}`}
+                                  data-testid={`butNgungLuuHanh-${copy.copy_id}`}
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled
+                                  className="h-8 px-2.5 text-xs disabled:border-slate-200/75 disabled:bg-slate-50 disabled:text-slate-400"
+                                  title={b.borrowedRetireTooltip}
+                                >
+                                  <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>{b.retireActionButton}</span>
+                                </Button>
+                              ) : null
+                            ) : null}
+                          </div>
+                        </TableCell>
                       </TableRow>
                     );
                   })
@@ -617,6 +643,22 @@ export function BooksPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Book Copy Detail Dialog (`dlgChiTietCuonSach`) */}
+      <BookCopyDetailDialog
+        copyId={viewingCopyId}
+        detail={copyDetailQuery.data ?? null}
+        isLoading={copyDetailQuery.isLoading}
+        errorMessage={
+          copyDetailQuery.isError
+            ? copyDetailQuery.error instanceof ApiError
+              ? copyDetailQuery.error.message
+              : UI_STRINGS.errors.unexpectedError
+            : null
+        }
+        canViewBorrowerInfo={canViewBorrowerInfo}
+        onClose={() => setViewingCopyId(null)}
+      />
 
       {/* Browser Print View (BM5 — 6 columns without "Thao tác") */}
       <BookListPrintBM5 copies={copies} />

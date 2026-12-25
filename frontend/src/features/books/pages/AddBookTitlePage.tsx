@@ -309,7 +309,6 @@ export function AddBookTitlePage() {
         icon={<BookPlus className="h-5 w-5" aria-hidden="true" />}
         title={b.addTitlePageTitle}
         subtitle={b.addTitlePageSubtitle}
-        badge="MH11 · BM4"
         actions={
           <>
             <Button
@@ -368,7 +367,7 @@ export function AddBookTitlePage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="txtTenDauSach">{b.bookTitleInputLabel}</Label>
+              <Label htmlFor="txtTenDauSach" required>{b.bookTitleInputLabel}</Label>
               <Input
                 ref={titleInputRef}
                 id="txtTenDauSach"
@@ -387,7 +386,7 @@ export function AddBookTitlePage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="cboTheLoai">{b.genreSelectLabel}</Label>
+              <Label htmlFor="cboTheLoai" required>{b.genreSelectLabel}</Label>
               <Select
                 id="cboTheLoai"
                 data-testid="cboTheLoai"
@@ -410,7 +409,7 @@ export function AddBookTitlePage() {
 
           {/* Multi-Author Picker (`cboChonTacGia` + `butThemTacGiaVaoDS`) — clean single border layer */}
           <div className="space-y-3 border-t border-slate-100 pt-5">
-            <Label htmlFor="cboChonTacGia">{b.chooseAuthorLabel}</Label>
+            <Label htmlFor="cboChonTacGia" required>{b.chooseAuthorLabel}</Label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <SearchableCombobox
                 id="cboChonTacGia"

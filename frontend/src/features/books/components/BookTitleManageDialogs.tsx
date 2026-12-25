@@ -230,7 +230,7 @@ export function EditBookTitleDialog({
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="txtSuaTenDauSach">{b.bookTitleInputLabel}</Label>
+                <Label htmlFor="txtSuaTenDauSach" required>{b.bookTitleInputLabel}</Label>
                 <Input
                   id="txtSuaTenDauSach"
                   data-testid="txtSuaTenDauSach"
@@ -247,7 +247,7 @@ export function EditBookTitleDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="cboSuaTheLoai">{b.genreSelectLabel}</Label>
+              <Label htmlFor="cboSuaTheLoai" required>{b.genreSelectLabel}</Label>
               <Select
                 id="cboSuaTheLoai"
                 data-testid="cboSuaTheLoai"
@@ -276,7 +276,7 @@ export function EditBookTitleDialog({
             </div>
 
             <div className="space-y-3 border-t border-slate-100 pt-4">
-              <Label htmlFor="cboSuaChonTacGia">{b.chooseAuthorLabel}</Label>
+              <Label htmlFor="cboSuaChonTacGia" required>{b.chooseAuthorLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <SearchableCombobox
                   id="cboSuaChonTacGia"

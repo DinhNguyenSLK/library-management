@@ -67,7 +67,7 @@ export function BookReceiptDetailDialog({
       <DialogContent
         id="dlgChiTietPhieuNhap"
         data-testid="dlgChiTietPhieuNhap"
-        className="max-w-4xl print:hidden"
+        className="max-w-5xl print:hidden"
       >
         <DialogHeader>
           <DialogTitle>
@@ -89,7 +89,7 @@ export function BookReceiptDetailDialog({
             {UI_STRINGS.app.loading}
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:grid-cols-4">
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -131,49 +131,57 @@ export function BookReceiptDetailDialog({
               </div>
             </dl>
 
-            <div className="table-flush overflow-hidden rounded-xl border border-slate-200/90 bg-white">
+            <div className="table-flush min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white">
               <Table
                 id="tblChiTietPhieuNhapLichSu"
                 data-testid="tblChiTietPhieuNhapLichSu"
               >
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-12 text-center">
+                    <TableHead className="w-10 px-2.5 text-center">
                       {UI_STRINGS.common.stt}
                     </TableHead>
-                    <TableHead>{b.colBookTitleMeta}</TableHead>
-                    <TableHead className="w-32">{b.colPublisher}</TableHead>
-                    <TableHead className="w-20 text-center">
+                    <TableHead className="min-w-[180px] px-3">
+                      {b.colBookTitleMeta}
+                    </TableHead>
+                    <TableHead className="w-32 px-3">{b.colPublisher}</TableHead>
+                    <TableHead className="w-20 px-2.5 text-center whitespace-normal leading-tight">
                       {b.colPublishYear}
                     </TableHead>
-                    <TableHead className="w-28 text-right">{b.colPrice}</TableHead>
-                    <TableHead className="w-20 text-right">{b.colQuantity}</TableHead>
-                    <TableHead className="w-44">{b.colEditionAndCopies}</TableHead>
+                    <TableHead className="w-28 px-3 text-right">{b.colPrice}</TableHead>
+                    <TableHead className="w-20 px-2.5 text-right whitespace-normal leading-tight">
+                      {b.colQuantity}
+                    </TableHead>
+                    <TableHead className="w-44 px-3">{b.colEditionAndCopies}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {detail.items.map((item, idx) => (
                     <TableRow key={`${item.edition_id}-${idx}`}>
-                      <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                      <TableCell className="px-2.5 py-2.5 text-center text-xs tabular-nums text-slate-400">
                         {idx + 1}
                       </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-slate-900">{item.title}</div>
+                      <TableCell className="px-3 py-2.5">
+                        <div className="font-medium leading-snug text-slate-900">
+                          {item.title}
+                        </div>
                         <div className="text-xs text-slate-500">
                           {item.genre_name} · {item.authors.join(", ")}
                         </div>
                       </TableCell>
-                      <TableCell className="text-slate-700">{item.publisher}</TableCell>
-                      <TableCell className="text-center tabular-nums">
+                      <TableCell className="px-3 py-2.5 text-slate-700">
+                        {item.publisher}
+                      </TableCell>
+                      <TableCell className="px-2.5 py-2.5 text-center tabular-nums whitespace-nowrap">
                         {item.publish_year}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                         {formatCurrencyVND(item.price)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums font-medium">
+                      <TableCell className="px-2.5 py-2.5 text-right tabular-nums font-medium whitespace-nowrap">
                         {formatIntegerVN(item.quantity)}
                       </TableCell>
-                      <TableCell className="font-mono text-xs tabular-nums text-slate-700">
+                      <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums text-slate-700">
                         <div className="font-semibold text-[#2D7A62]">
                           {b.editionIdPrefix}: #{item.edition_id}
                         </div>

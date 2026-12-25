@@ -42,6 +42,15 @@ export interface BookCopyLookupListResponse {
   items: BookCopyLookupItem[];
 }
 
+export interface BookCopyActiveLoan {
+  borrow_slip_id: number;
+  reader_id: number;
+  reader_full_name: string;
+  borrow_date: string;
+  due_date: string;
+  overdue_days: number;
+}
+
 export interface BookCopyDetail {
   copy_id: number;
   edition_id: number;
@@ -55,6 +64,7 @@ export interface BookCopyDetail {
   receipt_date: string;
   last_return_date: string | null;
   status: BookCopyStatus;
+  current_loan?: BookCopyActiveLoan | null;
 }
 
 export interface BookCopyRetireResponse {

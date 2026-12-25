@@ -147,9 +147,8 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       expect(screen.getByTestId("tblDanhSachSach")).toBeInTheDocument();
       expect(screen.getAllByText("CNPM").length).toBeGreaterThan(0);
     });
-    expect(screen.getByTestId("tblDanhSachSach")).toHaveTextContent(
-      "NXB Trẻ · 2024 · 85.000 đồng · Ngày nhập: 22/10/2024"
-    );
+    expect(screen.getByTestId("butXemChiTiet-101")).toBeInTheDocument();
+    expect(screen.getByTestId("tblDanhSachSach")).not.toHaveTextContent("NXB Trẻ");
 
     // Action buttons gated correctly by status.
     expect(screen.getByTestId("butThemDauSach")).toBeInTheDocument();
@@ -213,6 +212,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
 
     await waitFor(() => {
       expect(screen.getByTestId("tblDanhSachSach")).toBeInTheDocument();
+      expect(screen.getByTestId("butXemChiTiet-10")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("butThemDauSach")).not.toBeInTheDocument();
     expect(screen.queryByTestId("butLapPhieuNhap")).not.toBeInTheDocument();
@@ -240,7 +240,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       new ApiError(
         409,
         "BOOK_COPY_NOT_AVAILABLE",
-        "Cuốn sách hiện đang được mượn, vui lòng xử lý mất hoặc hư hỏng qua màn hình Lập phiếu trả sách (MH14)",
+        "Cuốn sách hiện đang được mượn, vui lòng xử lý mất hoặc hư hỏng tại mục Lập phiếu trả sách",
         { status: "Đang được mượn" }
       )
     );
@@ -261,7 +261,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
         "Đang được mượn"
       );
       expect(screen.getByTestId("butXacNhanNgung")).toBeDisabled();
-      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("MH14");
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("Lập phiếu trả sách");
     });
   });
 
@@ -401,7 +401,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       target: { value: "22/10/2022" },
     });
     expect(screen.getByTestId("butLuuPhieuNhap")).toBeDisabled();
-    expect(screen.getByTestId("rowChiTietNhap-1")).toHaveTextContent("Vi phạm QĐ4");
+    expect(screen.getByTestId("rowChiTietNhap-1")).toHaveTextContent("Vi phạm năm xuất bản");
 
     // Restore valid receipt date `22/10/2024` -> row valid again, save receipt!
     fireEvent.change(screen.getByTestId("dtpNgayNhap"), {
@@ -673,7 +673,7 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
     expect(screen.queryByTestId("rowChiTietNhap-2")).not.toBeInTheDocument();
   });
 
-  it("MH09 filters books in realtime while typing and displays publisher, publish year, and price", async () => {
+  it("MH09 filters books in realtime while typing and opens detail dialog via butXemChiTiet", async () => {
     vi.mocked(booksApi.searchBookCopiesApi).mockImplementation(async (filters = {}) => {
       const allCopies: booksApi.BookCopySummary[] = [
         {
@@ -705,6 +705,20 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
         : allCopies;
       return { total: filtered.length, items: filtered };
     });
+    vi.mocked(booksApi.getBookCopyDetailApi).mockResolvedValue({
+      copy_id: 201,
+      edition_id: 12,
+      title_id: 4,
+      title: "Lập Trình Python",
+      genre_name: "A",
+      authors: ["Hồ Thanh Phong"],
+      publisher: "NXB Trẻ",
+      publish_year: 2024,
+      price: 95000,
+      receipt_date: "2025-02-10",
+      last_return_date: "2025-03-01",
+      status: "Có thể mượn",
+    });
 
     renderAt("/books");
 
@@ -722,10 +736,24 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       expect(screen.getByTestId("tblDanhSachSach")).toHaveTextContent(
         "Lập Trình Python"
       );
-      expect(screen.getByTestId("tblDanhSachSach")).toHaveTextContent(
-        "NXB Trẻ · 2024 · 95.000 đồng · Ngày nhập: 10/02/2025"
-      );
       expect(screen.getByTestId("tblDanhSachSach")).not.toHaveTextContent("Lão Hạc");
+    });
+
+    // Clicking "Xem chi tiết" opens dlgChiTietCuonSach with full copy & edition metadata.
+    fireEvent.click(screen.getByTestId("butXemChiTiet-201"));
+
+    await waitFor(() => {
+      expect(booksApi.getBookCopyDetailApi).toHaveBeenCalledWith(201);
+      expect(screen.getByTestId("dlgChiTietCuonSach")).toBeInTheDocument();
+      expect(screen.getByTestId("dlgChiTietCuonSach")).toHaveTextContent("NXB Trẻ");
+      expect(screen.getByTestId("dlgChiTietCuonSach")).toHaveTextContent("95.000 đồng");
+      expect(screen.getByTestId("dlgChiTietCuonSach")).toHaveTextContent("10/02/2025");
+      expect(screen.getByTestId("dlgChiTietCuonSach")).toHaveTextContent("01/03/2025");
+    });
+
+    fireEvent.click(screen.getByTestId("butDongChiTietCuonSach"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietCuonSach")).not.toBeInTheDocument();
     });
   });
 
@@ -785,7 +813,9 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       expect(screen.getByTestId("dlgSuaDauSach")).toBeInTheDocument();
     });
     expect(screen.getByTestId("cboSuaTheLoai")).toBeDisabled();
-    expect(screen.getByTestId("lblKhoaTheLoai")).toHaveTextContent("BM10.1");
+    expect(screen.getByTestId("lblKhoaTheLoai")).toHaveTextContent(
+      "thống kê theo thể loại"
+    );
 
     // Unchanged save shows warning without calling PUT.
     fireEvent.click(screen.getByTestId("butLuuSuaDauSach"));
@@ -893,5 +923,168 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
     });
 
     printSpy.mockRestore();
+  });
+
+  it("MH09 shows active borrower info and overdue status in BookCopyDetailDialog when authorized (YC3/YC6/YC7)", async () => {
+    vi.mocked(booksApi.searchBookCopiesApi).mockResolvedValue({
+      total: 2,
+      items: [
+        {
+          copy_id: 401,
+          title: "Lão Hạc",
+          genre_name: "B",
+          authors: ["Nam Cao"],
+          publisher: "NXB Văn Học",
+          publish_year: 2023,
+          price: 55000,
+          receipt_date: "2025-01-10",
+          status: "Đang được mượn",
+        },
+        {
+          copy_id: 402,
+          title: "CNPM",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          price: 90000,
+          receipt_date: "2025-01-12",
+          status: "Đang được mượn",
+        },
+      ],
+    });
+    vi.mocked(booksApi.getBookCopyDetailApi).mockImplementation(async (copyId) => {
+      if (copyId === 401) {
+        return {
+          copy_id: 401,
+          edition_id: 21,
+          title_id: 5,
+          title: "Lão Hạc",
+          genre_name: "B",
+          authors: ["Nam Cao"],
+          publisher: "NXB Văn Học",
+          publish_year: 2023,
+          price: 55000,
+          receipt_date: "2025-01-10",
+          last_return_date: null,
+          status: "Đang được mượn",
+          current_loan: {
+            borrow_slip_id: 45,
+            reader_id: 12,
+            reader_full_name: "Trần Thị Quá Hạn",
+            borrow_date: "2026-12-10",
+            due_date: "2026-12-14",
+            overdue_days: 3,
+          },
+        };
+      }
+      return {
+        copy_id: 402,
+        edition_id: 22,
+        title_id: 6,
+        title: "CNPM",
+        genre_name: "A",
+        authors: ["Hồ Thanh Phong"],
+        publisher: "NXB Trẻ",
+        publish_year: 2024,
+        price: 90000,
+        receipt_date: "2025-01-12",
+        last_return_date: "2026-11-20",
+        status: "Đang được mượn",
+        current_loan: {
+          borrow_slip_id: 46,
+          reader_id: 18,
+          reader_full_name: "Nguyễn Văn Đúng Hạn",
+          borrow_date: "2026-12-23",
+          due_date: "2026-12-27",
+          overdue_days: 0,
+        },
+      };
+    });
+
+    renderAt("/books");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butXemChiTiet-401")).toBeInTheDocument();
+    });
+
+    // Overdue borrowed copy shows borrower section with red overdue badge and no MH14 link.
+    fireEvent.click(screen.getByTestId("butXemChiTiet-401"));
+    await waitFor(() => {
+      expect(screen.getByTestId("secThongTinDangMuon")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("lblNguoiDangMuon")).toHaveTextContent(
+      "#12 – Trần Thị Quá Hạn"
+    );
+    expect(screen.getByTestId("lblMaPhieuMuonHienTai")).toHaveTextContent("#45");
+    expect(screen.getByTestId("lblNgayMuonHienTai")).toHaveTextContent("10/12/2026");
+    expect(screen.getByTestId("lblHanTraHienTai")).toHaveTextContent("14/12/2026");
+    expect(screen.getByTestId("lblTrangThaiHanTra")).toHaveTextContent("Quá hạn 3 ngày");
+
+    fireEvent.click(screen.getByTestId("butDongChiTietCuonSach"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgChiTietCuonSach")).not.toBeInTheDocument();
+    });
+
+    // On-time borrowed copy shows `"Trong hạn trả"` badge.
+    fireEvent.click(screen.getByTestId("butXemChiTiet-402"));
+    await waitFor(() => {
+      expect(screen.getByTestId("secThongTinDangMuon")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("lblNguoiDangMuon")).toHaveTextContent(
+      "#18 – Nguyễn Văn Đúng Hạn"
+    );
+    expect(screen.getByTestId("lblTrangThaiHanTra")).toHaveTextContent("Trong hạn trả");
+  });
+
+  it("MH09 hides active borrower section in BookCopyDetailDialog when user holds only YC5", async () => {
+    vi.mocked(authApi.getMeApi).mockResolvedValue({
+      ...LIBRARIAN_USER,
+      permissions: [5],
+    });
+    vi.mocked(booksApi.searchBookCopiesApi).mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          copy_id: 403,
+          title: "Lão Hạc",
+          genre_name: "B",
+          authors: ["Nam Cao"],
+          publisher: "NXB Văn Học",
+          publish_year: 2023,
+          price: 55000,
+          receipt_date: "2025-01-10",
+          status: "Đang được mượn",
+        },
+      ],
+    });
+    vi.mocked(booksApi.getBookCopyDetailApi).mockResolvedValue({
+      copy_id: 403,
+      edition_id: 21,
+      title_id: 5,
+      title: "Lão Hạc",
+      genre_name: "B",
+      authors: ["Nam Cao"],
+      publisher: "NXB Văn Học",
+      publish_year: 2023,
+      price: 55000,
+      receipt_date: "2025-01-10",
+      last_return_date: null,
+      status: "Đang được mượn",
+      current_loan: null,
+    });
+
+    renderAt("/books");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butXemChiTiet-403")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("butXemChiTiet-403"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgChiTietCuonSach")).toBeInTheDocument();
+      expect(screen.getByTestId("dlgChiTietCuonSach")).toHaveTextContent("NXB Văn Học");
+    });
+    expect(screen.queryByTestId("secThongTinDangMuon")).not.toBeInTheDocument();
   });
 });

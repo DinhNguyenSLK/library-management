@@ -592,7 +592,6 @@ export function CreateBookReceiptPage() {
           icon={<PackagePlus className="h-5 w-5" aria-hidden="true" />}
           title={b.createReceiptPageTitle}
           subtitle={b.createReceiptPageSubtitle}
-          badge="MH12 · BM4"
           actions={
             <Button
               id="butQuayLai"
@@ -647,7 +646,7 @@ export function CreateBookReceiptPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dtpNgayNhap">{b.receiptDateLabel}</Label>
+                <Label htmlFor="dtpNgayNhap" required>{b.receiptDateLabel}</Label>
                 <DatePickerVN
                   id="dtpNgayNhap"
                   data-testid="dtpNgayNhap"
@@ -661,7 +660,7 @@ export function CreateBookReceiptPage() {
 
             {/* Book Title Selector + Quick Add Button */}
             <div className="space-y-1.5">
-              <Label htmlFor="cboDauSach">{b.selectBookTitleLabel}</Label>
+              <Label htmlFor="cboDauSach" required>{b.selectBookTitleLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <SearchableCombobox
                   id="cboDauSach"
@@ -696,7 +695,7 @@ export function CreateBookReceiptPage() {
             {/* Edition Fields Row — weighted 12-col grid prevents publisher placeholder clipping */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
               <div className="space-y-1.5 lg:col-span-5">
-                <Label htmlFor="txtNhaXuatBan">{b.publisherLabel}</Label>
+                <Label htmlFor="txtNhaXuatBan" required>{b.publisherLabel}</Label>
                 <Input
                   id="txtNhaXuatBan"
                   data-testid="txtNhaXuatBan"
@@ -715,7 +714,7 @@ export function CreateBookReceiptPage() {
               </div>
 
               <div className="space-y-1.5 lg:col-span-2">
-                <Label htmlFor="numNamXuatBan">{b.publishYearLabel}</Label>
+                <Label htmlFor="numNamXuatBan" required>{b.publishYearLabel}</Label>
                 <Input
                   id="numNamXuatBan"
                   data-testid="numNamXuatBan"
@@ -736,7 +735,7 @@ export function CreateBookReceiptPage() {
               </div>
 
               <div className="space-y-1.5 lg:col-span-3">
-                <Label htmlFor="numTriGia">{b.priceLabel}</Label>
+                <Label htmlFor="numTriGia" required>{b.priceLabel}</Label>
                 <Input
                   id="numTriGia"
                   data-testid="numTriGia"
@@ -762,7 +761,7 @@ export function CreateBookReceiptPage() {
               </div>
 
               <div className="space-y-1.5 lg:col-span-2">
-                <Label htmlFor="numSoLuongNhap">{b.quantityLabel}</Label>
+                <Label htmlFor="numSoLuongNhap" required>{b.quantityLabel}</Label>
                 <Input
                   id="numSoLuongNhap"
                   data-testid="numSoLuongNhap"
@@ -862,13 +861,13 @@ export function CreateBookReceiptPage() {
                           ) : null}
                         </TableCell>
                         <TableCell>{line.publisher}</TableCell>
-                        <TableCell className="text-center tabular-nums">
+                        <TableCell className="text-center tabular-nums whitespace-nowrap">
                           {line.publish_year}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">
                           {formatCurrencyVND(line.price)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums font-medium">
+                        <TableCell className="text-right tabular-nums font-medium whitespace-nowrap">
                           {formatIntegerVN(line.quantity)}
                         </TableCell>
                         <TableCell className="font-mono text-xs tabular-nums text-slate-700">
@@ -1008,7 +1007,7 @@ export function CreateBookReceiptPage() {
                       <TableCell className="text-right tabular-nums font-medium text-[#2D7A62]">
                         {formatIntegerVN(item.total_copies)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums font-medium text-slate-900">
+                      <TableCell className="text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
                         {formatCurrencyVND(item.total_value)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right">

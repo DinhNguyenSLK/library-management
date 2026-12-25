@@ -194,7 +194,6 @@ export function RetireBookCopyPage() {
         icon={<Ban className="h-5 w-5" aria-hidden="true" />}
         title={b.retireTitle}
         subtitle={b.retireSubtitle}
-        badge="MH10 · QĐ9"
         tone="warning"
         actions={
           <Button
