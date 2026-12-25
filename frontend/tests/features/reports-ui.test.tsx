@@ -216,10 +216,16 @@ describe("Phase 6 Statistical Report screens (MH17–MH18, BM10.1–BM10.2)", ()
     expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
       "Tổng số sách trả trễ: 2 cuốn"
     );
+    expect(screen.getByTestId("tblSachTraTre")).toHaveTextContent("Mã Cuốn Sách");
+    expect(screen.getByTestId("tblSachTraTre")).toHaveTextContent("101");
+    expect(screen.getByTestId("tblSachTraTre")).toHaveTextContent("102");
     expect(screen.getByTestId("tblSachTraTre")).toHaveTextContent("12/05/2026");
     expect(screen.getByTestId("tblSachTraTre")).toHaveTextContent(
       "Nhập Môn Công Nghệ Phần Mềm"
     );
+    const printSection = document.querySelector('[data-form-code="BM10.2"]');
+    expect(printSection).not.toBeNull();
+    expect(printSection?.textContent).not.toContain("Mã Cuốn Sách");
     expect(screen.getByTestId("butInBaoCao")).not.toBeDisabled();
     expect(screen.getByTestId("butXuatExcel")).not.toBeDisabled();
 

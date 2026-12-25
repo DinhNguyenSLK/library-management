@@ -221,7 +221,6 @@ export function BorrowsByGenreReportPage() {
           icon={<BarChart3 className="h-5 w-5" aria-hidden="true" />}
           title={rep.genreReportTitle}
           subtitle={rep.genreReportSubtitle}
-          badge="MH17 · BM10.1"
           actions={
             <>
               <Button
@@ -271,7 +270,7 @@ export function BorrowsByGenreReportPage() {
               noValidate
             >
               <div className="w-full space-y-1.5 sm:w-44">
-                <Label htmlFor="cboThang">{rep.monthLabel}</Label>
+                <Label htmlFor="cboThang" required>{rep.monthLabel}</Label>
                 <Select
                   id="cboThang"
                   data-testid="cboThang"
@@ -287,7 +286,7 @@ export function BorrowsByGenreReportPage() {
               </div>
 
               <div className="w-full space-y-1.5 sm:w-40">
-                <Label htmlFor="numNam">{rep.yearLabel}</Label>
+                <Label htmlFor="numNam" required>{rep.yearLabel}</Label>
                 <Input
                   id="numNam"
                   data-testid="numNam"

@@ -205,7 +205,9 @@ export function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
               <div className="space-y-1.5">
-                <Label htmlFor="txtTenDangNhap">{UI_STRINGS.login.usernameLabel}</Label>
+                <Label htmlFor="txtTenDangNhap" required>
+                  {UI_STRINGS.login.usernameLabel}
+                </Label>
                 <Input
                   ref={usernameRef}
                   id="txtTenDangNhap"
@@ -227,7 +229,9 @@ export function LoginPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="txtMatKhau">{UI_STRINGS.login.passwordLabel}</Label>
+                <Label htmlFor="txtMatKhau" required>
+                  {UI_STRINGS.login.passwordLabel}
+                </Label>
                 <div className="relative">
                   <Input
                     ref={passwordRef}

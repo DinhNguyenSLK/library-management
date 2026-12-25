@@ -163,7 +163,6 @@ export function ChangePasswordPage() {
         icon={<KeyRound className="h-5 w-5" aria-hidden="true" />}
         title={UI_STRINGS.changePassword.pageTitle}
         subtitle={UI_STRINGS.changePassword.subtitle}
-        badge="MH03 · BM12"
       />
 
       <Card>
@@ -193,7 +192,7 @@ export function ChangePasswordPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="space-y-2">
-              <Label htmlFor="txtMatKhauCu">
+              <Label htmlFor="txtMatKhauCu" required>
                 {UI_STRINGS.changePassword.oldPasswordLabel}
               </Label>
               <div className="relative">
@@ -234,7 +233,7 @@ export function ChangePasswordPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="txtMatKhauMoi">
+              <Label htmlFor="txtMatKhauMoi" required>
                 {UI_STRINGS.changePassword.newPasswordLabel}
               </Label>
               <div className="relative">
@@ -276,7 +275,7 @@ export function ChangePasswordPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="txtXacNhanMatKhauMoi">
+              <Label htmlFor="txtXacNhanMatKhauMoi" required>
                 {UI_STRINGS.changePassword.confirmPasswordLabel}
               </Label>
               <div className="relative">

@@ -181,7 +181,6 @@ export function OverdueBooksReportPage() {
           icon={<CalendarClock className="h-5 w-5" aria-hidden="true" />}
           title={rep.overdueReportTitle}
           subtitle={rep.overdueReportSubtitle}
-          badge="MH18 · BM10.2"
           actions={
             <>
               <Button
@@ -231,7 +230,7 @@ export function OverdueBooksReportPage() {
               noValidate
             >
               <div className="w-full space-y-1.5 sm:w-56">
-                <Label htmlFor="dtpNgayBaoCao">{rep.reportDateInputLabel}</Label>
+                <Label htmlFor="dtpNgayBaoCao" required>{rep.reportDateInputLabel}</Label>
                 <DatePickerVN
                   id="dtpNgayBaoCao"
                   data-testid="dtpNgayBaoCao"
@@ -301,6 +300,7 @@ export function OverdueBooksReportPage() {
                   <TableHead className="w-16 text-center">
                     {UI_STRINGS.common.stt}
                   </TableHead>
+                  <TableHead className="w-32">{rep.colCopyId}</TableHead>
                   <TableHead>{rep.colBookTitle}</TableHead>
                   <TableHead className="w-40 text-center">
                     {rep.colBorrowDate}
@@ -313,19 +313,19 @@ export function OverdueBooksReportPage() {
               <TableBody>
                 {isLoadingReport ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="py-8 text-center text-slate-500">
+                    <TableCell colSpan={5} className="py-8 text-center text-slate-500">
                       {UI_STRINGS.app.loading}
                     </TableCell>
                   </TableRow>
                 ) : !report ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="py-8 text-center text-slate-500">
+                    <TableCell colSpan={5} className="py-8 text-center text-slate-500">
                       {rep.noReportDataYet}
                     </TableCell>
                   </TableRow>
                 ) : report.items.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="py-8 text-center text-slate-500">
+                    <TableCell colSpan={5} className="py-8 text-center text-slate-500">
                       {rep.noOverdueBooksMessage}
                     </TableCell>
                   </TableRow>
@@ -334,6 +334,9 @@ export function OverdueBooksReportPage() {
                     <TableRow key={`${item.copy_id}-${item.borrow_date}-${idx}`}>
                       <TableCell className="text-center tabular-nums text-slate-500">
                         {idx + 1}
+                      </TableCell>
+                      <TableCell className="font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                        {item.copy_id}
                       </TableCell>
                       <TableCell className="font-medium text-slate-900">
                         {item.title}

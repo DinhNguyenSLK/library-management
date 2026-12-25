@@ -295,7 +295,7 @@ describe("Phase 1 UI screens (MH01–MH03)", () => {
       expect(screen.getByTestId("lblNguoiDung")).toHaveTextContent("Nhân viên mới");
     });
 
-    // 0-permission user sees only Home nav button, zero module nav groups, and zero shortcuts notice.
+    // 0-permission user sees only Home nav button, zero module nav groups, hides KPIs/chart, and prompts contacting Admin.
     expect(screen.getByTestId("mnuTrangChu")).toBeInTheDocument();
     expect(screen.queryByTestId("mnuQuanLyDocGia")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mnuQuanLySach")).not.toBeInTheDocument();
@@ -303,12 +303,13 @@ describe("Phase 1 UI screens (MH01–MH03)", () => {
     expect(screen.queryByTestId("mnuBaoCao")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mnuQuiDinh")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mnuTaiKhoanPhanQuyen")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("lblThongKeNhanh")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("kpiTotalReaders")).not.toBeInTheDocument();
     expect(screen.queryByTestId("butLoiTatMuonSach")).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Tài khoản hiện tại không có lối tắt nghiệp vụ nào được cấp quyền."
-      )
-    ).toBeInTheDocument();
+    expect(dashboardApi.getDashboardSummaryApi).not.toHaveBeenCalled();
+    expect(screen.getByTestId("cardChuaPhanQuyen")).toHaveTextContent(
+      "Tài khoản hiện tại chưa được cấp quyền sử dụng chức năng nghiệp vụ nào. Vui lòng liên hệ Quản trị viên để được phân quyền."
+    );
 
     // Open user menu -> click logout -> confirm modal -> calls logoutApi and redirects to /login.
     const userMenuTrigger = screen.getByTestId("lblNguoiDung");
