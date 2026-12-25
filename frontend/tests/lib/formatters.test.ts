@@ -4,6 +4,7 @@ import {
   addMonthsClamped,
   calculateCompletedAge,
   calculateCompensationVnd,
+  computeRoundedPercentages,
   diffDaysIso,
   formatCompensationRatePercent,
   formatCurrencyVND,
@@ -106,5 +107,10 @@ describe("Vietnamese formatters", () => {
     expect(formatCompensationRatePercent(1.25)).toBe("125%");
     expect(formatCompensationRatePercent(0)).toBe("0%");
     expect(formatCompensationRatePercent(null)).toBe("—");
+
+    // Largest-remainder rounded percentages always sum to 100 when total > 0.
+    expect(computeRoundedPercentages([39, 1, 0])).toEqual([98, 2, 0]);
+    expect(computeRoundedPercentages([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(computeRoundedPercentages([0, 0, 0])).toEqual([0, 0, 0]);
   });
 });

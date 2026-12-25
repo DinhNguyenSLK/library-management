@@ -10,6 +10,16 @@ export const UI_STRINGS = {
     loading: "Đang tải dữ liệu...",
     backToHome: "Quay về trang chủ",
   },
+  toast: {
+    regionAria: "Thông báo hệ thống",
+    dismissAria: "Đóng thông báo",
+    titles: {
+      success: "Thành công",
+      error: "Có lỗi xảy ra",
+      warning: "Cảnh báo",
+      info: "Thông báo",
+    },
+  },
   errors: {
     sessionExpired: "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại",
     forbidden: "Bạn không có quyền thực hiện chức năng này",
@@ -66,8 +76,8 @@ export const UI_STRINGS = {
     reportsGroup: "Báo cáo thống kê",
     reportsBorrowsByGenre: "Báo cáo mượn sách theo thể loại",
     reportsOverdueBooks: "Báo cáo sách trả trễ",
-    settingsGroup: "Qui định & Danh mục",
-    settingsParameters: "Thay đổi tham số qui định",
+    settingsGroup: "Quy định & Danh mục",
+    settingsParameters: "Thay đổi tham số quy định",
     settingsReaderTypes: "Quản lý loại độc giả",
     settingsGenres: "Quản lý thể loại",
     settingsAuthors: "Quản lý tác giả",
@@ -109,6 +119,9 @@ export const UI_STRINGS = {
     kpiBorrowedHint: "Bản sách đang lưu hành ngoài quầy",
     shortcutsTitle: "Lối tắt nghiệp vụ",
     noShortcutsNote: "Tài khoản hiện tại không có lối tắt nghiệp vụ nào được cấp quyền.",
+    noPermissionsTitle: "Tài khoản chưa được phân quyền",
+    noPermissionsNote:
+      "Tài khoản hiện tại chưa được cấp quyền sử dụng chức năng nghiệp vụ nào. Vui lòng liên hệ Quản trị viên để được phân quyền.",
     kpi: {
       totalReaders: "Tổng số độc giả",
       circulatingCopies: "Sách đang lưu hành",
@@ -117,13 +130,13 @@ export const UI_STRINGS = {
     },
     shortcuts: {
       borrowBook: "Cho mượn sách",
-      borrowBookDesc: "Lập phiếu mượn sách (BM6)",
+      borrowBookDesc: "Lập phiếu mượn sách cho độc giả",
       returnBook: "Nhận trả sách",
-      returnBookDesc: "Lập phiếu trả sách & xử lý phạt (BM7)",
+      returnBookDesc: "Lập phiếu trả sách và xử lý phạt",
       searchBooks: "Tra cứu sách",
-      searchBooksDesc: "Kiểm tra tình trạng từng cuốn sách (BM5)",
+      searchBooksDesc: "Kiểm tra tình trạng từng cuốn sách",
       searchReaders: "Tra cứu độc giả",
-      searchReadersDesc: "Tra cứu, cập nhật thẻ độc giả (BM3)",
+      searchReadersDesc: "Tra cứu, cập nhật thẻ độc giả",
     },
   },
   changePassword: {
@@ -204,7 +217,7 @@ export const UI_STRINGS = {
   readers: {
     // MH04 — Search Readers (BM3)
     searchTitle: "Tra cứu độc giả",
-    searchSubtitle: "Tra cứu danh sách độc giả theo nhiều tiêu chí kết hợp và in biểu mẫu BM3",
+    searchSubtitle: "Tra cứu danh sách độc giả theo nhiều tiêu chí kết hợp và in danh sách",
     filterReaderIdLabel: "Mã độc giả",
     filterReaderIdPlaceholder: "Nhập mã độc giả...",
     filterFullNameLabel: "Họ và tên",
@@ -220,6 +233,21 @@ export const UI_STRINGS = {
     printListButton: "In danh sách",
     renewButton: "Gia hạn",
     collectFineButton: "Thu phạt",
+    viewDetailButton: "Xem",
+    readerDetailModalTitle: (id: number) => `Chi tiết độc giả #${id}`,
+    readerDetailModalDescription:
+      "Thông tin hồ sơ thẻ độc giả và thống kê giao dịch phát sinh.",
+    readerTxSummaryTitle: "Thống kê giao dịch đã phát sinh",
+    readerActiveLoansTitle: (count: string) => `Sách đang mượn (${count} cuốn)`,
+    readerActiveLoansEmpty: "Độc giả hiện không mượn cuốn sách nào.",
+    colActiveLoanCopyId: "Mã Cuốn Sách",
+    colActiveLoanTitle: "Tên Sách",
+    colActiveLoanBorrowDate: "Ngày Mượn",
+    colActiveLoanDueDate: "Hạn Trả",
+    colActiveLoanStatus: "Tình Trạng",
+    activeLoanOnTimeBadge: "Trong hạn trả",
+    activeLoanOverdueBadge: (days: string) => `Quá hạn ${days} ngày`,
+    reprintCardButton: "In lại thẻ độc giả",
     noDebtTooltip: "Độc giả hiện không có nợ tiền phạt",
     noMatchMessage: "Không tìm thấy độc giả phù hợp",
     searchCountSummary: (count: string) => `Tìm thấy ${count} độc giả`,
@@ -232,7 +260,7 @@ export const UI_STRINGS = {
 
     // MH05 — Create Reader Card (BM1, "QĐ1")
     createTitle: "Lập thẻ độc giả",
-    createSubtitle: "Nhập thông tin thẻ độc giả theo biểu mẫu BM1 và qui định QĐ1",
+    createSubtitle: "Nhập thông tin để cấp thẻ độc giả mới theo quy định hiện hành",
     readerIdLabel: "Mã độc giả",
     fullNameLabel: "Họ và tên",
     readerFullNameLabel: "Họ tên độc giả",
@@ -267,28 +295,28 @@ export const UI_STRINGS = {
 
     // MH06 — Edit Reader Info ("QĐ1")
     editTitle: "Sửa thông tin độc giả",
-    editSubtitle: "Chỉnh sửa thông tin cá nhân độc giả tuân thủ qui định QĐ1 (giữ cố định Mã độc giả và Ngày lập thẻ)",
+    editSubtitle: "Chỉnh sửa thông tin cá nhân độc giả (giữ cố định Mã độc giả và Ngày lập thẻ)",
     noChangeMessage: "Không có thay đổi nào để lưu",
     updateSuccessMessage: "Cập nhật thông tin độc giả thành công",
     notFoundMessage: "Không tìm thấy độc giả",
 
     // MH07 — Delete Reader (ON DELETE RESTRICT)
     deleteTitle: "Xóa độc giả",
-    deleteSubtitle: "Xác nhận xóa hẳn độc giả chưa phát sinh giao dịch khỏi bảng DOCGIA (ON DELETE RESTRICT)",
+    deleteSubtitle: "Xác nhận xóa vĩnh viễn độc giả chưa phát sinh giao dịch khỏi hệ thống",
     deleteSuccessMessage: "Xóa độc giả thành công",
     goneMessage: "Độc giả không còn tồn tại",
     deleteWarningPermanent:
       "Cảnh báo: Thao tác xóa này là vĩnh viễn và không thể hoàn tác. Độc giả này hiện chưa phát sinh giao dịch nào trong hệ thống.",
     deleteBlockedMessage:
-      "Không thể xóa độc giả đã phát sinh giao dịch trong hệ thống (ràng buộc khóa ngoại ON DELETE RESTRICT trên PHIEUGIAHAN, PHIEUMUON, PHIEUTRA, PHIEUTHU).",
-    txRenewalsLabel: "Phiếu gia hạn (PHIEUGIAHAN)",
-    txBorrowsLabel: "Phiếu mượn (PHIEUMUON)",
-    txReturnsLabel: "Phiếu trả (PHIEUTRA)",
-    txFinesLabel: "Phiếu thu phạt (PHIEUTHU)",
+      "Không thể xóa độc giả đã phát sinh giao dịch trong hệ thống (gia hạn, mượn, trả hoặc thu phạt).",
+    txRenewalsLabel: "Phiếu gia hạn",
+    txBorrowsLabel: "Phiếu mượn",
+    txReturnsLabel: "Phiếu trả",
+    txFinesLabel: "Phiếu thu phạt",
 
     // MH08 — Renew Reader Card (BM2, "QĐ2")
     renewTitle: "Gia hạn thẻ độc giả",
-    renewSubtitle: "Lập phiếu gia hạn thẻ theo biểu mẫu BM2 và qui định QĐ2",
+    renewSubtitle: "Lập phiếu gia hạn thời hạn sử dụng thẻ cho độc giả",
     lookupLabel: "Tìm độc giả (Mã độc giả hoặc Họ tên)",
     lookupPlaceholder: "Nhập mã độc giả hoặc họ tên để lọc gợi ý...",
     lookupButton: "Tìm độc giả",
@@ -312,15 +340,23 @@ export const UI_STRINGS = {
     earlyRenewDaysUnit: "ngày",
     earlyRenewConfirmButton: "Xác nhận gia hạn",
     earlyRenewCancelButton: "Hủy gia hạn",
+    renewalHistorySectionTitle: "Lịch sử gia hạn thẻ độc giả",
+    renewalHistoryEmpty: "Chưa có phiếu gia hạn thẻ nào trong hệ thống.",
+    colRenewalSlipId: "Mã Phiếu Gia Hạn",
+    viewRenewalDetailButton: "Xem chi tiết",
+    renewalDetailModalTitle: (id: number) => `Chi tiết phiếu gia hạn #${id}`,
+    renewalDetailModalDescription:
+      "Thông tin chi tiết phiếu gia hạn thẻ độc giả đã lưu.",
+    reprintRenewalButton: "In lại phiếu gia hạn",
 
     // Validation & Policy Hints
     policyHintCreate: (minAge: number, maxAge: number, months: number) =>
-      `Qui định QĐ1 hiện hành: Độ tuổi từ ${minAge} đến ${maxAge} tuổi; thời hạn thẻ ${months} tháng.`,
+      `Quy định hiện hành: Độ tuổi từ ${minAge} đến ${maxAge} tuổi; thời hạn thẻ ${months} tháng.`,
     policyHintRenew: (minAge: number, maxAge: number, months: number) =>
-      `Qui định QĐ2 hiện hành: Độ tuổi tại ngày gia hạn từ ${minAge} đến ${maxAge} tuổi; mỗi lần gia hạn thêm ${months} tháng tính từ ngày gia hạn.`,
+      `Quy định hiện hành: Độ tuổi tại ngày gia hạn từ ${minAge} đến ${maxAge} tuổi; mỗi lần gia hạn thêm ${months} tháng tính từ ngày gia hạn.`,
     errors: {
       readerIdInvalid:
-        "Mã độc giả phải là số nguyên dương trong miền INTEGER (1 đến 2.147.483.647)",
+        "Mã độc giả phải là số nguyên dương hợp lệ",
       fullNameFilterTooLong: "Từ khóa họ tên không được vượt quá 100 ký tự",
       fullNameInvalid: "Họ và tên không được để trống và tối đa 100 ký tự",
       readerTypeRequired: "Vui lòng chọn loại độc giả",
@@ -349,7 +385,7 @@ export const UI_STRINGS = {
     // MH09 — Search Books (BM5, YC5)
     searchTitle: "Tra cứu sách",
     searchSubtitle:
-      "Tra cứu danh sách các cuốn sách vật lý theo 5 tiêu chí kết hợp và in biểu mẫu BM5",
+      "Tra cứu danh sách các cuốn sách theo nhiều tiêu chí kết hợp và in danh sách",
     filterCopyIdLabel: "Mã cuốn sách",
     filterCopyIdPlaceholder: "Nhập mã cuốn sách...",
     filterTitleLabel: "Tên sách",
@@ -362,8 +398,22 @@ export const UI_STRINGS = {
     createReceiptButton: "Lập phiếu nhập",
     printListButton: "In danh sách",
     retireActionButton: "Ngừng lưu hành",
+    viewCopyDetailButton: "Xem chi tiết",
+    copyDetailModalTitle: (copyId: number) => `Chi tiết cuốn sách #${copyId}`,
+    copyDetailModalDescription:
+      "Thông tin đầy đủ về đầu sách, ấn bản, ngày nhập kho và tình trạng lưu hành hiện tại.",
+    copyEditionIdLabel: "Mã ấn bản",
+    copyLastReturnDateLabel: "Ngày trả gần nhất",
+    copyNeverReturnedPlaceholder: "Chưa từng trả",
+    copyActiveLoanSectionTitle: "Thông tin đang mượn",
+    copyActiveLoanReaderLabel: "Độc giả đang mượn",
+    copyActiveLoanSlipIdLabel: "Mã phiếu mượn",
+    copyActiveLoanBorrowDateLabel: "Ngày mượn",
+    copyActiveLoanDueDateLabel: "Hạn trả",
+    copyActiveLoanOnTimeBadge: "Trong hạn trả",
+    copyActiveLoanOverdueBadge: (days: string) => `Quá hạn ${days} ngày`,
     borrowedRetireTooltip:
-      "Sách đang được mượn — vui lòng xử lý mất/hư hỏng qua Lập phiếu trả sách (MH14)",
+      "Sách đang được mượn — vui lòng xử lý mất/hư hỏng tại mục Lập phiếu trả sách",
     noMatchMessage: "Không tìm thấy sách phù hợp",
     searchCountSummary: (count: string) => `Tìm thấy ${count} cuốn sách`,
     colCopyId: "Mã Cuốn Sách",
@@ -376,7 +426,7 @@ export const UI_STRINGS = {
     // MH10 — Retire Damaged Book in Stock ("QĐ9" without PHIEUXULY)
     retireTitle: "Ghi nhận sách ngừng lưu hành trong kho",
     retireSubtitle:
-      "Xử lý sách hư hỏng trong kho không do độc giả: chuyển trạng thái trực tiếp sang Ngừng lưu hành mà không lập phiếu xử lý (PHIEUXULY)",
+      "Xử lý sách hư hỏng trong kho không do độc giả: chuyển trạng thái trực tiếp sang Ngừng lưu hành mà không lập phiếu bồi thường",
     copyIdLabel: "Mã cuốn sách",
     titleNameLabel: "Tên đầu sách",
     genreAndAuthorsLabel: "Thể loại & Tác giả",
@@ -387,9 +437,9 @@ export const UI_STRINGS = {
     priceShortLabel: "Trị giá",
     receiptDateShortLabel: "Ngày nhập",
     retireWarningAllowed:
-      "Cảnh báo: Sau khi xác nhận, cuốn sách sẽ chuyển trực tiếp sang trạng thái \"Ngừng lưu hành\" (không thể cho mượn theo QĐ6). Vì sách hư hỏng trong kho không do độc giả, hệ thống KHÔNG lập phiếu xử lý bồi thường (PHIEUXULY) theo QĐ9.",
+      "Cảnh báo: Sau khi xác nhận, cuốn sách sẽ chuyển trực tiếp sang trạng thái \"Ngừng lưu hành\" và không thể cho mượn. Vì sách hư hỏng trong kho không do độc giả, hệ thống sẽ không lập phiếu xử lý bồi thường.",
     retireBlockedBorrowed:
-      "Không thể chuyển ngừng lưu hành trong kho vì cuốn sách hiện đang ở trạng thái \"Đang được mượn\". Vui lòng xử lý mất/hư hỏng qua màn hình Lập phiếu trả sách (MH14).",
+      "Không thể chuyển ngừng lưu hành trong kho vì cuốn sách hiện đang ở trạng thái \"Đang được mượn\". Vui lòng xử lý mất/hư hỏng tại mục Lập phiếu trả sách.",
     retireBlockedAlreadyRetired:
       "Cuốn sách này đã ở trạng thái \"Ngừng lưu hành\" và không thể thực hiện thao tác thêm lần nữa.",
     confirmRetireButton: "Xác nhận ngừng lưu hành",
@@ -401,7 +451,7 @@ export const UI_STRINGS = {
     // MH11 — Add Book Title (BM4 title part, "QĐ4", YC4)
     addTitlePageTitle: "Thêm mới đầu sách",
     addTitlePageSubtitle:
-      "Khai báo đầu sách mới (Tên đầu sách, Thể loại, tập Tác giả) tuân thủ qui định QĐ4 và chống trùng đầu sách",
+      "Khai báo đầu sách mới (Tên đầu sách, Thể loại, Tác giả) và kiểm tra trùng lặp",
     bookTitleIdLabel: "Mã đầu sách",
     bookTitleInputLabel: "Tên đầu sách",
     bookTitleInputPlaceholder: "Nhập tên đầu sách mới (tối đa 200 ký tự)",
@@ -427,9 +477,9 @@ export const UI_STRINGS = {
     authorAlreadyAddedError: "Tác giả đã tồn tại trong danh sách",
     editTitleModalTitle: "Sửa thông tin đầu sách",
     editTitleModalDescription:
-      "Chỉnh sửa tên đầu sách, thể loại hoặc danh sách tác giả trong bảng DAUSACH.",
+      "Chỉnh sửa tên đầu sách, thể loại hoặc danh sách tác giả.",
     editTitleGenreLockedHint:
-      "Đầu sách đã phát sinh lượt mượn nên không thể đổi thể loại (để bảo toàn số liệu thống kê BM10.1).",
+      "Đầu sách đã phát sinh lượt mượn nên không thể đổi thể loại (để bảo toàn số liệu thống kê theo thể loại).",
     editTitleNoChange: "Không có thay đổi nào để lưu",
     editTitleSuccessMessage: (id: number) =>
       `Cập nhật đầu sách thành công (Mã đầu sách: ${id})`,
@@ -444,9 +494,9 @@ export const UI_STRINGS = {
     // MH12 — Create Book Receipt (BM4 receipt part, "QĐ4", Formula 2.3, YC4)
     createReceiptPageTitle: "Lập phiếu nhập sách",
     createReceiptPageSubtitle:
-      "Tiếp nhận ấn bản sách mới theo biểu mẫu BM4, kiểm tra khoảng cách năm xuất bản (QĐ4) và tự động sinh mã cuốn sách",
+      "Tiếp nhận ấn bản sách mới, kiểm tra khoảng cách năm xuất bản và tự động cấp mã cuốn sách",
     receiptPolicyHint: (maxGap: number) =>
-      `Qui định QĐ4 hiện hành: Chỉ nhận các sách có Năm xuất bản không lớn hơn Năm nhập và xuất bản trong vòng ${maxGap} năm (Năm nhập − Năm xuất bản ≤ ${maxGap}).`,
+      `Quy định hiện hành: Chỉ nhận các sách có Năm xuất bản không lớn hơn Năm nhập và xuất bản trong vòng ${maxGap} năm (Năm nhập − Năm xuất bản ≤ ${maxGap}).`,
     receiptIdLabel: "Mã phiếu nhập",
     receiptDateLabel: "Ngày nhập sách",
     lineEntrySectionTitle: "Thêm dòng ấn bản vào phiếu nhập",
@@ -481,7 +531,7 @@ export const UI_STRINGS = {
     bm4ColCopyIds: "DS Mã Cuốn Sách",
     bm4TotalCopiesLabel: "Tổng số cuốn sách nhập",
     draftRestoredNotice: "Đã khôi phục các dòng phiếu nhập đang soạn dở.",
-    violatingRowBadge: "Vi phạm QĐ4",
+    violatingRowBadge: "Vi phạm năm xuất bản",
     receiptHistorySectionTitle: "Lịch sử phiếu nhập sách",
     receiptHistoryEmpty: "Chưa có phiếu nhập sách nào trong hệ thống.",
     colReceiptId: "Mã Phiếu Nhập",
@@ -492,12 +542,12 @@ export const UI_STRINGS = {
     viewReceiptDetailButton: "Xem chi tiết",
     receiptDetailModalTitle: (id: number) => `Chi tiết phiếu nhập sách #${id}`,
     receiptDetailModalDescription:
-      "Thông tin chi tiết các ấn bản, mã sách và danh sách mã cuốn sách đã cấp theo biểu mẫu BM4.",
-    reprintReceiptButton: "In lại BM4",
+      "Thông tin chi tiết các ấn bản, mã sách và danh sách mã cuốn sách đã cấp.",
+    reprintReceiptButton: "In lại phiếu nhập",
 
     errors: {
       copyIdInvalid:
-        "Mã cuốn sách phải là số nguyên dương trong miền INTEGER (1 đến 2.147.483.647)",
+        "Mã cuốn sách phải là số nguyên dương hợp lệ",
       titleFilterTooLong: "Từ khóa tên sách không được vượt quá 200 ký tự",
       bookTitleInvalid: "Tên đầu sách không được để trống và tối đa 200 ký tự",
       genreRequired: "Vui lòng chọn thể loại cho đầu sách",
@@ -518,7 +568,7 @@ export const UI_STRINGS = {
         "Tổ hợp ấn bản (Đầu sách, Nhà xuất bản, Năm xuất bản, Trị giá) đã tồn tại trên phiếu nhập này",
       receiptLinesRequired: "Phiếu nhập phải có ít nhất một dòng ấn bản",
       receiptHasInvalidRows:
-        "Ngày nhập vừa thay đổi khiến một số dòng trong bảng vi phạm qui định năm xuất bản (QĐ4). Vui lòng xóa dòng vi phạm hoặc điều chỉnh lại ngày nhập.",
+        "Ngày nhập vừa thay đổi khiến một số dòng trong bảng vi phạm quy định năm xuất bản. Vui lòng xóa dòng vi phạm hoặc điều chỉnh lại ngày nhập.",
     },
   },
   circulation: {
@@ -534,16 +584,16 @@ export const UI_STRINGS = {
     // MH13 — Create Borrow Slip (BM6, "QĐ6")
     borrowTitle: "Lập phiếu mượn sách",
     borrowSubtitle:
-      "Lập phiếu mượn sách theo biểu mẫu BM6, tự động kiểm tra đủ 4 điều kiện QĐ6 và tính hạn trả",
+      "Lập phiếu mượn sách, tự động kiểm tra điều kiện mượn và tính hạn trả",
     borrowPolicyHint: (maxBooks: number, maxDays: number) =>
-      `Qui định QĐ6 hiện hành: Thẻ còn hạn, không có sách quá hạn, sách ở trạng thái "Có thể mượn"; mỗi độc giả mượn tối đa ${maxBooks} quyển trong ${maxDays} ngày.`,
+      `Quy định hiện hành: Thẻ còn hạn, không có sách quá hạn, sách ở trạng thái "Có thể mượn"; mỗi độc giả mượn tối đa ${maxBooks} quyển trong ${maxDays} ngày.`,
     borrowSlipIdLabel: "Mã phiếu mượn",
     borrowDateLabel: "Ngày mượn",
     dueDateLabel: "Hạn trả",
     readerStatusLabel: "Tình trạng mượn của độc giả",
     readerExpiryShort: "Hạn thẻ",
     readerQuotaShort: "Sách mượn",
-    readerEligibleBadge: "Đủ điều kiện QĐ6",
+    readerEligibleBadge: "Đủ điều kiện mượn",
     readerExpiredBadge: "Thẻ hết hạn",
     readerOverdueBadge: "Có sách quá hạn",
     readerQuotaFullBadge: "Đã đủ hạn mức",
@@ -553,7 +603,7 @@ export const UI_STRINGS = {
     copyAlreadyQueuedBadge: "Đã chọn",
     addBookButton: "Thêm sách",
     addingBookButton: "Đang tra cứu...",
-    borrowTableTitle: "Danh sách sách mượn trên phiếu (BM6)",
+    borrowTableTitle: "Danh sách sách mượn trên phiếu",
     borrowTableEmpty:
       "Chưa có cuốn sách nào trên phiếu. Nhập mã cuốn sách ở trên để thêm vào phiếu mượn.",
     removeBorrowRowButton: "Xóa",
@@ -564,13 +614,26 @@ export const UI_STRINGS = {
       `Lập phiếu mượn sách thành công (Mã phiếu mượn: ${slipId}, Hạn trả: ${dueVN})`,
     borrowViolatingRowBadge: "Vi phạm ngày mượn",
     bm6PrintTitle: "Phiếu Mượn Sách",
+    viewSlipDetailButton: "Xem chi tiết",
+    borrowHistorySectionTitle: "Lịch sử phiếu mượn sách",
+    borrowHistoryEmpty: "Chưa có phiếu mượn sách nào trong hệ thống.",
+    colBorrowSlipId: "Mã Phiếu Mượn",
+    colBorrowProgress: "Tình Trạng Trả",
+    borrowProgressRatio: (returned: number, total: number) =>
+      `Đã trả ${returned}/${total}`,
+    borrowCopyReturnedBadge: "Đã trả",
+    borrowCopyBorrowingBadge: "Đang mượn",
+    borrowDetailModalTitle: (id: number) => `Chi tiết phiếu mượn sách #${id}`,
+    borrowDetailModalDescription:
+      "Thông tin chi tiết phiếu mượn sách và tình trạng trả từng cuốn sách.",
+    reprintBorrowButton: "In lại phiếu mượn",
 
     // MH14 — Create Return Slip (BM7, "QĐ7", "QĐ9")
     returnTitle: "Lập phiếu trả sách",
     returnSubtitle:
-      "Nhận trả sách theo biểu mẫu BM7, tự động tính tiền phạt trả trễ (QĐ7) và bồi thường mất/hư hỏng (QĐ9)",
+      "Nhận trả sách, tự động tính tiền phạt trả trễ và tiền bồi thường sách mất/hư hỏng",
     returnPolicyHint: (dailyFineVN: string, compRatePercent: string) =>
-      `Qui định QĐ7 & QĐ9 hiện hành: Mức phạt trả trễ ${dailyFineVN}/ngày; tỉ lệ bồi thường sách mất/hư hỏng ${compRatePercent} trị giá sách.`,
+      `Quy định hiện hành: Mức phạt trả trễ ${dailyFineVN}/ngày; tỉ lệ bồi thường sách mất/hư hỏng ${compRatePercent} trị giá sách.`,
     returnSlipIdLabel: "Mã phiếu trả",
     returnDateLabel: "Ngày trả",
     currentDebtLabel: "Tổng nợ hiện tại",
@@ -586,26 +649,37 @@ export const UI_STRINGS = {
     colReturnCondition: "Tình Trạng",
     colLateFine: "Tiền Phạt",
     colCompensation: "Tiền Bồi Thường",
-    bm9DetailButton: "Chi tiết BM9",
-    yc9RequiredTooltip: "Cần quyền Yêu cầu 9 (Xử lý sách mất, hư hỏng) để chọn Mất/Hư hỏng",
+    colLossRecordAction: "Phiếu xử lý",
+    bm9DetailButton: "Phiếu ghi nhận",
+    yc9RequiredTooltip: "Cần quyền \"Xử lý sách mất, hư hỏng\" để chọn Mất/Hư hỏng",
     submitReturnButton: "Lập phiếu trả",
     submittingReturnButton: "Đang lưu phiếu...",
     printReturnButton: "In phiếu trả",
     goToFineButton: "Chuyển thu phạt",
     returnSuccessMessage: (slipId: number, lossIds: number[]) =>
       lossIds.length > 0
-        ? `Nhận trả sách thành công (Mã phiếu trả: ${slipId}, đã lập ${lossIds.length} phiếu xử lý BM9: #${lossIds.join(", #")})`
+        ? `Nhận trả sách thành công (Mã phiếu trả: ${slipId}, đã lập ${lossIds.length} phiếu ghi nhận mất/hư hỏng: #${lossIds.join(", #")})`
         : `Nhận trả sách thành công (Mã phiếu trả: ${slipId})`,
     bm7PrintTitle: "Phiếu Trả Sách",
+    returnHistorySectionTitle: "Lịch sử phiếu trả sách",
+    returnHistoryEmpty: "Chưa có phiếu trả sách nào trong hệ thống.",
+    colReturnSlipId: "Mã Phiếu Trả",
+    colReturnCount: "Số Sách Trả",
+    colLossDamageCount: "Mất / Hư Hỏng",
+    returnDetailModalTitle: (id: number) => `Chi tiết phiếu trả sách #${id}`,
+    returnDetailModalDescription:
+      "Thông tin chi tiết phiếu trả sách, tiền phạt trả trễ và tiền bồi thường.",
+    reprintReturnButton: "In lại phiếu trả",
+    openLossRecordButton: "Xem phiếu",
     bm7TotalDebtLabel: "Tổng nợ",
 
     // MH15 — Lost / Damaged Book Record Form (BM9, "QĐ9")
     lossFormTitle: "Phiếu ghi nhận sách mất, hư hỏng",
     lossFormSubtitle:
-      "Xem, xác nhận phân loại (Mất / Hư hỏng) và in Phiếu ghi nhận sách mất, hư hỏng đúng 9 trường biểu mẫu BM9",
+      "Xem, xác nhận tình trạng (Mất / Hư hỏng) và in phiếu ghi nhận bồi thường",
     lossRecordIdLabel: "Mã phiếu xử lý",
     lossRecordPendingLabel: "(Chờ lưu cùng phiếu trả)",
-    lossModeDraftBadge: "Chưa lưu — Chờ lưu cùng BM7",
+    lossModeDraftBadge: "Chưa lưu — Chờ lưu cùng phiếu trả",
     lossModeSavedBadge: "Đã lưu — Chứng từ lịch sử",
     lossBookConditionLabel: "Tình trạng sách (Mất / Hư hỏng)",
     lossBookPriceLabel: "Trị giá",
@@ -613,17 +687,17 @@ export const UI_STRINGS = {
     lossCompAmountLabel: "Tiền bồi thường",
     lossNewDebtLabel: "Tổng nợ mới",
     lossDraftNotice:
-      "Phiếu xử lý này sẽ được lưu đồng thời với Phiếu trả sách (BM7) trong cùng một giao dịch khi bạn bấm \"Lập phiếu trả\" tại màn hình MH14.",
+      "Phiếu xử lý này sẽ được lưu đồng thời với Phiếu trả sách trong cùng một giao dịch khi bạn bấm \"Lập phiếu trả\".",
     lossSavedNotice:
       "Chứng từ lịch sử đã lưu (trị giá, tỉ lệ bồi thường và tổng nợ mới được bảo toàn nguyên trạng theo thời điểm lập phiếu).",
-    lossConfirmButton: "Xác nhận BM9",
-    lossPrintButton: "In phiếu BM9",
+    lossConfirmButton: "Xác nhận",
+    lossPrintButton: "In phiếu ghi nhận",
     bm9PrintTitle: "Phiếu Ghi Nhận Sách Mất, Hư Hỏng",
 
     // MH16 — Create Fine Receipt (BM8, "QĐ8")
     fineTitle: "Lập phiếu thu tiền phạt",
     fineSubtitle:
-      "Lập phiếu thu tiền phạt theo biểu mẫu BM8 và qui định QĐ8 (0 < Số tiền thu ≤ Tổng nợ)",
+      "Thu tiền phạt nợ của độc giả (Số tiền thu phải lớn hơn 0 và không vượt quá Tổng nợ)",
     fineSlipIdLabel: "Mã phiếu thu",
     fineDateLabel: "Ngày thu",
     fineDebtBeforeLabel: "Tổng nợ",
@@ -637,6 +711,13 @@ export const UI_STRINGS = {
     printFineButton: "In phiếu thu",
     fineSuccessMessage: "Lập phiếu thu tiền phạt thành công",
     bm8PrintTitle: "Phiếu Thu Tiền Phạt",
+    fineHistorySectionTitle: "Lịch sử phiếu thu tiền phạt",
+    fineHistoryEmpty: "Chưa có phiếu thu tiền phạt nào trong hệ thống.",
+    colFineReceiptId: "Mã Phiếu Thu",
+    fineDetailModalTitle: (id: number) => `Chi tiết phiếu thu tiền phạt #${id}`,
+    fineDetailModalDescription:
+      "Thông tin chi tiết phiếu thu tiền phạt đã lưu.",
+    reprintFineButton: "In lại phiếu thu",
 
     errors: {
       // MH13
@@ -647,14 +728,14 @@ export const UI_STRINGS = {
       borrowCardExpired: (expiryVN: string) =>
         `Thẻ độc giả đã hết hạn tại ngày mượn (ngày hết hạn: ${expiryVN})`,
       borrowReaderOverdue: (count: number) =>
-        `Độc giả đang có ${count} cuốn sách quá hạn tại ngày mượn nên không thể mượn thêm theo QĐ6`,
+        `Độc giả đang có ${count} cuốn sách quá hạn tại ngày mượn nên không thể mượn thêm`,
       borrowQuotaReached: (maxBooks: number) =>
-        `Độc giả đã mượn đủ hạn mức tối đa ${maxBooks} quyển theo QĐ6`,
+        `Độc giả đã mượn đủ hạn mức tối đa ${maxBooks} quyển`,
       borrowCopyIdInvalid:
-        "Mã cuốn sách phải là số nguyên dương trong miền INTEGER (1 đến 2.147.483.647)",
+        "Mã cuốn sách phải là số nguyên dương hợp lệ",
       borrowCopyDuplicate: "Cuốn sách này đã có trong danh sách phiếu mượn",
       borrowCopyUnavailable: (copyId: number, statusText: string) =>
-        `Cuốn sách mã ${copyId} hiện đang ở trạng thái "${statusText}", không thể cho mượn theo QĐ6`,
+        `Cuốn sách mã ${copyId} hiện đang ở trạng thái "${statusText}", không thể cho mượn`,
       borrowDateBeforeReceipt: (copyId: number, receiptVN: string) =>
         `Ngày mượn không được trước ngày nhập (${receiptVN}) của cuốn sách mã ${copyId}`,
       borrowDateBeforeLastReturn: (copyId: number, returnVN: string) =>
@@ -673,7 +754,7 @@ export const UI_STRINGS = {
       // MH16
       fineAmountInvalid: "Số tiền thu phải là số nguyên dương lớn hơn 0 (đơn vị đồng)",
       fineAmountExceedsDebt: (debtVN: string) =>
-        `Vi phạm QĐ8: Số tiền thu không được vượt quá tổng nợ hiện tại (${debtVN})`,
+        `Số tiền thu không được vượt quá tổng nợ hiện tại (${debtVN})`,
       fineReaderRequired: "Vui lòng tìm và chọn một độc giả đang có nợ tiền phạt",
     },
   },
@@ -692,7 +773,7 @@ export const UI_STRINGS = {
     // MH17 — Borrowing Statistics by Genre (BM10.1, Formula 2.12)
     genreReportTitle: "Báo cáo thống kê tình hình mượn sách theo thể loại",
     genreReportSubtitle:
-      "Thống kê số lượt mượn và tỉ lệ phần trăm của tất cả các thể loại trong một Tháng / Năm theo biểu mẫu BM10.1",
+      "Thống kê số lượt mượn và tỉ lệ phần trăm của tất cả các thể loại trong một Tháng / Năm",
     monthLabel: "Tháng",
     yearLabel: "Năm",
     yearPlaceholder: "VD: 2026",
@@ -709,9 +790,10 @@ export const UI_STRINGS = {
     // MH18 — Overdue Books Report (BM10.2, Formula 2.13)
     overdueReportTitle: "Báo cáo thống kê sách trả trễ",
     overdueReportSubtitle:
-      "Thống kê danh sách các cuốn sách quá hạn trả tại một ngày báo cáo bất kỳ theo biểu mẫu BM10.2",
+      "Thống kê danh sách các cuốn sách quá hạn trả tại một ngày báo cáo bất kỳ",
     reportDateInputLabel: "Ngày báo cáo",
     reportDateHeaderLabel: "Ngày",
+    colCopyId: "Mã Cuốn Sách",
     colBookTitle: "Tên Sách",
     colBorrowDate: "Ngày Mượn",
     colOverdueDays: "Số Ngày Trả Trễ",
@@ -727,14 +809,14 @@ export const UI_STRINGS = {
     },
   },
   settingsParams: {
-    pageTitle: "Thay đổi tham số qui định",
-    subtitle: "Điều chỉnh 8 tham số qui định (QĐ1, QĐ4, QĐ6, QĐ7, QĐ9) trong bảng THAMSO",
+    pageTitle: "Thay đổi tham số quy định",
+    subtitle: "Điều chỉnh 8 tham số quy định vận hành của thư viện",
     forwardOnlyNotice:
-      "Lưu ý: Qui định mới chỉ áp dụng cho các nghiệp vụ phát sinh sau thời điểm thay đổi, không làm thay đổi dữ liệu phiếu cũ.",
-    sectionReader: "Qui định độc giả & thẻ (QĐ1)",
-    sectionBook: "Qui định tiếp nhận sách (QĐ4)",
-    sectionBorrow: "Qui định cho mượn sách (QĐ6)",
-    sectionFineComp: "Qui định phạt trả trễ & bồi thường (QĐ7, QĐ9)",
+      "Lưu ý: Quy định mới chỉ áp dụng cho các giao dịch phát sinh sau thời điểm thay đổi, không làm thay đổi dữ liệu phiếu cũ.",
+    sectionReader: "Quy định độc giả & thẻ",
+    sectionBook: "Quy định tiếp nhận sách",
+    sectionBorrow: "Quy định cho mượn sách",
+    sectionFineComp: "Quy định phạt trả trễ & bồi thường",
     minAgeLabel: "Tuổi tối thiểu",
     minAgeUnit: "tuổi",
     maxAgeLabel: "Tuổi tối đa",
@@ -755,9 +837,9 @@ export const UI_STRINGS = {
     savingButton: "Đang lưu...",
     resetButton: "Hủy thay đổi",
     noChangeMessage: "Không có thay đổi",
-    updateSuccessMessage: "Cập nhật qui định thành công",
+    updateSuccessMessage: "Cập nhật quy định thành công",
     errors: {
-      requiredAll: "Vui lòng nhập đầy đủ giá trị cho cả 8 tham số qui định",
+      requiredAll: "Vui lòng nhập đầy đủ giá trị cho cả 8 tham số quy định",
       minAgeInvalid: "Tuổi tối thiểu phải là số nguyên không âm và nhỏ hơn Tuổi tối đa",
       maxAgeInvalid: "Tuổi tối đa phải là số nguyên lớn hơn Tuổi tối thiểu",
       cardMonthsInvalid: "Thời hạn có giá trị của thẻ phải là số nguyên lớn hơn 0",
@@ -774,11 +856,11 @@ export const UI_STRINGS = {
     noChangeMessage: "Không có thay đổi",
     readerTypes: {
       listTitle: "Quản lý loại độc giả",
-      listSubtitle: "Quản lý danh mục loại độc giả trong bảng LOAIDOCGIA (QĐ1, QĐ11)",
+      listSubtitle: "Quản lý danh mục loại độc giả trong hệ thống",
       editTitle: "Sửa loại độc giả",
-      editSubtitle: "Đổi tên loại độc giả trong bảng LOAIDOCGIA",
+      editSubtitle: "Cập nhật tên loại độc giả",
       deleteTitle: "Xóa loại độc giả",
-      deleteSubtitle: "Xác nhận xóa hẳn loại độc giả chưa bị tham chiếu (ON DELETE RESTRICT)",
+      deleteSubtitle: "Xác nhận xóa vĩnh viễn loại độc giả chưa có độc giả sử dụng",
       addSectionTitle: "Thêm loại độc giả mới",
       newNameLabel: "Tên loại độc giả mới",
       newNamePlaceholder: "Nhập tên loại độc giả (tối đa 50 ký tự)",
@@ -795,18 +877,18 @@ export const UI_STRINGS = {
       gone: "Loại độc giả không còn tồn tại",
       nameInvalid: "Tên loại độc giả không được để trống và tối đa 50 ký tự",
       deleteBlocked:
-        "Không thể xóa loại độc giả đang được độc giả tham chiếu (ràng buộc khóa ngoại ON DELETE RESTRICT trên DOCGIA).",
+        "Không thể xóa loại độc giả đang được độc giả sử dụng trong hệ thống.",
       deleteWarning:
         "Cảnh báo: Thao tác xóa này là vĩnh viễn và không thể hoàn tác. Loại độc giả này hiện chưa có độc giả nào tham chiếu.",
       emptyList: "Chưa có loại độc giả nào trong danh mục.",
     },
     genres: {
       listTitle: "Quản lý thể loại",
-      listSubtitle: "Quản lý danh mục thể loại sách trong bảng THELOAI (QĐ4, QĐ11)",
+      listSubtitle: "Quản lý danh mục thể loại sách trong hệ thống",
       editTitle: "Sửa thể loại",
-      editSubtitle: "Đổi tên thể loại sách trong bảng THELOAI",
+      editSubtitle: "Cập nhật tên thể loại sách",
       deleteTitle: "Xóa thể loại",
-      deleteSubtitle: "Xác nhận xóa hẳn thể loại chưa bị đầu sách tham chiếu (ON DELETE RESTRICT)",
+      deleteSubtitle: "Xác nhận xóa vĩnh viễn thể loại chưa có đầu sách sử dụng",
       addSectionTitle: "Thêm thể loại mới",
       newNameLabel: "Tên thể loại mới",
       newNamePlaceholder: "Nhập tên thể loại (tối đa 50 ký tự)",
@@ -823,18 +905,18 @@ export const UI_STRINGS = {
       gone: "Thể loại không còn tồn tại",
       nameInvalid: "Tên thể loại không được để trống và tối đa 50 ký tự",
       deleteBlocked:
-        "Không thể xóa thể loại đang được đầu sách tham chiếu (ràng buộc khóa ngoại ON DELETE RESTRICT trên DAUSACH).",
+        "Không thể xóa thể loại đang được đầu sách sử dụng trong hệ thống.",
       deleteWarning:
         "Cảnh báo: Thao tác xóa này là vĩnh viễn và không thể hoàn tác. Thể loại này hiện chưa có đầu sách nào tham chiếu.",
       emptyList: "Chưa có thể loại nào trong danh mục.",
     },
     authors: {
       listTitle: "Quản lý tác giả",
-      listSubtitle: "Quản lý và tìm lọc danh mục tác giả trong bảng TACGIA (QĐ4, QĐ11)",
+      listSubtitle: "Quản lý và tìm lọc danh mục tác giả trong hệ thống",
       editTitle: "Sửa tác giả",
-      editSubtitle: "Đổi tên tác giả trong bảng TACGIA",
+      editSubtitle: "Cập nhật tên tác giả",
       deleteTitle: "Xóa tác giả",
-      deleteSubtitle: "Xác nhận xóa hẳn tác giả chưa bị đầu sách tham chiếu (ON DELETE RESTRICT)",
+      deleteSubtitle: "Xác nhận xóa vĩnh viễn tác giả chưa có đầu sách sử dụng",
       searchLabel: "Tìm nhanh tác giả",
       searchPlaceholder: "Nhập từ khóa tên tác giả để lọc...",
       addSectionTitle: "Thêm tác giả mới",
@@ -854,7 +936,7 @@ export const UI_STRINGS = {
       noMatch: "Không tìm thấy tác giả phù hợp",
       nameInvalid: "Tên tác giả không được để trống và tối đa 100 ký tự",
       deleteBlocked:
-        "Không thể xóa tác giả đang được đầu sách tham chiếu (ràng buộc khóa ngoại ON DELETE RESTRICT trên CTTACGIA).",
+        "Không thể xóa tác giả đang được đầu sách sử dụng trong hệ thống.",
       deleteWarning:
         "Cảnh báo: Thao tác xóa này là vĩnh viễn và không thể hoàn tác. Tác giả này hiện chưa có đầu sách nào tham chiếu.",
       emptyList: "Chưa có tác giả nào trong danh mục.",
@@ -864,13 +946,13 @@ export const UI_STRINGS = {
   },
   accounts: {
     listTitle: "Quản lý tài khoản",
-    listSubtitle: "Tra cứu, thêm mới, chỉnh sửa và xóa tài khoản người dùng (BM12, QĐ12)",
+    listSubtitle: "Tra cứu, thêm mới, chỉnh sửa và xóa tài khoản người dùng",
     createTitle: "Thêm mới tài khoản",
-    createSubtitle: "Tạo tài khoản nhân viên thư viện theo biểu mẫu BM12",
+    createSubtitle: "Tạo tài khoản mới cho nhân viên thư viện",
     editTitle: "Sửa thông tin tài khoản",
     editSubtitle: "Cập nhật họ tên, nhóm người dùng hoặc đặt lại mật khẩu cho tài khoản khác",
     deleteTitle: "Xóa tài khoản",
-    deleteSubtitle: "Xác nhận xóa hẳn tài khoản không còn sử dụng khỏi bảng TAIKHOAN",
+    deleteSubtitle: "Xác nhận xóa vĩnh viễn tài khoản không còn sử dụng khỏi hệ thống",
     searchLabel: "Tìm kiếm tài khoản",
     searchPlaceholder: "Nhập tên đăng nhập hoặc họ tên...",
     filterGroupLabel: "Nhóm người dùng",
@@ -899,7 +981,7 @@ export const UI_STRINGS = {
     confirmNewPasswordPlaceholder: "Nhập lại mật khẩu mới",
     resetPasswordSectionTitle: "Đặt lại mật khẩu cho tài khoản khác",
     selfPasswordHint:
-      "Bạn đang sửa tài khoản của chính mình. Để đổi mật khẩu, vui lòng sử dụng màn hình Đổi mật khẩu (MH03).",
+      "Bạn đang sửa tài khoản của chính mình. Để đổi mật khẩu, vui lòng sử dụng mục Đổi mật khẩu.",
     selfGroupLockHint:
       "Không thể thay đổi nhóm người dùng của chính tài khoản đang đăng nhập.",
     lastAdminGroupLockHint:
@@ -914,7 +996,7 @@ export const UI_STRINGS = {
     deleteBlockedSelf: "Không thể xóa tài khoản đang đăng nhập.",
     deleteBlockedLastAdmin: "Không thể xóa tài khoản Quản trị viên cuối cùng.",
     deleteWarning:
-      "Cảnh báo: Thao tác này sẽ xóa hẳn tài khoản khỏi bảng TAIKHOAN và không thể hoàn tác (các bảng phiếu không có khóa ngoại tới TAIKHOAN nên không ảnh hưởng lịch sử nghiệp vụ).",
+      "Cảnh báo: Thao tác này sẽ xóa vĩnh viễn tài khoản khỏi hệ thống và không thể hoàn tác (không ảnh hưởng đến lịch sử giao dịch đã lưu).",
     errors: {
       fullNameInvalid: "Họ và tên không được để trống và tối đa 100 ký tự",
       groupRequired: "Vui lòng chọn nhóm người dùng",
@@ -927,13 +1009,13 @@ export const UI_STRINGS = {
   },
   groups: {
     listTitle: "Quản lý nhóm người dùng",
-    listSubtitle: "Quản lý danh sách nhóm người dùng và phân quyền chức năng (QĐ12)",
+    listSubtitle: "Quản lý danh sách nhóm người dùng và phân quyền chức năng",
     createTitle: "Thêm mới nhóm người dùng",
-    createSubtitle: "Khởi tạo nhóm người dùng mới trong bảng NHOMNGUOIDUNG",
+    createSubtitle: "Khởi tạo nhóm người dùng mới trong hệ thống",
     permissionsTitle: "Phân quyền nhóm người dùng",
-    permissionsSubtitle: "Gán quyền thực hiện 12 chức năng (CHUCNANG) vào bảng PHANQUYEN",
+    permissionsSubtitle: "Cấp quyền sử dụng các chức năng cho nhóm người dùng",
     deleteTitle: "Xóa nhóm người dùng",
-    deleteSubtitle: "Xác nhận xóa hẳn nhóm người dùng rỗng chưa có tài khoản tham chiếu",
+    deleteSubtitle: "Xác nhận xóa vĩnh viễn nhóm người dùng chưa có tài khoản trực thuộc",
     addButton: "Thêm mới nhóm",
     idCol: "Mã Nhóm",
     nameCol: "Tên Nhóm",
@@ -945,7 +1027,7 @@ export const UI_STRINGS = {
     groupNameLabel: "Tên nhóm người dùng",
     groupNamePlaceholder: "Nhập tên nhóm mới (tối đa 50 ký tự)",
     zeroPermsNotice:
-      "Lưu ý: Nhóm người dùng mới sau khi tạo sẽ ở trạng thái chưa có quyền nào và cần được cấp quyền tại màn hình Phân quyền nhóm người dùng (MH35).",
+      "Lưu ý: Nhóm người dùng mới sau khi tạo sẽ chưa có quyền nào và cần được cấp quyền tại mục Phân quyền nhóm người dùng.",
     createButton: "Tạo nhóm",
     creatingButton: "Đang tạo...",
     createSuccess: "Đã thêm nhóm người dùng mới",
@@ -960,14 +1042,14 @@ export const UI_STRINGS = {
     savingPermissionsButton: "Đang lưu...",
     yc12LockedBadge: "Bắt buộc giữ quyền",
     yc12LockNotice:
-      "Đối với nhóm Quản trị viên hoặc chính nhóm của tài khoản đang đăng nhập, quyền \"Quản lý tài khoản và phân quyền\" (Yêu cầu 12) luôn được giữ cố định để tránh tự thu hồi quyền quản trị.",
+      "Đối với nhóm Quản trị viên hoặc chính nhóm của tài khoản đang đăng nhập, quyền \"Quản lý tài khoản và phân quyền\" luôn được giữ cố định để tránh tự thu hồi quyền quản trị.",
     emptyPermsAllowedNote:
       "Tài khoản thuộc nhóm chưa được cấp quyền vẫn có thể đăng nhập và tự đổi mật khẩu.",
     accountCountLabel: "Số tài khoản thuộc nhóm",
     deleteBlockedAdmin: "Không thể xóa nhóm Quản trị viên của hệ thống.",
     deleteBlockedInUse:
-      "Không thể xóa nhóm người dùng đang có tài khoản tham chiếu (ràng buộc khóa ngoại ON DELETE RESTRICT trên TAIKHOAN).",
+      "Không thể xóa nhóm người dùng đang có tài khoản trực thuộc trong hệ thống.",
     deleteWarning:
-      "Cảnh báo: Thao tác này sẽ xóa vĩnh viễn nhóm người dùng này và tự động xóa toàn bộ phân quyền liên quan trong bảng PHANQUYEN (ON DELETE CASCADE).",
+      "Cảnh báo: Thao tác này sẽ xóa vĩnh viễn nhóm người dùng này cùng toàn bộ cấu hình phân quyền đi kèm.",
   },
 } as const;

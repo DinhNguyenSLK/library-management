@@ -14,7 +14,10 @@ export interface PrintSheetProps {
  */
 export function PrintSheet({ formCode, title, subtitle, children }: PrintSheetProps) {
   return (
-    <section className="hidden print:block bg-white text-black text-sm leading-normal">
+    <section
+      data-form-code={formCode}
+      className="hidden print:block bg-white text-black text-sm leading-normal"
+    >
       <header className="mb-6 border-b border-black pb-3">
         <div className="flex items-start justify-between">
           <div>
@@ -22,7 +25,6 @@ export function PrintSheet({ formCode, title, subtitle, children }: PrintSheetPr
               {UI_STRINGS.app.printHeader}
             </p>
           </div>
-          <p className="text-xs font-semibold">{formCode}</p>
         </div>
         <h1 className="mt-3 text-center text-lg font-bold uppercase">{title}</h1>
         {subtitle ? <p className="mt-1 text-center text-xs">{subtitle}</p> : null}

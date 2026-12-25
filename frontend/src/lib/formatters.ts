@@ -216,3 +216,41 @@ export function formatCompensationRatePercent(compRate: number | null | undefine
   }
   return `${formatIntegerVN(Math.round(compRate * 100))}%`;
 }
+
+/**
+ * Round non-negative counts into integer percentages that always sum to `100`
+ * (using the largest-remainder / Hamilton method) when the total is positive.
+ */
+export function computeRoundedPercentages(counts: readonly number[]): number[] {
+  const sanitized = counts.map((value) =>
+    Number.isFinite(value) && value > 0 ? value : 0
+  );
+  const total = sanitized.reduce((sum, value) => sum + value, 0);
+  if (total <= 0) {
+    return sanitized.map(() => 0);
+  }
+
+  const shares = sanitized.map((count, index) => {
+    const exact = (count / total) * 100;
+    const floored = Math.floor(exact);
+    return {
+      index,
+      count,
+      floored,
+      remainder: exact - floored,
+    };
+  });
+
+  let remaining = 100 - shares.reduce((sum, item) => sum + item.floored, 0);
+  const ranked = [...shares].sort(
+    (a, b) =>
+      b.remainder - a.remainder || b.count - a.count || a.index - b.index
+  );
+
+  const result = shares.map((item) => item.floored);
+  for (let i = 0; i < ranked.length && remaining > 0; i += 1) {
+    result[ranked[i].index] += 1;
+    remaining -= 1;
+  }
+  return result;
+}
