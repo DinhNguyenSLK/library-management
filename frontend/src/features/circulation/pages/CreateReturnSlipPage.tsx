@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -21,6 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DatePickerVN } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { Select } from "@/components/ui/select";
 import {
   Table,
@@ -74,7 +75,11 @@ import {
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { normalizeReaderLookupQuery } from "@/lib/validation";
+import {
+  matchesVietnameseSearch,
+  normalizeReaderLookupQuery,
+  parsePositiveIntId,
+} from "@/lib/validation";
 
 interface ComputedRowMetrics {
   borrowDays: number | null;
@@ -103,6 +108,7 @@ function buildDefaultSelections(
  */
 export function CreateReturnSlipPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
 
@@ -127,6 +133,7 @@ export function CreateReturnSlipPage() {
   });
 
   const [viewingReturnId, setViewingReturnId] = useState<number | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("");
 
   const returnDetailQuery = useQuery({
     queryKey: returnDetailQueryKey(viewingReturnId ?? 0),
@@ -396,6 +403,63 @@ export function CreateReturnSlipPage() {
     },
     [c.readerNoActiveLoans, cancelPendingLookup]
   );
+
+  // Auto-load `?readerId=:id` once when navigated from MH04/MH09/MH13 (skip if restoring MH15 draft).
+  const initialReaderIdParam = searchParams.get("readerId");
+  const appliedReaderParamRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      restoredFlow !== null ||
+      !initialReaderIdParam ||
+      appliedReaderParamRef.current === initialReaderIdParam
+    ) {
+      return;
+    }
+    appliedReaderParamRef.current = initialReaderIdParam;
+    const parsedId = parsePositiveIntId(initialReaderIdParam);
+    if (parsedId === null) {
+      setFeedback({ type: "error", message: r.notFoundMessage });
+      return;
+    }
+    void loadReaderContext(parsedId);
+  }, [initialReaderIdParam, loadReaderContext, r.notFoundMessage, restoredFlow]);
+
+  const allLoansChecked =
+    activeLoans.length > 0 && checkedLoans.length === activeLoans.length;
+
+  function handleToggleCheckAll(checked: boolean) {
+    if (isLocked || isSubmitting || activeLoans.length === 0) {
+      return;
+    }
+    const nextSelections: Record<number, ReturnRowSelection> = {};
+    for (const loan of activeLoans) {
+      nextSelections[loan.copy_id] = checked
+        ? {
+            checked: true,
+            condition: rowSelections[loan.copy_id]?.condition ?? cond.normal,
+          }
+        : {
+            checked: false,
+            condition: cond.normal,
+          };
+    }
+    setRowSelections(nextSelections);
+    const errMsg = validateDateAgainstSelections(returnDateText, nextSelections);
+    setFeedback(errMsg ? { type: "error", message: errMsg } : null);
+  }
+
+  const filteredReturns = useMemo(() => {
+    const items = returnsQuery.data?.items ?? [];
+    if (!historyFilter.trim()) {
+      return items;
+    }
+    return items.filter((item) =>
+      matchesVietnameseSearch(
+        `#${item.return_slip_id} #${item.reader_id} ${item.full_name} ${formatDateVN(item.return_date)}`,
+        historyFilter
+      )
+    );
+  }, [historyFilter, returnsQuery.data?.items]);
 
   async function handleLookupReader() {
     if (isLocked || isLookingUp || isSubmitting) {
@@ -678,6 +742,7 @@ export function CreateReturnSlipPage() {
         {/* Return Header & Reader Summary Card */}
         <Card>
           <CardContent className="space-y-5 pt-6">
+            <RequiredFieldsLegend />
             {/* Row 1: MaPhieuTra & NgayTra */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -872,8 +937,20 @@ export function CreateReturnSlipPage() {
             <Table id="tblSachDangMuon" data-testid="tblSachDangMuon">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-12 px-2 text-center whitespace-normal leading-tight">
-                    {c.colSelectReturn}
+                  <TableHead className="w-16 px-2 text-center whitespace-normal leading-tight">
+                    <div className="flex flex-col items-center gap-1">
+                      <span>{c.colSelectReturn}</span>
+                      {activeLoans.length > 0 ? (
+                        <Checkbox
+                          id="chkChonTatCaTra"
+                          data-testid="chkChonTatCaTra"
+                          checked={allLoansChecked}
+                          disabled={isLocked || isSubmitting}
+                          aria-label={c.selectAllReturnAria}
+                          onChange={(e) => handleToggleCheckAll(e.target.checked)}
+                        />
+                      ) : null}
+                    </div>
                   </TableHead>
                   <TableHead className="w-10 px-2 text-center">
                     {UI_STRINGS.common.stt}
@@ -929,12 +1006,23 @@ export function CreateReturnSlipPage() {
                     const bm9Disabled = isLocked
                       ? metrics.lossRecordId === null
                       : returnDateError !== null || isSubmitting;
+                    const previewLateDays =
+                      !isLocked && parsedReturnIso
+                        ? Math.max(0, diffDaysIso(loan.due_date, parsedReturnIso) ?? 0)
+                        : metrics.lateDays;
+                    const isOverdueRow = previewLateDays > 0;
 
                     return (
                       <TableRow
                         key={loan.copy_id}
                         data-testid={`rowSachDangMuon-${loan.copy_id}`}
-                        className={sel.checked ? "bg-[#ECF6F2]/55" : undefined}
+                        className={
+                          sel.checked
+                            ? "bg-[#ECF6F2]/55"
+                            : isOverdueRow
+                              ? "bg-red-50/40"
+                              : undefined
+                        }
                       >
                         <TableCell className="px-2 py-3 text-center">
                           <div className="flex justify-center">
@@ -956,14 +1044,32 @@ export function CreateReturnSlipPage() {
                         <TableCell className="px-2 py-3 text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
                           {loan.copy_id}
                         </TableCell>
-                        <TableCell className="min-w-[180px] px-2.5 py-3 font-medium leading-snug text-slate-900">
-                          {loan.title}
+                        <TableCell className="min-w-[180px] px-2.5 py-3">
+                          <div className="font-medium leading-snug text-slate-900">
+                            {loan.title}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                            {c.bookPriceSubline(formatCurrencyVND(loan.price))}
+                          </div>
                         </TableCell>
                         <TableCell className="px-2 py-3 text-center text-xs tabular-nums whitespace-nowrap text-slate-700">
                           {formatDateVN(loan.borrow_date)}
                         </TableCell>
-                        <TableCell className="px-2 py-3 text-center text-xs tabular-nums whitespace-nowrap text-slate-700">
-                          {formatDateVN(loan.due_date)}
+                        <TableCell className="px-2 py-3 text-center text-xs tabular-nums whitespace-nowrap">
+                          <div
+                            className={
+                              isOverdueRow
+                                ? "font-semibold text-red-700"
+                                : "text-slate-700"
+                            }
+                          >
+                            {formatDateVN(loan.due_date)}
+                          </div>
+                          {isOverdueRow ? (
+                            <Badge variant="danger" className="mt-0.5 text-[10px]">
+                              {c.overdueDaysBadge(formatIntegerVN(previewLateDays))}
+                            </Badge>
+                          ) : null}
                         </TableCell>
                         <TableCell className="px-2 py-3 text-right text-sm tabular-nums whitespace-nowrap">
                           {metrics.borrowDays !== null ? metrics.borrowDays : "—"}
@@ -1081,8 +1187,23 @@ export function CreateReturnSlipPage() {
 
         {/* Return Slip History Table (`tblLichSuPhieuTra`) */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-slate-100 pb-3">
+          <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{c.returnHistorySectionTitle}</CardTitle>
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <Input
+                id="txtLocLichSuPhieuTra"
+                data-testid="txtLocLichSuPhieuTra"
+                type="text"
+                placeholder={UI_STRINGS.common.quickFilterPlaceholder}
+                className="h-8 bg-white pl-8 text-xs"
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+              />
+            </div>
           </CardHeader>
           <CardContent className="table-flush p-0">
             <Table id="tblLichSuPhieuTra" data-testid="tblLichSuPhieuTra">
@@ -1125,8 +1246,14 @@ export function CreateReturnSlipPage() {
                       {c.returnHistoryEmpty}
                     </TableCell>
                   </TableRow>
+                ) : filteredReturns.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.common.quickFilterEmpty}
+                    </TableCell>
+                  </TableRow>
                 ) : (
-                  (returnsQuery.data?.items ?? []).map((item, idx) => (
+                  filteredReturns.map((item, idx) => (
                     <TableRow key={item.return_slip_id}>
                       <TableCell className="text-center text-xs tabular-nums text-slate-400">
                         {idx + 1}

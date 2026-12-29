@@ -495,6 +495,60 @@ export function AppShell() {
   );
   const userInitials = useMemo(() => getInitials(user?.full_name), [user?.full_name]);
 
+  useEffect(() => {
+    document.title = `${breadcrumbs.page} — ${UI_STRINGS.app.shortTitle}`;
+  }, [breadcrumbs.page]);
+
+  useEffect(() => {
+    function handleGlobalHotkeys(event: KeyboardEvent) {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      if (logoutOpen) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      let destination: string | null = null;
+      if (key === "1") {
+        destination = "/";
+      } else if (key === "m" && hasPermission(FUNCTION_IDS.BORROW_BOOKS)) {
+        destination = "/circulation/borrows/new";
+      } else if (key === "t" && hasPermission(FUNCTION_IDS.RETURN_BOOKS)) {
+        destination = "/circulation/returns/new";
+      } else if (key === "p" && hasPermission(FUNCTION_IDS.COLLECT_FINES)) {
+        destination = "/circulation/fines/new";
+      } else if (key === "s" && hasPermission(FUNCTION_IDS.SEARCH_BOOKS)) {
+        destination = "/books";
+      } else if (key === "d" && hasPermission(FUNCTION_IDS.MANAGE_READERS)) {
+        destination = "/readers";
+      }
+
+      if (destination && destination !== location.pathname) {
+        event.preventDefault();
+        navigate(destination);
+      }
+    }
+
+    window.addEventListener("keydown", handleGlobalHotkeys);
+    return () => window.removeEventListener("keydown", handleGlobalHotkeys);
+  }, [hasPermission, location.pathname, logoutOpen, navigate]);
+
   function handleHomeClick() {
     void queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] });
     navigate("/", { state: { clearBanner: true } });

@@ -106,6 +106,7 @@ export function DashboardPage() {
       icon: Users,
       iconTileClass: "border-[#BFE0D4] bg-[#ECF6F2] text-[#2D7A62]",
       valueClass: "text-slate-900",
+      to: hasPermission(FUNCTION_IDS.MANAGE_READERS) ? "/readers" : null,
     },
     {
       id: "kpiCirculatingCopies",
@@ -115,6 +116,7 @@ export function DashboardPage() {
       icon: BookCopy,
       iconTileClass: "border-emerald-200/80 bg-emerald-50 text-emerald-700",
       valueClass: "text-slate-900",
+      to: hasPermission(FUNCTION_IDS.SEARCH_BOOKS) ? "/books" : null,
     },
     {
       id: "kpiBorrowedCopies",
@@ -124,6 +126,9 @@ export function DashboardPage() {
       icon: BookMarked,
       iconTileClass: "border-sky-200/80 bg-sky-50 text-sky-700",
       valueClass: "text-slate-900",
+      to: hasPermission(FUNCTION_IDS.SEARCH_BOOKS)
+        ? `/books?status=${encodeURIComponent(UI_STRINGS.bookCopyStatus.borrowed)}`
+        : null,
     },
     {
       id: "kpiOverdueCopies",
@@ -136,6 +141,7 @@ export function DashboardPage() {
           ? "border-red-200/90 bg-red-50 text-red-600"
           : "border-slate-200 bg-slate-100/80 text-slate-500",
       valueClass: overdue > 0 ? "text-red-700" : "text-slate-900",
+      to: hasPermission(FUNCTION_IDS.GENERATE_REPORTS) ? "/reports/overdue-books" : null,
     },
   ];
 
@@ -146,6 +152,7 @@ export function DashboardPage() {
       to: "/circulation/borrows/new",
       label: d.shortcuts.borrowBook,
       description: d.shortcuts.borrowBookDesc,
+      hotkey: d.hotkeyHints.borrow,
       icon: BookUp,
     },
     {
@@ -154,6 +161,7 @@ export function DashboardPage() {
       to: "/circulation/returns/new",
       label: d.shortcuts.returnBook,
       description: d.shortcuts.returnBookDesc,
+      hotkey: d.hotkeyHints.return,
       icon: BookCheck,
     },
     {
@@ -162,6 +170,7 @@ export function DashboardPage() {
       to: "/books",
       label: d.shortcuts.searchBooks,
       description: d.shortcuts.searchBooksDesc,
+      hotkey: d.hotkeyHints.books,
       icon: BookOpen,
     },
     {
@@ -170,6 +179,7 @@ export function DashboardPage() {
       to: "/readers",
       label: d.shortcuts.searchReaders,
       description: d.shortcuts.searchReadersDesc,
+      hotkey: d.hotkeyHints.readers,
       icon: Search,
     },
   ].filter((item) => hasPermission(item.permission));
@@ -266,8 +276,32 @@ export function DashboardPage() {
             >
               {kpiCards.map((card) => {
                 const Icon = card.icon;
+                const destination = card.to;
+                const isInteractive = Boolean(destination);
                 return (
-                  <Card key={card.id} data-testid={card.id}>
+                  <Card
+                    key={card.id}
+                    data-testid={card.id}
+                    role={isInteractive ? "button" : undefined}
+                    tabIndex={isInteractive ? 0 : undefined}
+                    title={isInteractive ? d.kpiClickHint : undefined}
+                    onClick={destination ? () => navigate(destination) : undefined}
+                    onKeyDown={
+                      destination
+                        ? (event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              navigate(destination);
+                            }
+                          }
+                        : undefined
+                    }
+                    className={
+                      isInteractive
+                        ? "flat-card-interactive group cursor-pointer hover:border-[#2D7A62]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D7A62]/40"
+                        : undefined
+                    }
+                  >
                     <CardContent className="p-5">
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1.5 min-w-0">
@@ -286,9 +320,15 @@ export function DashboardPage() {
                           <Icon className="h-5 w-5" aria-hidden="true" />
                         </div>
                       </div>
-                      <p className="mt-3 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
-                        {card.hint}
-                      </p>
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
+                        <span className="truncate">{card.hint}</span>
+                        {isInteractive ? (
+                          <ArrowRight
+                            className="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#2D7A62]"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </div>
                     </CardContent>
                   </Card>
                 );
@@ -460,10 +500,15 @@ export function DashboardPage() {
                           <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#BFE0D4] bg-[#ECF6F2] text-[#2D7A62] transition-colors group-hover:border-[#2D7A62] group-hover:bg-[#2D7A62] group-hover:text-white">
                             <Icon className="h-5 w-5" aria-hidden="true" />
                           </div>
-                          <ArrowRight
-                            className="h-4 w-4 text-slate-400 transition-all group-hover:translate-x-0.5 group-hover:text-[#2D7A62]"
-                            aria-hidden="true"
-                          />
+                          <div className="flex items-center gap-2">
+                            <kbd className="hidden rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-500 sm:inline-block">
+                              {item.hotkey}
+                            </kbd>
+                            <ArrowRight
+                              className="h-4 w-4 text-slate-400 transition-all group-hover:translate-x-0.5 group-hover:text-[#2D7A62]"
+                              aria-hidden="true"
+                            />
+                          </div>
                         </div>
                         <div className="space-y-1">
                           <p className="text-[15px] font-semibold text-slate-900 transition-colors group-hover:text-[#1B4D3E]">

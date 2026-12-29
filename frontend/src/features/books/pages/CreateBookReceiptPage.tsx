@@ -5,11 +5,13 @@ import {
   ArrowLeft,
   BookPlus,
   Eye,
+  Minus,
   PackagePlus,
   Plus,
   Printer,
   RotateCcw,
   Save,
+  Search,
   Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -20,11 +22,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -55,9 +59,12 @@ import {
   parseDateVN,
 } from "@/lib/formatters";
 import {
+  compareVietnameseAlpha,
+  matchesVietnameseSearch,
   normalizeCollapsedWhitespace,
   parsePositiveIntId,
   parsePositiveVndInput,
+  preventNonIntegerKeyDown,
 } from "@/lib/validation";
 
 const RECEIPT_DRAFT_STORAGE_KEY = "library_mh12_receipt_draft";
@@ -184,6 +191,7 @@ export function CreateBookReceiptPage() {
 
   const [savedReceipt, setSavedReceipt] = useState<BookReceiptRecord | null>(null);
   const [viewingReceiptId, setViewingReceiptId] = useState<number | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "info" | "success" | "warning" | "error";
@@ -244,15 +252,17 @@ export function CreateBookReceiptPage() {
 
   const titleOptions = useMemo(
     () =>
-      titles.map((t) => {
-        const authorNames = t.authors.map((a) => a.name).join(", ");
-        return {
-          value: String(t.id),
-          label: `#${t.id} – ${t.title}`,
-          sublabel: `${t.genre_name} · ${authorNames}`,
-          searchText: `${t.title} ${t.genre_name} ${authorNames}`,
-        };
-      }),
+      [...titles]
+        .sort((a, b) => compareVietnameseAlpha(a.title, b.title))
+        .map((t) => {
+          const authorNames = t.authors.map((a) => a.name).join(", ");
+          return {
+            value: String(t.id),
+            label: `#${t.id} – ${t.title}`,
+            sublabel: `${t.genre_name} · ${authorNames}`,
+            searchText: `${t.title} ${t.genre_name} ${authorNames}`,
+          };
+        }),
     [titles]
   );
 
@@ -301,6 +311,39 @@ export function CreateBookReceiptPage() {
 
   const hasViolatingRows = rowViolations.size > 0;
   const parsedPricePreview = parsePositiveVndInput(priceInput);
+  const parsedQuantityPreview = parsePositiveIntId(quantityInput);
+
+  const validPublishYearRange = useMemo(() => {
+    if (!parsedReceiptIso || receiptDateError || maxPublishYearGap === null) {
+      return null;
+    }
+    const maxYear = Number(parsedReceiptIso.slice(0, 4));
+    const minYear = Math.max(1, maxYear - maxPublishYearGap);
+    return { minYear, maxYear };
+  }, [maxPublishYearGap, parsedReceiptIso, receiptDateError]);
+
+  const totalDraftCopies = useMemo(
+    () => lines.reduce((sum, item) => sum + item.quantity, 0),
+    [lines]
+  );
+
+  const totalDraftValue = useMemo(
+    () => lines.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [lines]
+  );
+
+  const filteredReceipts = useMemo(() => {
+    const items = receiptsQuery.data?.items ?? [];
+    if (!historyFilter.trim()) {
+      return items;
+    }
+    return items.filter((item) =>
+      matchesVietnameseSearch(
+        `#${item.receipt_id} ${formatDateVN(item.receipt_date)} ${formatCurrencyVND(item.total_value)}`,
+        historyFilter
+      )
+    );
+  }, [historyFilter, receiptsQuery.data?.items]);
 
   function handleReceiptDateChange(nextText: string) {
     setReceiptDateText(nextText);
@@ -444,6 +487,28 @@ export function CreateBookReceiptPage() {
     setPriceInput("");
     setQuantityInput("1");
     setFeedback(null);
+  }
+
+  function handleAdjustLineQuantity(lineKey: string, delta: number) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    setLines((prev) =>
+      prev.map((item) => {
+        if (item.key !== lineKey) {
+          return item;
+        }
+        const nextQty = Math.max(1, item.quantity + delta);
+        return { ...item, quantity: nextQty };
+      })
+    );
+  }
+
+  function handleLineEntryKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      handleAddLine();
+    }
   }
 
   function handleRemoveLine(lineKey: string) {
@@ -622,8 +687,9 @@ export function CreateBookReceiptPage() {
 
         {/* Receipt Header & Line Entry Card */}
         <Card>
-          <CardHeader className="pb-3">
+          <CardHeader className="flex flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{b.lineEntrySectionTitle}</CardTitle>
+            <RequiredFieldsLegend />
           </CardHeader>
           <CardContent className="space-y-5">
             {/* Header Row: MaPhieuNhap & NgayNhap */}
@@ -704,6 +770,7 @@ export function CreateBookReceiptPage() {
                   placeholder={b.publisherPlaceholder}
                   disabled={isLocked || isSubmitting}
                   value={publisherInput}
+                  onKeyDown={handleLineEntryKeyDown}
                   onChange={(e) => {
                     setPublisherInput(e.target.value);
                     if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
@@ -725,6 +792,14 @@ export function CreateBookReceiptPage() {
                   className="tabular-nums"
                   disabled={isLocked || isSubmitting}
                   value={publishYearInput}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddLine();
+                      return;
+                    }
+                    preventNonIntegerKeyDown(e);
+                  }}
                   onChange={(e) => {
                     setPublishYearInput(e.target.value);
                     if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
@@ -732,6 +807,14 @@ export function CreateBookReceiptPage() {
                     }
                   }}
                 />
+                {validPublishYearRange ? (
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    {b.publishYearRangeHint(
+                      validPublishYearRange.minYear,
+                      validPublishYearRange.maxYear
+                    )}
+                  </p>
+                ) : null}
               </div>
 
               <div className="space-y-1.5 lg:col-span-3">
@@ -746,6 +829,14 @@ export function CreateBookReceiptPage() {
                   className="tabular-nums"
                   disabled={isLocked || isSubmitting}
                   value={priceInput}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddLine();
+                      return;
+                    }
+                    preventNonIntegerKeyDown(e, { allowDotSeparator: true });
+                  }}
                   onChange={(e) => {
                     setPriceInput(e.target.value);
                     if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
@@ -754,8 +845,15 @@ export function CreateBookReceiptPage() {
                   }}
                 />
                 {parsedPricePreview !== null ? (
-                  <p className="text-xs text-slate-500 tabular-nums">
-                    {formatCurrencyVND(parsedPricePreview)}
+                  <p className="text-xs text-slate-600 tabular-nums">
+                    {parsedQuantityPreview !== null
+                      ? b.lineSubtotalPreview(
+                          formatCurrencyVND(parsedPricePreview),
+                          formatCurrencyVND(
+                            parsedPricePreview * parsedQuantityPreview
+                          )
+                        )
+                      : formatCurrencyVND(parsedPricePreview)}
                   </p>
                 ) : null}
               </div>
@@ -771,6 +869,14 @@ export function CreateBookReceiptPage() {
                   className="tabular-nums"
                   disabled={isLocked || isSubmitting}
                   value={quantityInput}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddLine();
+                      return;
+                    }
+                    preventNonIntegerKeyDown(e);
+                  }}
                   onChange={(e) => {
                     setQuantityInput(e.target.value);
                     if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
@@ -806,8 +912,21 @@ export function CreateBookReceiptPage() {
 
         {/* Receipt Detail Table (`tblChiTietNhap`) */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-slate-100 pb-3">
+          <CardHeader className="flex flex-col gap-2 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{b.receiptLinesSectionTitle}</CardTitle>
+            {lines.length > 0 ? (
+              <span
+                id="lblTomTatPhieuNhap"
+                data-testid="lblTomTatPhieuNhap"
+                className="inline-flex w-fit items-center rounded-full border border-[#BFE0D4] bg-[#ECF6F2]/75 px-3 py-1 text-xs font-semibold text-[#1B4D3E] tabular-nums"
+              >
+                {b.receiptSummaryPill(
+                  formatIntegerVN(lines.length),
+                  formatIntegerVN(totalDraftCopies),
+                  formatCurrencyVND(totalDraftValue)
+                )}
+              </span>
+            ) : null}
           </CardHeader>
           <CardContent className="table-flush space-y-0 p-0">
             <Table id="tblChiTietNhap" data-testid="tblChiTietNhap">
@@ -817,11 +936,12 @@ export function CreateBookReceiptPage() {
                     {UI_STRINGS.common.stt}
                   </TableHead>
                   <TableHead className="px-3">{b.colBookTitleMeta}</TableHead>
-                  <TableHead className="w-36 px-3">{b.colPublisher}</TableHead>
-                  <TableHead className="w-24 px-3 text-center">{b.colPublishYear}</TableHead>
-                  <TableHead className="w-32 px-3 text-right">{b.colPrice}</TableHead>
-                  <TableHead className="w-32 px-3 text-right">{b.colQuantity}</TableHead>
-                  <TableHead className="w-48 px-3">{b.colEditionAndCopies}</TableHead>
+                  <TableHead className="w-32 px-3">{b.colPublisher}</TableHead>
+                  <TableHead className="w-20 px-2.5 text-center">{b.colPublishYear}</TableHead>
+                  <TableHead className="w-28 px-3 text-right">{b.colPrice}</TableHead>
+                  <TableHead className="w-32 px-2.5 text-right">{b.colQuantity}</TableHead>
+                  <TableHead className="w-32 px-3 text-right">{b.colLineTotal}</TableHead>
+                  <TableHead className="w-44 px-3">{b.colEditionAndCopies}</TableHead>
                   <TableHead className="w-24 px-3 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
@@ -830,13 +950,14 @@ export function CreateBookReceiptPage() {
               <TableBody>
                 {lines.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-slate-500">
+                    <TableCell colSpan={9} className="py-8 text-center text-slate-500">
                       {b.receiptLinesEmpty}
                     </TableCell>
                   </TableRow>
                 ) : (
                   lines.map((line, idx) => {
                     const rowError = rowViolations.get(line.key) ?? null;
+                    const lineTotal = line.price * line.quantity;
                     return (
                       <TableRow
                         key={line.key}
@@ -868,7 +989,40 @@ export function CreateBookReceiptPage() {
                           {formatCurrencyVND(line.price)}
                         </TableCell>
                         <TableCell className="text-right tabular-nums font-medium whitespace-nowrap">
-                          {formatIntegerVN(line.quantity)}
+                          {isLocked ? (
+                            formatIntegerVN(line.quantity)
+                          ) : (
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                id={`butGiamSL-${idx + 1}`}
+                                data-testid={`butGiamSL-${idx + 1}`}
+                                type="button"
+                                aria-label={b.decreaseQtyAria}
+                                disabled={isSubmitting || line.quantity <= 1}
+                                onClick={() => handleAdjustLineQuantity(line.key, -1)}
+                                className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                              >
+                                <Minus className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                              <span className="min-w-[24px] text-center">
+                                {formatIntegerVN(line.quantity)}
+                              </span>
+                              <button
+                                id={`butTangSL-${idx + 1}`}
+                                data-testid={`butTangSL-${idx + 1}`}
+                                type="button"
+                                aria-label={b.increaseQtyAria}
+                                disabled={isSubmitting}
+                                onClick={() => handleAdjustLineQuantity(line.key, 1)}
+                                className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                          {formatCurrencyVND(lineTotal)}
                         </TableCell>
                         <TableCell className="font-mono text-xs tabular-nums text-slate-700">
                           {line.edition_id !== undefined && line.copy_ids ? (
@@ -904,6 +1058,30 @@ export function CreateBookReceiptPage() {
                   })
                 )}
               </TableBody>
+              {lines.length > 0 ? (
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-right font-semibold text-slate-700">
+                      {b.receiptGrandTotalLabel}:
+                    </TableCell>
+                    <TableCell
+                      id="lblTongSoCuonNhap"
+                      data-testid="lblTongSoCuonNhap"
+                      className="text-right font-bold tabular-nums text-[#1B4D3E] whitespace-nowrap"
+                    >
+                      {formatIntegerVN(totalDraftCopies)}
+                    </TableCell>
+                    <TableCell
+                      id="lblTongTienPhieuNhap"
+                      data-testid="lblTongTienPhieuNhap"
+                      className="text-right font-bold tabular-nums text-[#1B4D3E] whitespace-nowrap"
+                    >
+                      {formatCurrencyVND(totalDraftValue)}
+                    </TableCell>
+                    <TableCell colSpan={2} />
+                  </TableRow>
+                </TableFooter>
+              ) : null}
             </Table>
 
             {/* Bottom Slip Actions */}
@@ -948,8 +1126,23 @@ export function CreateBookReceiptPage() {
 
         {/* Book Receipt History Table (`tblLichSuPhieuNhap`) */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-slate-100 pb-3">
+          <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{b.receiptHistorySectionTitle}</CardTitle>
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <Input
+                id="txtLocLichSuPhieuNhap"
+                data-testid="txtLocLichSuPhieuNhap"
+                type="text"
+                placeholder={UI_STRINGS.common.quickFilterPlaceholder}
+                className="h-8 bg-white pl-8 text-xs"
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+              />
+            </div>
           </CardHeader>
           <CardContent className="table-flush p-0">
             <Table id="tblLichSuPhieuNhap" data-testid="tblLichSuPhieuNhap">
@@ -989,8 +1182,14 @@ export function CreateBookReceiptPage() {
                       {b.receiptHistoryEmpty}
                     </TableCell>
                   </TableRow>
+                ) : filteredReceipts.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.common.quickFilterEmpty}
+                    </TableCell>
+                  </TableRow>
                 ) : (
-                  (receiptsQuery.data?.items ?? []).map((item, idx) => (
+                  filteredReceipts.map((item, idx) => (
                     <TableRow key={item.receipt_id}>
                       <TableCell className="text-center text-xs tabular-nums text-slate-400">
                         {idx + 1}

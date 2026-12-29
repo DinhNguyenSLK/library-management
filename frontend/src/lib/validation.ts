@@ -191,3 +191,137 @@ export function parsePositiveVndInput(raw: string): number | null {
   }
   return num;
 }
+
+const VN_CHAR_GROUPS: ReadonlyArray<readonly [string, string]> = [
+  ["a", "àáảãạăằắẳẵặâầấẩẫậ"],
+  ["e", "èéẻẽẹêềếểễệ"],
+  ["i", "ìíỉĩị"],
+  ["o", "òóỏõọôồốổỗộơờớởỡợ"],
+  ["u", "ùúủũụưừứửữự"],
+  ["y", "ỳýỷỹỵ"],
+  ["d", "đ"],
+];
+
+const VN_ACCENT_MAP: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const [base, chars] of VN_CHAR_GROUPS) {
+    for (const ch of chars) {
+      map.set(ch, base);
+      map.set(ch.toUpperCase(), base.toUpperCase());
+    }
+  }
+  return map;
+})();
+
+/** Strip Vietnamese diacritics (including `đ`/`Đ`) into plain ASCII while preserving case. */
+export function stripVietnameseAccents(raw: string): string {
+  const normalized = normalizeNfc(raw);
+  let out = "";
+  for (const ch of normalized) {
+    out += VN_ACCENT_MAP.get(ch) ?? ch;
+  }
+  return out;
+}
+
+/** Return true if `raw` contains any explicit Vietnamese diacritic character. */
+export function hasVietnameseAccents(raw: string): boolean {
+  const normalized = normalizeNfc(raw);
+  for (const ch of normalized) {
+    if (VN_ACCENT_MAP.has(ch)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Smart per-token Vietnamese substring matcher:
+ * each word with explicit Vietnamese diacritics matches accent-sensitively, while words
+ * without diacritics match accent-insensitively — so mixed queries like `"Nguyen Nhật"`
+ * cleanly match `"Nguyễn Nhật Ánh"`.
+ */
+export function matchesVietnameseSearch(haystack: string, needle: string): boolean {
+  const trimmedNeedle = normalizeTrimmedText(needle);
+  if (!trimmedNeedle) {
+    return true;
+  }
+  const tokens = trimmedNeedle.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return true;
+  }
+  const lowerHaystack = normalizeNfc(haystack).toLowerCase();
+  const foldedHaystack = stripVietnameseAccents(lowerHaystack);
+
+  return tokens.every((token) => {
+    if (hasVietnameseAccents(token)) {
+      return lowerHaystack.includes(token.toLowerCase());
+    }
+    return foldedHaystack.includes(stripVietnameseAccents(token).toLowerCase());
+  });
+}
+
+/** Locale-aware Vietnamese alphabetical comparator (A -> Z) for dropdowns & pickers. */
+export function compareVietnameseAlpha(a: string, b: string): number {
+  return normalizeNfc(a).localeCompare(normalizeNfc(b), "vi", {
+    sensitivity: "base",
+  });
+}
+
+/** Auto-insert `/` separators when a user types continuous digits (`29122026` -> `29/12/2026`). */
+export function formatDateDigitsInput(nextRaw: string, prevValue: string): string {
+  if (nextRaw.length <= prevValue.length) {
+    return nextRaw;
+  }
+  if (/^\d{3,8}$/.test(nextRaw)) {
+    if (nextRaw.length <= 4) {
+      return `${nextRaw.slice(0, 2)}/${nextRaw.slice(2)}`;
+    }
+    return `${nextRaw.slice(0, 2)}/${nextRaw.slice(2, 4)}/${nextRaw.slice(4, 8)}`;
+  }
+  if (/^\d{2}\/\d{3,6}$/.test(nextRaw)) {
+    const digits = nextRaw.replace(/\//g, "");
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)}`;
+  }
+  return nextRaw;
+}
+
+export interface KeyGuardEventLike {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  preventDefault: () => void;
+}
+
+function isNavigationOrShortcutKey(event: KeyGuardEventLike): boolean {
+  return (
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.key.length > 1
+  );
+}
+
+/** Block non-digit printable keystrokes on integer/currency inputs while preserving shortcuts & paste. */
+export function preventNonIntegerKeyDown(
+  event: KeyGuardEventLike,
+  options?: { allowDotSeparator?: boolean }
+): void {
+  if (isNavigationOrShortcutKey(event)) {
+    return;
+  }
+  const pattern = options?.allowDotSeparator ? /[\d.]/ : /\d/;
+  if (!pattern.test(event.key)) {
+    event.preventDefault();
+  }
+}
+
+/** Block non-decimal printable keystrokes on decimal inputs (allowing digits, `.`, and `,`). */
+export function preventNonDecimalKeyDown(event: KeyGuardEventLike): void {
+  if (isNavigationOrShortcutKey(event)) {
+    return;
+  }
+  if (!/[\d.,]/.test(event.key)) {
+    event.preventDefault();
+  }
+}

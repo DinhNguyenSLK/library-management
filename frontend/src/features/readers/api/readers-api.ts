@@ -1,8 +1,13 @@
-import { apiRequest } from "@/lib/api-client";
+import {
+  apiDownloadBlob,
+  apiRequest,
+  type DownloadedBlobResult,
+} from "@/lib/api-client";
 import { normalizeTrimmedText } from "@/lib/validation";
 
 export type CardStatusFilter = "valid" | "expired";
 export type DebtStatusFilter = "has_debt" | "no_debt";
+export type BorrowStatusFilter = "borrowing" | "overdue" | "none";
 
 export interface ReaderSearchParams {
   reader_id?: number;
@@ -10,6 +15,7 @@ export interface ReaderSearchParams {
   reader_type_id?: number;
   card_status?: CardStatusFilter;
   debt_status?: DebtStatusFilter;
+  borrow_status?: BorrowStatusFilter;
 }
 
 export interface ReaderSummary {
@@ -21,6 +27,8 @@ export interface ReaderSummary {
   email: string;
   card_expiry_date: string;
   total_debt: number;
+  active_borrow_count?: number | null;
+  overdue_borrow_count?: number | null;
 }
 
 export interface ReaderListResponse {
@@ -71,10 +79,43 @@ export interface ReaderActiveLoanItem {
   overdue_days: number;
 }
 
+export interface ReaderLoanHistoryItem {
+  borrow_slip_id: number;
+  copy_id: number;
+  title: string;
+  borrow_date: string;
+  due_date: string;
+  return_slip_id: number | null;
+  return_date: string | null;
+  return_condition: string | null;
+  overdue_days: number;
+  late_fine: number;
+  compensation_amount: number;
+  loss_record_id: number | null;
+}
+
+export interface ReaderRenewalHistoryItem {
+  renewal_slip_id: number;
+  renewal_date: string;
+  old_expiry_date: string;
+  new_expiry_date: string;
+}
+
+export interface ReaderFineHistoryItem {
+  fine_receipt_id: number;
+  collection_date: string;
+  debt_before: number;
+  amount_collected: number;
+  remaining_debt: number;
+}
+
 export interface ReaderDetail extends ReaderRecord {
   can_delete: boolean;
   transaction_counts: ReaderTransactionCounts;
   active_loans?: ReaderActiveLoanItem[] | null;
+  loan_history?: ReaderLoanHistoryItem[] | null;
+  renewal_history?: ReaderRenewalHistoryItem[] | null;
+  fine_history?: ReaderFineHistoryItem[] | null;
 }
 
 export interface ReaderCreatePayload {
@@ -169,6 +210,22 @@ export function readerDetailQueryKey(id: number) {
 export function searchReadersApi(
   filters: ReaderSearchParams = {}
 ): Promise<ReaderListResponse> {
+  const qs = buildReaderFilterQueryString(filters);
+  return apiRequest<ReaderListResponse>(`/readers${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+  });
+}
+
+export function exportReadersXlsxApi(
+  filters: ReaderSearchParams = {}
+): Promise<DownloadedBlobResult> {
+  const qs = buildReaderFilterQueryString(filters);
+  return apiDownloadBlob(`/readers/export${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+  });
+}
+
+function buildReaderFilterQueryString(filters: ReaderSearchParams): string {
   const params = new URLSearchParams();
   if (filters.reader_id !== undefined) {
     params.set("reader_id", String(filters.reader_id));
@@ -188,10 +245,10 @@ export function searchReadersApi(
   if (filters.debt_status) {
     params.set("debt_status", filters.debt_status);
   }
-  const qs = params.toString();
-  return apiRequest<ReaderListResponse>(`/readers${qs ? `?${qs}` : ""}`, {
-    method: "GET",
-  });
+  if (filters.borrow_status) {
+    params.set("borrow_status", filters.borrow_status);
+  }
+  return params.toString();
 }
 
 export function lookupReadersApi(q: string): Promise<ReaderLookupListResponse> {

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import {
   getSettingsApi,
@@ -18,10 +19,16 @@ import {
 } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import {
+  formatCompensationRatePercent,
+  formatCurrencyVND,
+} from "@/lib/formatters";
+import {
   MAX_DAILY_FINE_RATE,
   MAX_PG_INT32,
   parseCompensationRateInput,
   parseStrictNonNegativeInt,
+  preventNonDecimalKeyDown,
+  preventNonIntegerKeyDown,
 } from "@/lib/validation";
 
 interface FormValues {
@@ -222,6 +229,8 @@ export function ParametersPage() {
 
   const s = UI_STRINGS.settingsParams;
   const saveDisabled = isLoading || isError || !snapshot || isSaving;
+  const dailyFinePreview = parseStrictNonNegativeInt(form.MucPhatMoiNgay);
+  const compRatePreview = parseCompensationRateInput(form.TiLeBoiThuong);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -256,6 +265,7 @@ export function ParametersPage() {
       ) : null}
 
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        <RequiredFieldsLegend />
         {/* "QĐ1" — Reader Age & Card Validity */}
         <Card>
           <CardHeader className="pb-3">
@@ -274,6 +284,7 @@ export function ParametersPage() {
                 className="tabular-nums"
                 disabled={isLoading || isError || isSaving}
                 value={form.TuoiToiThieu}
+                onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                 onChange={(e) => updateField("TuoiToiThieu", e.target.value)}
               />
             </div>
@@ -289,6 +300,7 @@ export function ParametersPage() {
                 className="tabular-nums"
                 disabled={isLoading || isError || isSaving}
                 value={form.TuoiToiDa}
+                onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                 onChange={(e) => updateField("TuoiToiDa", e.target.value)}
               />
             </div>
@@ -304,6 +316,7 @@ export function ParametersPage() {
                 className="tabular-nums"
                 disabled={isLoading || isError || isSaving}
                 value={form.ThoiHanThe}
+                onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                 onChange={(e) => updateField("ThoiHanThe", e.target.value)}
               />
             </div>
@@ -328,6 +341,7 @@ export function ParametersPage() {
                 className="tabular-nums"
                 disabled={isLoading || isError || isSaving}
                 value={form.KhoangCachNamXuatBanToiDa}
+                onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                 onChange={(e) =>
                   updateField("KhoangCachNamXuatBanToiDa", e.target.value)
                 }
@@ -352,6 +366,7 @@ export function ParametersPage() {
                   className="tabular-nums"
                   disabled={isLoading || isError || isSaving}
                   value={form.SoSachMuonToiDa}
+                  onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                   onChange={(e) => updateField("SoSachMuonToiDa", e.target.value)}
                 />
               </div>
@@ -367,6 +382,7 @@ export function ParametersPage() {
                   className="tabular-nums"
                   disabled={isLoading || isError || isSaving}
                   value={form.SoNgayMuonToiDa}
+                  onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                   onChange={(e) => updateField("SoNgayMuonToiDa", e.target.value)}
                 />
               </div>
@@ -392,8 +408,14 @@ export function ParametersPage() {
                 className="tabular-nums"
                 disabled={isLoading || isError || isSaving}
                 value={form.MucPhatMoiNgay}
+                onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                 onChange={(e) => updateField("MucPhatMoiNgay", e.target.value)}
               />
+              {dailyFinePreview !== null ? (
+                <p className="text-xs font-medium text-[#2D7A62] tabular-nums">
+                  {s.dailyFinePreview(formatCurrencyVND(dailyFinePreview))}
+                </p>
+              ) : null}
             </div>
             <div className="space-y-2">
               <Label htmlFor="numTiLeBoiThuong" required>
@@ -407,9 +429,16 @@ export function ParametersPage() {
                 className="tabular-nums"
                 disabled={isLoading || isError || isSaving}
                 value={form.TiLeBoiThuong}
+                onKeyDown={(e) => preventNonDecimalKeyDown(e)}
                 onChange={(e) => updateField("TiLeBoiThuong", e.target.value)}
               />
-              <p className="text-xs text-slate-500">{s.compensationRateHint}</p>
+              <p className="text-xs text-slate-500">
+                {compRatePreview !== null
+                  ? s.compensationPreview(
+                      formatCompensationRatePercent(compRatePreview)
+                    )
+                  : s.compensationRateHint}
+              </p>
             </div>
           </CardContent>
         </Card>

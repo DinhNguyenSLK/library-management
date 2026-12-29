@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   BookOpen,
   BookPlus,
   Eye,
+  FileSpreadsheet,
   PackagePlus,
   Printer,
   RotateCcw,
@@ -35,6 +36,7 @@ import { useAuth } from "@/features/auth/context/use-auth";
 import {
   BOOK_COPIES_QUERY_KEY,
   bookCopyDetailQueryKey,
+  exportBookCopiesXlsxApi,
   getBookCopyDetailApi,
   searchBookCopiesApi,
   type BookCopySearchParams,
@@ -43,11 +45,18 @@ import {
 import { BookCopyDetailDialog } from "@/features/books/components/BookCopyDetailDialog";
 import { BookListPrintBM5 } from "@/features/books/components/BookPrintTemplates";
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError, triggerBrowserDownload } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
-import { formatIntegerVN } from "@/lib/formatters";
+import {
+  formatCurrencyVND,
+  formatDateVN,
+  formatIntegerVN,
+  getTodayIsoVN,
+} from "@/lib/formatters";
+import { cn } from "@/lib/utils";
 import {
   BOOK_COPY_ID_PREFIXES,
+  compareVietnameseAlpha,
   normalizeTrimmedText,
   parsePrefixedPositiveIntId,
 } from "@/lib/validation";
@@ -66,33 +75,57 @@ function getStatusBadgeVariant(
 
 const FILTER_DEBOUNCE_MS = 250;
 
+const VALID_COPY_STATUSES: ReadonlySet<string> = new Set([
+  UI_STRINGS.bookCopyStatus.available,
+  UI_STRINGS.bookCopyStatus.borrowed,
+  UI_STRINGS.bookCopyStatus.retired,
+]);
+
+function parseStatusParam(raw: string | null): "" | BookCopyStatus {
+  if (!raw) {
+    return "";
+  }
+  const normalized = normalizeTrimmedText(raw);
+  return VALID_COPY_STATUSES.has(normalized) ? (normalized as BookCopyStatus) : "";
+}
+
 /**
  * MH09 — Search Books ("Màn hình Tra cứu sách", BM5, YC5, Tables 5.18–5.19).
  */
 export function BooksPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { hasPermission, hasAnyPermission } = useAuth();
   const [flash, setFlash] = useRouteFlash();
 
   const canReceiveBooks = hasPermission(FUNCTION_IDS.RECEIVE_BOOKS);
   const canHandleLostDamaged = hasPermission(FUNCTION_IDS.HANDLE_LOST_DAMAGED);
+  const canBorrowBooks = hasPermission(FUNCTION_IDS.BORROW_BOOKS);
+  const canReturnBooks = hasPermission(FUNCTION_IDS.RETURN_BOOKS);
   const canViewBorrowerInfo = hasAnyPermission([
     FUNCTION_IDS.MANAGE_READERS,
     FUNCTION_IDS.BORROW_BOOKS,
     FUNCTION_IDS.RETURN_BOOKS,
   ]);
 
+  const initialStatusFromUrl = parseStatusParam(searchParams.get("status"));
+
   // Draft filter inputs.
   const [copyIdInput, setCopyIdInput] = useState("");
   const [titleInput, setTitleInput] = useState("");
   const [genreInput, setGenreInput] = useState("");
   const [authorInput, setAuthorInput] = useState("");
-  const [statusInput, setStatusInput] = useState<"" | BookCopyStatus>("");
+  const [statusInput, setStatusInput] = useState<"" | BookCopyStatus>(
+    () => initialStatusFromUrl
+  );
 
   // Active filters sent to `GET /api/v1/books/copies`.
-  const [activeFilters, setActiveFilters] = useState<BookCopySearchParams>({});
+  const [activeFilters, setActiveFilters] = useState<BookCopySearchParams>(() =>
+    initialStatusFromUrl ? { status: initialStatusFromUrl } : {}
+  );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [viewingCopyId, setViewingCopyId] = useState<number | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   const genresQuery = useQuery({
     queryKey: catalogQueryKey("genres"),
@@ -178,17 +211,25 @@ export function BooksPage() {
     titleInput,
   ]);
 
-  const genres = genresQuery.data?.items ?? [];
+  const genres = useMemo(
+    () =>
+      [...(genresQuery.data?.items ?? [])].sort((a, b) =>
+        compareVietnameseAlpha(a.name, b.name)
+      ),
+    [genresQuery.data?.items]
+  );
   const copies = copiesQuery.data?.items ?? [];
   const isQuerying = copiesQuery.isFetching;
   const b = UI_STRINGS.books;
 
   const authorOptions = useMemo(
     () =>
-      (authorsQuery.data?.items ?? []).map((author) => ({
-        value: String(author.id),
-        label: author.name,
-      })),
+      [...(authorsQuery.data?.items ?? [])]
+        .sort((a, b) => compareVietnameseAlpha(a.name, b.name))
+        .map((author) => ({
+          value: String(author.id),
+          label: author.name,
+        })),
     [authorsQuery.data?.items]
   );
 
@@ -292,6 +333,30 @@ export function BooksPage() {
     window.print();
   }
 
+  async function handleExportExcel() {
+    if (copies.length === 0 || isQuerying || isExporting) {
+      return;
+    }
+    setIsExporting(true);
+    setValidationError(null);
+    try {
+      const { blob, filename } = await exportBookCopiesXlsxApi(activeFilters);
+      const dateTokens = formatDateVN(getTodayIsoVN()).replace(/\//g, "_");
+      const resolvedName = filename || `BM5_DanhSachSach_${dateTokens}.xlsx`;
+      triggerBrowserDownload(blob, resolvedName);
+      setFlash({
+        type: "success",
+        message: UI_STRINGS.common.exportSuccessMessage(resolvedName),
+      });
+    } catch (err) {
+      setValidationError(
+        err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
   // Banner state for `lblThongBao` (Table 5.18 #13 & Table 5.19 #1).
   let bannerVariant: "info" | "success" | "warning" | "error" | null = null;
   let bannerText: string | null = null;
@@ -356,11 +421,26 @@ export function BooksPage() {
                 data-testid="butInDanhSach"
                 type="button"
                 variant="outline"
-                disabled={copies.length === 0 || isQuerying}
+                disabled={copies.length === 0 || isQuerying || isExporting}
                 onClick={handlePrintList}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
                 <span>{b.printListButton}</span>
+              </Button>
+              <Button
+                id="butXuatExcel"
+                data-testid="butXuatExcel"
+                type="button"
+                variant="outline"
+                disabled={copies.length === 0 || isQuerying || isExporting}
+                onClick={() => void handleExportExcel()}
+              >
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isExporting
+                    ? UI_STRINGS.common.exportingExcel
+                    : UI_STRINGS.common.exportExcel}
+                </span>
               </Button>
               <Button
                 id="butQuayLai"
@@ -479,7 +559,7 @@ export function BooksPage() {
                   onClick={handleResetFilters}
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  <span>{UI_STRINGS.common.refresh}</span>
+                  <span>{UI_STRINGS.common.clearFilters}</span>
                 </Button>
                 <Button
                   id="butTimKiem"
@@ -558,16 +638,36 @@ export function BooksPage() {
                       copy.status === UI_STRINGS.bookCopyStatus.available;
                     const isBorrowed =
                       copy.status === UI_STRINGS.bookCopyStatus.borrowed;
+                    const isRetired =
+                      copy.status === UI_STRINGS.bookCopyStatus.retired;
                     return (
-                      <TableRow key={copy.copy_id}>
+                      <TableRow
+                        key={copy.copy_id}
+                        className={cn(
+                          isRetired &&
+                            "bg-slate-50/80 opacity-60 transition-opacity hover:opacity-95",
+                          isBorrowed && "bg-sky-50/25"
+                        )}
+                      >
                         <TableCell className="text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
                         <TableCell className="tabular-nums text-sm font-medium text-slate-700">
                           {copy.copy_id}
                         </TableCell>
-                        <TableCell className="font-medium text-slate-900">
-                          {copy.title}
+                        <TableCell
+                          className={cn(
+                            "font-medium",
+                            isRetired
+                              ? "text-slate-500 line-through decoration-slate-400/70"
+                              : "text-slate-900"
+                          )}
+                        >
+                          <span
+                            title={`${copy.publisher} (${copy.publish_year}) · ${formatCurrencyVND(copy.price)}`}
+                          >
+                            {copy.title}
+                          </span>
                         </TableCell>
                         <TableCell className="text-center">
                           <Badge variant="secondary">{copy.genre_name}</Badge>
@@ -657,6 +757,16 @@ export function BooksPage() {
             : null
         }
         canViewBorrowerInfo={canViewBorrowerInfo}
+        canBorrowBooks={canBorrowBooks}
+        canReturnBooks={canReturnBooks}
+        onQuickBorrow={() => {
+          setViewingCopyId(null);
+          navigate("/circulation/borrows/new");
+        }}
+        onQuickReturn={(readerId) => {
+          setViewingCopyId(null);
+          navigate(`/circulation/returns/new?readerId=${readerId}`);
+        }}
         onClose={() => setViewingCopyId(null)}
       />
 

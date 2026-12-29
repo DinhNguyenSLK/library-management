@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { Select } from "@/components/ui/select";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import {
@@ -168,6 +169,8 @@ export function CreateAccountPage() {
           ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <RequiredFieldsLegend />
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="txtHoTen" required>{s.fullNameLabel}</Label>

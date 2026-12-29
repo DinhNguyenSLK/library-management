@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   BOOK_COPY_ID_PREFIXES,
+  formatDateDigitsInput,
+  hasVietnameseAccents,
   isValidEmail,
   isValidNewPassword,
   isValidNewUsername,
+  matchesVietnameseSearch,
   MAX_PASSWORD_LENGTH,
   MAX_PG_INT32,
   normalizeCollapsedWhitespace,
@@ -16,6 +19,7 @@ import {
   parsePrefixedPositiveIntId,
   parseStrictNonNegativeInt,
   READER_ID_PREFIXES,
+  stripVietnameseAccents,
 } from "@/lib/validation";
 
 describe("validation helpers", () => {
@@ -189,6 +193,37 @@ describe("validation helpers", () => {
       expect(isValidEmail("user@.example.com")).toBe(false);
       expect(isValidEmail("user@example..com")).toBe(false);
       expect(isValidEmail(`${"a".repeat(90)}@example.com`)).toBe(false);
+    });
+  });
+
+  describe("Chapter 7 UX helpers: smart Vietnamese search and date auto-formatting", () => {
+    it("stripVietnameseAccents folds Vietnamese diacritics and đ/Đ while preserving case", () => {
+      expect(stripVietnameseAccents("Nguyễn Nhật Ánh")).toBe("Nguyen Nhat Anh");
+      expect(stripVietnameseAccents("Đỗ Thị Thanh Tuyền")).toBe("Do Thi Thanh Tuyen");
+      expect(stripVietnameseAccents("Kỹ thuật lập trình")).toBe("Ky thuat lap trinh");
+      expect(hasVietnameseAccents("nguyen")).toBe(false);
+      expect(hasVietnameseAccents("nguyễn")).toBe(true);
+      expect(hasVietnameseAccents("đọc")).toBe(true);
+    });
+
+    it("matchesVietnameseSearch supports mixed accented/unaccented per-token queries", () => {
+      expect(matchesVietnameseSearch("Nguyễn Nhật Ánh", "Nguyen Nhật")).toBe(true);
+      expect(matchesVietnameseSearch("Nguyễn Nhật Ánh", "Nguyen Nhạt")).toBe(false);
+      expect(matchesVietnameseSearch("Nguyễn Minh Khang", "nguyen khang")).toBe(true);
+      expect(matchesVietnameseSearch("Nguyễn Minh Khang", "nguyen minh")).toBe(true);
+      expect(matchesVietnameseSearch("Đắc Nhân Tâm", "dac nhan")).toBe(true);
+      expect(matchesVietnameseSearch("Đắc Nhân Tâm", "Đắc Tâm")).toBe(true);
+      expect(matchesVietnameseSearch("Đắc Nhân Tâm", "Đức Tâm")).toBe(false);
+      expect(matchesVietnameseSearch("Kỹ thuật lập trình", "")).toBe(true);
+    });
+
+    it("formatDateDigitsInput inserts slashes cleanly while typing and respects backspace", () => {
+      expect(formatDateDigitsInput("29122026", "")).toBe("29/12/2026");
+      expect(formatDateDigitsInput("0503", "050")).toBe("05/03");
+      expect(formatDateDigitsInput("29/122026", "29/12")).toBe("29/12/2026");
+      expect(formatDateDigitsInput("29/1", "29/12")).toBe("29/1");
+      expect(formatDateDigitsInput("29/", "29/1")).toBe("29/");
+      expect(formatDateDigitsInput("", "2")).toBe("");
     });
   });
 });

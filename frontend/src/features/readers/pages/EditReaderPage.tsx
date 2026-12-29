@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { Select } from "@/components/ui/select";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import type { FlashMessage } from "@/features/auth/context/use-auth";
@@ -424,6 +425,7 @@ export function EditReaderPage() {
           </dl>
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <RequiredFieldsLegend />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="txtHoTen" required>{r.fullNameLabel}</Label>
@@ -490,9 +492,18 @@ export function EditReaderPage() {
                   disabled={isLoading || loadFailed || isSubmitting}
                   value={email}
                   onChange={(e) => {
-                    setEmail(e.target.value);
-                    validateEmailLive(e.target.value);
+                    const nextVal = e.target.value;
+                    setEmail(nextVal);
+                    if (feedback?.message === r.errors.emailInvalid) {
+                      const trimmed = normalizeTrimmedText(nextVal);
+                      if (!trimmed || isValidEmail(trimmed)) {
+                        setFeedback(null);
+                      }
+                    } else if (feedback) {
+                      setFeedback(null);
+                    }
                   }}
+                  onBlur={() => validateEmailLive(email)}
                 />
               </div>
 

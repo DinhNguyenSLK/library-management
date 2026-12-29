@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   CalendarClock,
   Eye,
+  FileSpreadsheet,
   Pencil,
   Printer,
   ReceiptText,
@@ -34,10 +35,12 @@ import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
+  exportReadersXlsxApi,
   getReaderDetailApi,
   readerDetailQueryKey,
   READERS_QUERY_KEY,
   searchReadersApi,
+  type BorrowStatusFilter,
   type CardStatusFilter,
   type DebtStatusFilter,
   type ReaderSearchParams,
@@ -48,7 +51,7 @@ import {
   ReaderListPrintBM3,
 } from "@/features/readers/components/ReaderPrintTemplates";
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError, triggerBrowserDownload } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
 import {
   formatCurrencyVND,
@@ -56,11 +59,20 @@ import {
   formatIntegerVN,
   getTodayIsoVN,
 } from "@/lib/formatters";
+import { cn } from "@/lib/utils";
 import {
   normalizeTrimmedText,
   parsePrefixedPositiveIntId,
   READER_ID_PREFIXES,
 } from "@/lib/validation";
+
+function diffIsoDays(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split("-").map(Number);
+  const [ty, tm, td] = toIso.split("-").map(Number);
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  return Math.round((toUtc - fromUtc) / 86_400_000);
+}
 
 const FILTER_DEBOUNCE_MS = 250;
 
@@ -75,6 +87,8 @@ export function ReadersPage() {
   const canCreateReader = hasPermission(FUNCTION_IDS.CREATE_READER);
   const canRenewReader = hasPermission(FUNCTION_IDS.RENEW_READER);
   const canCollectFines = hasPermission(FUNCTION_IDS.COLLECT_FINES);
+  const canBorrowBooks = hasPermission(FUNCTION_IDS.BORROW_BOOKS);
+  const canReturnBooks = hasPermission(FUNCTION_IDS.RETURN_BOOKS);
   const canViewActiveLoans = hasAnyPermission([
     FUNCTION_IDS.SEARCH_BOOKS,
     FUNCTION_IDS.BORROW_BOOKS,
@@ -87,11 +101,13 @@ export function ReadersPage() {
   const [readerTypeInput, setReaderTypeInput] = useState("");
   const [cardStatusInput, setCardStatusInput] = useState<"" | CardStatusFilter>("");
   const [debtStatusInput, setDebtStatusInput] = useState<"" | DebtStatusFilter>("");
+  const [borrowStatusInput, setBorrowStatusInput] = useState<"" | BorrowStatusFilter>("");
 
   // Active filters executed against GET /api/v1/readers.
   const [activeFilters, setActiveFilters] = useState<ReaderSearchParams>({});
   const [validationError, setValidationError] = useState<string | null>(null);
   const [viewingReaderId, setViewingReaderId] = useState<number | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   const readerTypesQuery = useQuery({
     queryKey: catalogQueryKey("reader-types"),
@@ -147,6 +163,9 @@ export function ReadersPage() {
     if (debtStatusInput) {
       nextFilters.debt_status = debtStatusInput;
     }
+    if (canViewActiveLoans && borrowStatusInput) {
+      nextFilters.borrow_status = borrowStatusInput;
+    }
 
     if (JSON.stringify(nextFilters) === JSON.stringify(activeFilters)) {
       return;
@@ -163,6 +182,8 @@ export function ReadersPage() {
     };
   }, [
     activeFilters,
+    borrowStatusInput,
+    canViewActiveLoans,
     cardStatusInput,
     debtStatusInput,
     fullNameInput,
@@ -239,6 +260,9 @@ export function ReadersPage() {
     if (debtStatusInput) {
       nextFilters.debt_status = debtStatusInput;
     }
+    if (canViewActiveLoans && borrowStatusInput) {
+      nextFilters.borrow_status = borrowStatusInput;
+    }
 
     const filtersChanged =
       JSON.stringify(nextFilters) !== JSON.stringify(activeFilters);
@@ -255,6 +279,7 @@ export function ReadersPage() {
     setReaderTypeInput("");
     setCardStatusInput("");
     setDebtStatusInput("");
+    setBorrowStatusInput("");
     setValidationError(null);
     setFlash(null);
 
@@ -271,6 +296,30 @@ export function ReadersPage() {
       return;
     }
     window.print();
+  }
+
+  async function handleExportExcel() {
+    if (readers.length === 0 || isQuerying || isExporting) {
+      return;
+    }
+    setIsExporting(true);
+    setValidationError(null);
+    try {
+      const { blob, filename } = await exportReadersXlsxApi(activeFilters);
+      const dateTokens = formatDateVN(getTodayIsoVN()).replace(/\//g, "_");
+      const resolvedName = filename || `BM3_DanhSachDocGia_${dateTokens}.xlsx`;
+      triggerBrowserDownload(blob, resolvedName);
+      setFlash({
+        type: "success",
+        message: UI_STRINGS.common.exportSuccessMessage(resolvedName),
+      });
+    } catch (err) {
+      setValidationError(
+        err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError
+      );
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   // Determine banner content & variant for `lblThongBao` (Table 5.8 #12 & Table 5.9 #1).
@@ -321,11 +370,26 @@ export function ReadersPage() {
                 data-testid="butInDanhSach"
                 type="button"
                 variant="outline"
-                disabled={readers.length === 0 || isQuerying}
+                disabled={readers.length === 0 || isQuerying || isExporting}
                 onClick={handlePrintList}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
                 <span>{r.printListButton}</span>
+              </Button>
+              <Button
+                id="butXuatExcel"
+                data-testid="butXuatExcel"
+                type="button"
+                variant="outline"
+                disabled={readers.length === 0 || isQuerying || isExporting}
+                onClick={() => void handleExportExcel()}
+              >
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {isExporting
+                    ? UI_STRINGS.common.exportingExcel
+                    : UI_STRINGS.common.exportExcel}
+                </span>
               </Button>
               <Button
                 id="butQuayLai"
@@ -345,7 +409,12 @@ export function ReadersPage() {
         <Card>
           <CardContent className="pt-6">
             <form onSubmit={handleSearchSubmit} className="space-y-4" noValidate>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div
+                className={cn(
+                  "grid grid-cols-1 gap-4 sm:grid-cols-2",
+                  canViewActiveLoans ? "lg:grid-cols-6" : "lg:grid-cols-5"
+                )}
+              >
                 <div className="space-y-1.5">
                   <Label htmlFor="txtMaDocGia">{r.filterReaderIdLabel}</Label>
                   <Input
@@ -427,6 +496,30 @@ export function ReadersPage() {
                     <option value="no_debt">{r.debtStatusNoDebt}</option>
                   </Select>
                 </div>
+
+                {canViewActiveLoans ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cboTinhTrangMuon">
+                      {r.filterBorrowStatusLabel}
+                    </Label>
+                    <Select
+                      id="cboTinhTrangMuon"
+                      data-testid="cboTinhTrangMuon"
+                      value={borrowStatusInput}
+                      onChange={(e) => {
+                        setBorrowStatusInput(
+                          e.target.value as "" | BorrowStatusFilter
+                        );
+                        clearTransientErrors();
+                      }}
+                    >
+                      <option value="">{UI_STRINGS.common.all}</option>
+                      <option value="borrowing">{r.borrowStatusBorrowing}</option>
+                      <option value="overdue">{r.borrowStatusOverdue}</option>
+                      <option value="none">{r.borrowStatusNone}</option>
+                    </Select>
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -438,7 +531,7 @@ export function ReadersPage() {
                   onClick={handleResetFilters}
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  <span>{UI_STRINGS.common.refresh}</span>
+                  <span>{UI_STRINGS.common.clearFilters}</span>
                 </Button>
                 <Button
                   id="butTimKiem"
@@ -518,9 +611,20 @@ export function ReadersPage() {
                 ) : (
                   readers.map((reader, idx) => {
                     const isExpired = reader.card_expiry_date < todayIso;
+                    const daysUntilExpiry = isExpired
+                      ? -1
+                      : diffIsoDays(todayIso, reader.card_expiry_date);
+                    const isExpiringSoon = !isExpired && daysUntilExpiry <= 7;
                     const hasDebt = reader.total_debt > 0;
                     return (
-                      <TableRow key={reader.id}>
+                      <TableRow
+                        key={reader.id}
+                        className={cn(
+                          isExpired &&
+                            "bg-slate-50/85 opacity-70 transition-opacity hover:opacity-100",
+                          isExpiringSoon && "bg-amber-50/35"
+                        )}
+                      >
                         <TableCell className="px-2 py-3 text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
@@ -528,26 +632,66 @@ export function ReadersPage() {
                           {reader.id}
                         </TableCell>
                         <TableCell className="min-w-[140px] px-2.5 py-3">
-                          <div className="font-medium text-slate-900">
+                          <div
+                            className={cn(
+                              "font-medium",
+                              isExpired ? "text-slate-500" : "text-slate-900"
+                            )}
+                          >
                             {reader.full_name}
                           </div>
-                          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                            {formatDateVN(reader.birth_date)}
-                          </div>
+                          {canViewActiveLoans &&
+                          reader.active_borrow_count != null &&
+                          reader.active_borrow_count > 0 ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 tabular-nums">
+                              <Badge
+                                variant={
+                                  (reader.overdue_borrow_count ?? 0) > 0
+                                    ? "danger"
+                                    : "borrowed"
+                                }
+                                className="px-1.5 py-0 text-[10px] font-semibold"
+                              >
+                                {r.borrowingCountBadge(
+                                  formatIntegerVN(reader.active_borrow_count)
+                                )}
+                                {(reader.overdue_borrow_count ?? 0) > 0
+                                  ? ` · ${r.overdueCountBadge(
+                                      formatIntegerVN(reader.overdue_borrow_count ?? 0)
+                                    )}`
+                                  : ""}
+                              </Badge>
+                            </div>
+                          ) : null}
                         </TableCell>
                         <TableCell className="px-2 py-3 text-center whitespace-nowrap">
                           <Badge variant="secondary">{reader.reader_type_name}</Badge>
                         </TableCell>
                         <TableCell className="whitespace-nowrap px-2 py-3">
                           <div className="inline-flex items-center gap-1.5">
-                            <span className="text-[13px] font-medium tabular-nums text-slate-800">
+                            <span
+                              className={cn(
+                                "text-[13px] font-medium tabular-nums",
+                                isExpired ? "text-slate-500" : "text-slate-800"
+                              )}
+                            >
                               {formatDateVN(reader.card_expiry_date)}
                             </span>
                             <Badge
-                              variant={isExpired ? "danger" : "available"}
+                              variant={
+                                isExpired
+                                  ? "danger"
+                                  : isExpiringSoon
+                                    ? "warning"
+                                    : "available"
+                              }
                               className="px-2 py-0.5 text-[11px]"
                             >
-                              {isExpired ? r.cardStatusExpired : r.cardStatusValid}
+                              {isExpired
+                                ? r.cardStatusExpired
+                                : isExpiringSoon
+                                  ? r.cardStatusExpiringSoon
+                                  : r.cardStatusValid}
                             </Badge>
                           </div>
                         </TableCell>
@@ -665,6 +809,26 @@ export function ReadersPage() {
             : null
         }
         canViewActiveLoans={canViewActiveLoans}
+        canBorrowBooks={canBorrowBooks}
+        canReturnBooks={canReturnBooks}
+        canRenewReader={canRenewReader}
+        canCollectFines={canCollectFines}
+        onQuickBorrow={(id) => {
+          setViewingReaderId(null);
+          navigate(`/circulation/borrows/new?readerId=${id}`);
+        }}
+        onQuickReturn={(id) => {
+          setViewingReaderId(null);
+          navigate(`/circulation/returns/new?readerId=${id}`);
+        }}
+        onQuickRenew={(id) => {
+          setViewingReaderId(null);
+          navigate(`/readers/renew?readerId=${id}`);
+        }}
+        onQuickFine={(id) => {
+          setViewingReaderId(null);
+          navigate(`/circulation/fines/new?readerId=${id}&from=readers`);
+        }}
         onClose={() => setViewingReaderId(null)}
         onReprint={() => {
           if (readerDetailQuery.data) {

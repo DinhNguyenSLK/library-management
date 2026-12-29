@@ -3,6 +3,7 @@ import { ChevronDown, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { cn } from "@/lib/utils";
+import { matchesVietnameseSearch } from "@/lib/validation";
 
 export interface SearchableComboboxOption {
   value: string;
@@ -64,15 +65,13 @@ export function SearchableCombobox({
     !selectedOption && allOptionLabel ? allOptionLabel : placeholder;
 
   const filteredOptions = useMemo(() => {
-    const trimmed = query.normalize("NFC").trim().toLowerCase();
+    const trimmed = query.normalize("NFC").trim();
     if (!isTyping || !trimmed) {
       return options;
     }
     return options.filter((opt) => {
-      const haystack = `${opt.label} ${opt.sublabel ?? ""} ${opt.searchText ?? ""}`
-        .normalize("NFC")
-        .toLowerCase();
-      return haystack.includes(trimmed);
+      const haystack = `${opt.label} ${opt.sublabel ?? ""} ${opt.searchText ?? ""}`;
+      return matchesVietnameseSearch(haystack, trimmed);
     });
   }, [isTyping, options, query]);
 

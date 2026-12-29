@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { createGroupApi, GROUPS_QUERY_KEY } from "@/features/admin/api/admin-api";
 import type { FlashMessage } from "@/features/auth/context/use-auth";
@@ -100,6 +101,8 @@ export function CreateGroupPage() {
           ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <RequiredFieldsLegend />
+
             <div className="space-y-2">
               <Label htmlFor="txtTenNhom" required>{s.groupNameLabel}</Label>
               <Input

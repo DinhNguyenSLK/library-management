@@ -82,6 +82,8 @@ export function RenewalSlipPrintBM2({ slip }: { slip: RenewalSlipResponse | null
       formCode="BM2"
       title={r.bm2PrintTitle}
       subtitle={`${r.bm2SlipIdLabel}: ${slip.id} — ${r.readerIdLabel}: ${slip.reader_id}`}
+      leftSignatureLabel={UI_STRINGS.common.printReaderSignatureLabel}
+      rightSignatureLabel={UI_STRINGS.common.printLibrarianSignatureLabel}
     >
       <table className="w-full border-collapse border border-black text-sm">
         <tbody>
@@ -125,6 +127,7 @@ export function ReaderListPrintBM3({ readers }: { readers: readonly ReaderSummar
       formCode="BM3"
       title={r.bm3PrintTitle}
       subtitle={r.searchCountSummary(formatIntegerVN(readers.length))}
+      rightSignatureLabel={UI_STRINGS.common.printPreparedByLabel}
     >
       <table className="w-full border-collapse border border-black text-xs">
         <thead>

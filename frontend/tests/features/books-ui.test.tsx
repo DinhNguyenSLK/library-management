@@ -556,13 +556,13 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
     });
     const authorCombo = screen.getByTestId("cboTacGia");
     fireEvent.focus(authorCombo);
-    // Entry 0 = all, Entry 1 = author 1 ("Hồ Thanh Phong"), Entry 2 = author 2 ("Nguyễn Nhật Ánh").
+    // Alphabetical Vietnamese order: Entry 0 = all, Entry 1 = author 1 ("Hồ Thanh Phong"), Entry 2 = author 3 ("Nam Cao").
     fireEvent.keyDown(authorCombo, { key: "ArrowDown" });
     expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-all");
     fireEvent.keyDown(authorCombo, { key: "ArrowDown" });
     expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-1");
     fireEvent.keyDown(authorCombo, { key: "ArrowDown" });
-    expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-2");
+    expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-3");
     fireEvent.keyDown(authorCombo, { key: "ArrowUp" });
     expect(authorCombo).toHaveAttribute("aria-activedescendant", "cboTacGia-option-1");
     fireEvent.keyDown(authorCombo, { key: "Enter" });

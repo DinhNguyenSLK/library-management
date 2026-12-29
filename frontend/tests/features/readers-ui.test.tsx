@@ -123,7 +123,9 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent("Ngô Kinh");
     });
-    expect(screen.getByTestId("tblDanhSachDocGia")).toHaveTextContent("27/09/1978");
+    expect(screen.getByTestId("tblDanhSachDocGia")).not.toHaveTextContent(
+      "27/09/1978"
+    );
     expect(screen.getByTestId("tblDanhSachDocGia")).not.toHaveTextContent(
       "nmkhang@yahoo.com"
     );
@@ -405,7 +407,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       full_name: "Nguyễn Văn A",
       renewal_date: "2026-12-01",
       old_expiry_date: "2026-12-31",
-      new_expiry_date: "2027-06-01",
+      new_expiry_date: "2027-06-30",
     });
 
     renderAt("/readers/renew");
@@ -440,31 +442,15 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("31/12/2026");
     expect(screen.getByTestId("butGiaHan")).not.toBeDisabled();
 
-    // Set renewal date to 01/12/2026 (still valid -> 30 days lost) -> opens dlgCanhBaoConHan!
+    // Set renewal date to 01/12/2026 (still valid) -> stacks +6 months from 31/12/2026 = 30/06/2027!
     fireEvent.change(screen.getByTestId("dtpNgayGiaHan"), {
       target: { value: "01/12/2026" },
     });
-    expect(screen.getByTestId("lblNgayHetHanMoi")).toHaveTextContent("01/06/2027");
+    expect(screen.getByTestId("lblNgayHetHanMoi")).toHaveTextContent("30/06/2027");
+    expect(screen.getByTestId("lblGoiYGiaHan")).toHaveTextContent("cộng nối tiếp");
 
+    // Submit directly (no days lost -> no early-loss penalty dialog).
     fireEvent.click(screen.getByTestId("butGiaHan"));
-    await waitFor(() => {
-      expect(screen.getByTestId("dlgCanhBaoConHan")).toBeInTheDocument();
-    });
-    expect(screen.getByTestId("dlgCanhBaoConHan")).toHaveTextContent("30 ngày");
-
-    // Cancel modal shows amber "Hủy gia hạn" and does NOT call API.
-    fireEvent.click(screen.getByTestId("butHuyGiaHan"));
-    await waitFor(() => {
-      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("Hủy gia hạn");
-    });
-    expect(readersApi.renewReaderCardApi).not.toHaveBeenCalled();
-
-    // Trigger modal again and confirm -> sends confirmed=true, preserves old expiry, enables print!
-    fireEvent.click(screen.getByTestId("butGiaHan"));
-    await waitFor(() => {
-      expect(screen.getByTestId("butXacNhanGiaHan")).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByTestId("butXacNhanGiaHan"));
 
     await waitFor(() => {
       expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
@@ -477,7 +463,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       expected_old_expiry_date: "2026-12-31",
     });
     expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("31/12/2026");
-    expect(screen.getByTestId("lblNgayHetHanMoi")).toHaveTextContent("01/06/2027");
+    expect(screen.getByTestId("lblNgayHetHanMoi")).toHaveTextContent("30/06/2027");
     expect(screen.getByTestId("butGiaHan")).toBeDisabled();
     expect(screen.getByTestId("butInPhieu")).not.toBeDisabled();
 
@@ -508,8 +494,8 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
           "Thẻ độc giả vẫn còn hạn sử dụng.",
           {
             old_expiry_date: "2026-06-15",
-            new_expiry_date: "2026-08-01",
-            days_lost: 134,
+            new_expiry_date: "2026-12-15",
+            days_lost: 0,
             last_renewal_date: "2025-12-15",
           }
         )
@@ -520,7 +506,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
         full_name: "Phạm Thị Minh",
         renewal_date: "2026-02-01",
         old_expiry_date: "2026-06-15",
-        new_expiry_date: "2026-08-01",
+        new_expiry_date: "2026-12-15",
       });
 
     renderAt("/readers/renew?readerId=22");
@@ -530,24 +516,24 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     });
     expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("01/07/2025");
 
-    // Card looks expired at 01/02/2026 -> sends confirmed: false directly.
+    // Card looks expired at 01/02/2026 -> submits with expected_old_expiry_date=2025-07-01.
     fireEvent.change(screen.getByTestId("dtpNgayGiaHan"), {
       target: { value: "01/02/2026" },
     });
     fireEvent.click(screen.getByTestId("butGiaHan"));
 
-    // Concurrent 409 refreshes lblNgayHetHanCu to 15/06/2026 and opens modal with 134 days lost.
+    // Concurrent 409 refreshes lblNgayHetHanCu to 15/06/2026 and opens confirmation modal.
     await waitFor(() => {
       expect(screen.getByTestId("dlgCanhBaoConHan")).toBeInTheDocument();
     });
     expect(screen.getByTestId("lblNgayHetHanCu")).toHaveTextContent("15/06/2026");
-    expect(screen.getByTestId("dlgCanhBaoConHan")).toHaveTextContent("134 ngày");
     expect(readersApi.renewReaderCardApi).toHaveBeenNthCalledWith(1, 22, {
       renewal_date: "2026-02-01",
-      confirmed: false,
+      confirmed: true,
+      expected_old_expiry_date: "2025-07-01",
     });
 
-    // Confirming modal sends confirmed: true with expected_old_expiry_date and completes slip.
+    // Confirming modal sends confirmed: true with latest expected_old_expiry_date and completes slip.
     fireEvent.click(screen.getByTestId("butXacNhanGiaHan"));
     await waitFor(() => {
       expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
@@ -561,7 +547,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     });
   });
 
-  it("MH08 blocks renewal when new_expiry <= old_expiry both client-side and on concurrent 409 (H3)", async () => {
+  it("MH08 stacks early renewal expiry from old_expiry_date and handles concurrent 409 non-extension (H3)", async () => {
     vi.mocked(settingsApi.getSettingsApi).mockResolvedValue({
       ...DEFAULT_SETTINGS,
       ThoiHanThe: 1,
@@ -584,16 +570,12 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       expect(screen.getByTestId("lblHoTenDocGia")).toHaveTextContent("Đỗ Minh Khoa");
     });
 
-    // 28/02/2026 + 1 month = 28/03/2026 <= 30/03/2026 -> error, disabled button, no modal!
+    // Renewing early on 28/02/2026 stacks +1 month from 30/03/2026 -> 30/04/2026 (valid!).
     fireEvent.change(screen.getByTestId("dtpNgayGiaHan"), {
       target: { value: "28/02/2026" },
     });
-    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
-      "Ngày hết hạn mới (28/03/2026) phải sau ngày hết hạn hiện tại (30/03/2026)"
-    );
-    expect(screen.getByTestId("butGiaHan")).toBeDisabled();
-    expect(screen.queryByTestId("dlgCanhBaoConHan")).not.toBeInTheDocument();
-    expect(readersApi.renewReaderCardApi).not.toHaveBeenCalled();
+    expect(screen.getByTestId("lblNgayHetHanMoi")).toHaveTextContent("30/04/2026");
+    expect(screen.getByTestId("butGiaHan")).not.toBeDisabled();
 
     firstRender.unmount();
 
@@ -618,7 +600,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
         {
           old_expiry_date: "2026-08-01",
           new_expiry_date: "2026-08-01",
-          days_lost: 181,
+          days_lost: 0,
           last_renewal_date: "2026-02-01",
         }
       )
@@ -798,22 +780,38 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     });
   });
 
-  it("MH05 warns via AlertDialog when duplicate reader is detected, supports cancel and confirm", async () => {
-    vi.mocked(readersApi.checkDuplicateReadersApi).mockResolvedValue({
-      total: 1,
-      items: [
-        {
-          id: 5,
-          full_name: "Ngô Kinh",
-          reader_type_name: "X",
-          birth_date: "1978-09-27",
-          email: "nmkhang@yahoo.com",
-          card_expiry_date: "2026-04-22",
-          matched_email: true,
-          matched_name_and_birth_date: true,
-        },
-      ],
-    });
+  it("MH05 blocks duplicate email outright and soft-warns on same name+birth_date with different email", async () => {
+    vi.mocked(readersApi.checkDuplicateReadersApi)
+      .mockResolvedValueOnce({
+        total: 1,
+        items: [
+          {
+            id: 5,
+            full_name: "Ngô Kinh",
+            reader_type_name: "X",
+            birth_date: "1978-09-27",
+            email: "nmkhang@yahoo.com",
+            card_expiry_date: "2026-04-22",
+            matched_email: true,
+            matched_name_and_birth_date: true,
+          },
+        ],
+      })
+      .mockResolvedValue({
+        total: 1,
+        items: [
+          {
+            id: 5,
+            full_name: "Ngô Kinh",
+            reader_type_name: "X",
+            birth_date: "1978-09-27",
+            email: "nmkhang@yahoo.com",
+            card_expiry_date: "2026-04-22",
+            matched_email: false,
+            matched_name_and_birth_date: true,
+          },
+        ],
+      });
     vi.mocked(readersApi.createReaderApi).mockResolvedValue({
       id: 102,
       full_name: "Ngô Kinh",
@@ -821,7 +819,7 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       reader_type_name: "X",
       birth_date: "1978-09-27",
       address: "98 Yên Đỗ",
-      email: "nmkhang@yahoo.com",
+      email: "ngokinh.new@yahoo.com",
       card_created_date: "2004-10-22",
       card_expiry_date: "2005-04-22",
       total_debt: 0,
@@ -846,15 +844,24 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
       target: { value: "nmkhang@yahoo.com" },
     });
 
+    // Duplicate email -> blocked with red error, NO confirmation modal, NO POST!
+    fireEvent.click(screen.getByTestId("butLapThe"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("không thể sử dụng trùng lặp");
+    });
+    expect(screen.queryByTestId("dlgCanhBaoTrungDocGia")).not.toBeInTheDocument();
+    expect(readersApi.createReaderApi).not.toHaveBeenCalled();
+
+    // Changing to a unique email with same name+birth_date -> opens soft confirmation modal!
+    fireEvent.change(screen.getByTestId("txtEmail"), {
+      target: { value: "ngokinh.new@yahoo.com" },
+    });
     fireEvent.click(screen.getByTestId("butLapThe"));
 
     await waitFor(() => {
       expect(screen.getByTestId("dlgCanhBaoTrungDocGia")).toBeInTheDocument();
     });
     expect(screen.getByTestId("dlgCanhBaoTrungDocGia")).toHaveTextContent("#5");
-    expect(screen.getByTestId("dlgCanhBaoTrungDocGia")).toHaveTextContent(
-      "Trùng họ tên, ngày sinh & email"
-    );
     expect(readersApi.createReaderApi).not.toHaveBeenCalled();
 
     // Canceling closes modal, preserves form values, and skips POST.

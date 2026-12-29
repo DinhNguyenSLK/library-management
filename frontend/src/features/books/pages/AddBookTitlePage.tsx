@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Search,
   Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { Select } from "@/components/ui/select";
 import {
@@ -42,9 +44,17 @@ import {
   DeleteBookTitleDialog,
   EditBookTitleDialog,
 } from "@/features/books/components/BookTitleManageDialogs";
-import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
+import {
+  catalogQueryKey,
+  createCatalogItemApi,
+  listCatalogApi,
+} from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
-import { normalizeCollapsedWhitespace } from "@/lib/validation";
+import {
+  compareVietnameseAlpha,
+  matchesVietnameseSearch,
+  normalizeCollapsedWhitespace,
+} from "@/lib/validation";
 
 /**
  * MH11 — Add Book Title ("Màn hình Thêm mới đầu sách", BM4 title part, "QĐ4", Tables 5.22–5.23).
@@ -65,6 +75,9 @@ export function AddBookTitlePage() {
   const [genreIdInput, setGenreIdInput] = useState("");
   const [selectedAuthorIdInput, setSelectedAuthorIdInput] = useState("");
   const [selectedAuthors, setSelectedAuthors] = useState<AuthorRef[]>([]);
+  const [showQuickAddAuthor, setShowQuickAddAuthor] = useState(false);
+  const [quickAuthorName, setQuickAuthorName] = useState("");
+  const [isCreatingQuickAuthor, setIsCreatingQuickAuthor] = useState(false);
 
   const [createdTitleId, setCreatedTitleId] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -77,6 +90,7 @@ export function AddBookTitlePage() {
   const [locallyAddedTitles, setLocallyAddedTitles] = useState<BookTitleRecord[]>([]);
   const [editingTitle, setEditingTitle] = useState<BookTitleRecord | null>(null);
   const [deletingTitle, setDeletingTitle] = useState<BookTitleRecord | null>(null);
+  const [titleFilter, setTitleFilter] = useState("");
 
   const genresQuery = useQuery({
     queryKey: catalogQueryKey("genres"),
@@ -96,7 +110,13 @@ export function AddBookTitlePage() {
     retry: false,
   });
 
-  const genres = genresQuery.data?.items ?? [];
+  const genres = useMemo(
+    () =>
+      [...(genresQuery.data?.items ?? [])].sort((a, b) =>
+        compareVietnameseAlpha(a.name, b.name)
+      ),
+    [genresQuery.data?.items]
+  );
   const authors = useMemo(() => authorsQuery.data?.items ?? [], [authorsQuery.data?.items]);
 
   const existingTitles = useMemo(() => {
@@ -109,12 +129,26 @@ export function AddBookTitlePage() {
     return [...serverItems, ...missingLocal];
   }, [locallyAddedTitles, titlesQuery.data?.items]);
 
+  const filteredExistingTitles = useMemo(() => {
+    if (!titleFilter.trim()) {
+      return existingTitles;
+    }
+    return existingTitles.filter((t) =>
+      matchesVietnameseSearch(
+        `#${t.id} ${t.title} ${t.genre_name} ${t.authors.map((a) => a.name).join(" ")}`,
+        titleFilter
+      )
+    );
+  }, [existingTitles, titleFilter]);
+
   const authorOptions = useMemo(
     () =>
-      authors.map((author) => ({
-        value: String(author.id),
-        label: author.name,
-      })),
+      [...authors]
+        .sort((a, b) => compareVietnameseAlpha(a.name, b.name))
+        .map((author) => ({
+          value: String(author.id),
+          label: author.name,
+        })),
     [authors]
   );
 
@@ -168,6 +202,44 @@ export function AddBookTitlePage() {
   function handleRemoveAuthor(authorId: number) {
     clearSavedSnapshotOnEdit();
     setSelectedAuthors((prev) => prev.filter((a) => a.id !== authorId));
+  }
+
+  async function handleCreateQuickAuthor() {
+    if (isCreatingQuickAuthor || isSaving) {
+      return;
+    }
+    const normalized = normalizeCollapsedWhitespace(quickAuthorName);
+    if (!normalized || normalized.length > 100) {
+      setFeedback({ type: "error", message: b.quickAddAuthorInvalid });
+      return;
+    }
+
+    setIsCreatingQuickAuthor(true);
+    setFeedback(null);
+    try {
+      const created = await createCatalogItemApi("authors", normalized);
+      await queryClient.invalidateQueries({ queryKey: catalogQueryKey("authors") });
+      clearSavedSnapshotOnEdit();
+      setSelectedAuthors((prev) =>
+        prev.some((a) => a.id === created.id)
+          ? prev
+          : [...prev, { id: created.id, name: created.name }]
+      );
+      setQuickAuthorName("");
+      setShowQuickAddAuthor(false);
+      setFeedback({
+        type: "success",
+        message: b.quickAddAuthorSuccess(created.name),
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setIsCreatingQuickAuthor(false);
+    }
   }
 
   async function handleSaveTitle() {
@@ -348,6 +420,8 @@ export function AddBookTitlePage() {
             </Alert>
           ) : null}
 
+          <RequiredFieldsLegend />
+
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div className="space-y-1.5">
               <Label>{b.bookTitleIdLabel}</Label>
@@ -438,7 +512,72 @@ export function AddBookTitlePage() {
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>{b.addAuthorToListButton}</span>
               </Button>
+              <Button
+                id="butThemNhanhTacGia"
+                data-testid="butThemNhanhTacGia"
+                type="button"
+                variant="outline"
+                className="shrink-0"
+                disabled={isSaving || isCreatingQuickAuthor}
+                onClick={() => {
+                  setShowQuickAddAuthor((prev) => !prev);
+                  setQuickAuthorName("");
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{b.quickAddAuthorButton}</span>
+              </Button>
             </div>
+
+            {showQuickAddAuthor ? (
+              <div className="flex flex-col gap-2 rounded-xl border border-[#BFE0D4] bg-[#ECF6F2]/45 p-3 sm:flex-row sm:items-center">
+                <Input
+                  id="txtTenTacGiaNhanh"
+                  data-testid="txtTenTacGiaNhanh"
+                  type="text"
+                  maxLength={100}
+                  placeholder={b.quickAddAuthorPlaceholder}
+                  className="flex-1 bg-white"
+                  disabled={isCreatingQuickAuthor}
+                  value={quickAuthorName}
+                  onChange={(e) => setQuickAuthorName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleCreateQuickAuthor();
+                    }
+                  }}
+                />
+                <div className="flex items-center gap-2">
+                  <Button
+                    id="butLuuTacGiaNhanh"
+                    data-testid="butLuuTacGiaNhanh"
+                    type="button"
+                    size="sm"
+                    disabled={isCreatingQuickAuthor}
+                    onClick={() => void handleCreateQuickAuthor()}
+                  >
+                    <span>
+                      {isCreatingQuickAuthor
+                        ? b.quickAddAuthorSavingButton
+                        : b.quickAddAuthorSaveButton}
+                    </span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isCreatingQuickAuthor}
+                    onClick={() => {
+                      setShowQuickAddAuthor(false);
+                      setQuickAuthorName("");
+                    }}
+                  >
+                    {UI_STRINGS.common.cancel}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
 
             {/* Selected Authors List (`tblTacGiaDaChon`) */}
             <div className="pt-2">
@@ -535,8 +674,23 @@ export function AddBookTitlePage() {
 
       {/* Existing Book Titles Reference Table (`tblDanhSachDauSach`) */}
       <Card className="overflow-hidden">
-        <CardHeader className="border-b border-slate-100 pb-3">
+        <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-base">{b.existingTitlesSectionTitle}</CardTitle>
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <Input
+              id="txtLocDauSach"
+              data-testid="txtLocDauSach"
+              type="text"
+              placeholder={b.filterExistingTitlesPlaceholder}
+              className="h-8 bg-white pl-8 text-xs"
+              value={titleFilter}
+              onChange={(e) => setTitleFilter(e.target.value)}
+            />
+          </div>
         </CardHeader>
         <CardContent className="table-flush p-0">
           <Table id="tblDanhSachDauSach" data-testid="tblDanhSachDauSach">
@@ -567,8 +721,14 @@ export function AddBookTitlePage() {
                     {b.existingTitlesEmpty}
                   </TableCell>
                 </TableRow>
+              ) : filteredExistingTitles.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-6 text-center text-slate-500">
+                    {UI_STRINGS.common.quickFilterEmpty}
+                  </TableCell>
+                </TableRow>
               ) : (
-                existingTitles.map((title, idx) => {
+                filteredExistingTitles.map((title, idx) => {
                   const hasEditions = (title.edition_count ?? 0) > 0;
                   return (
                     <TableRow key={title.id}>
