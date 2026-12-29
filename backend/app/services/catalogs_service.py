@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +15,12 @@ from app.core.constants import (
     Messages,
 )
 from app.core.errors import AppError
-from app.core.text_utils import normalize_collapsed
+from app.core.text_utils import (
+    has_vietnamese_accents,
+    normalize_collapsed,
+    sql_unaccent_lower,
+    strip_vietnamese_accents,
+)
 from app.db.errors import (
     PG_FOREIGN_KEY_VIOLATION,
     PG_UNIQUE_VIOLATION,
@@ -109,8 +114,18 @@ async def list_catalog_items(
     if q is not None:
         normalized_q = normalize_collapsed(q)
         if normalized_q:
-            escaped = escape_like_pattern(normalized_q)
-            stmt = stmt.where(spec.model.name.ilike(f"%{escaped}%", escape="\\"))
+            clauses = []
+            for tok in normalized_q.split():
+                if has_vietnamese_accents(tok):
+                    escaped = escape_like_pattern(tok)
+                    clauses.append(spec.model.name.ilike(f"%{escaped}%", escape="\\"))
+                else:
+                    folded = escape_like_pattern(strip_vietnamese_accents(tok).lower())
+                    clauses.append(
+                        sql_unaccent_lower(spec.model.name).like(f"%{folded}%", escape="\\")
+                    )
+            if clauses:
+                stmt = stmt.where(and_(*clauses) if len(clauses) > 1 else clauses[0])
     rows = (await db.scalars(stmt)).all()
     return [CatalogItemResponse(id=row.id, name=row.name) for row in rows]
 

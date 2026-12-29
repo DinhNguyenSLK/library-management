@@ -503,27 +503,32 @@ async def test_concurrent_http_borrow_vs_stock_retire_and_renewal_and_receipt(
         res_a = dict(await asyncio.gather(try_borrow(), try_retire()))
         assert sorted(res_a.values()) in ([200, 409], [201, 409]), res_a
 
-        # Case B: Simultaneous identical-date renewals (MH08) on an expired card (H3 Option 1A).
+        # Case B: Simultaneous identical-date renewals (MH08) with optimistic expected_old_expiry.
         expired_reader = await _create_reader(
             c1,
             full_name="DocGiaHetHanGiaHan",
             card_created_date=today - timedelta(days=250),
         )
+        initial_expired = expired_reader["card_expiry_date"]
         barrier_b = asyncio.Barrier(2)
 
         async def try_renew(cli: AsyncClient) -> tuple[int, dict]:
             await barrier_b.wait()
             resp = await cli.post(
                 f"/api/v1/readers/{expired_reader['id']}/renewals",
-                json={"renewal_date": today.isoformat(), "confirmed": False},
+                json={
+                    "renewal_date": today.isoformat(),
+                    "confirmed": True,
+                    "expected_old_expiry_date": initial_expired,
+                },
             )
             return resp.status_code, resp.json()
 
         res_b = await asyncio.gather(try_renew(c1), try_renew(c2))
-        assert sorted(code for code, _ in res_b) == [201, 400], res_b
+        assert sorted(code for code, _ in res_b) == [201, 409], res_b
         winner_b = next(body for code, body in res_b if code == 201)
-        loser_b = next(body for code, body in res_b if code == 400)
-        assert loser_b["code"] == "RENEWAL_NOT_EXTENDING"
+        loser_b = next(body for code, body in res_b if code == 409)
+        assert loser_b["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
         assert loser_b["details"]["old_expiry_date"] == winner_b["new_expiry_date"]
 
         # Case B2: Stale `expected_old_expiry_date` confirmation race returns 409 with latest date.

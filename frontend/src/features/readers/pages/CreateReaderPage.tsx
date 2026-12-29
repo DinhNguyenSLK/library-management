@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Printer, RotateCcw, UserPlus } from "lucide-react";
+import { ArrowLeft, BookUp, Printer, RotateCcw, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
 import {
@@ -18,6 +18,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { Select } from "@/components/ui/select";
 import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
@@ -63,6 +64,7 @@ export function CreateReaderPage() {
   const { hasPermission } = useAuth();
 
   const canSearchReaders = hasPermission(FUNCTION_IDS.MANAGE_READERS);
+  const canBorrowBooks = hasPermission(FUNCTION_IDS.BORROW_BOOKS);
 
   const readerTypesQuery = useQuery({
     queryKey: catalogQueryKey("reader-types"),
@@ -133,10 +135,27 @@ export function CreateReaderPage() {
     return expiryIso ? formatDateVN(expiryIso) : "—";
   }, [cardCreatedText, savedReader, settings]);
 
+  const computedAgeInfo = useMemo(() => {
+    const birthIso = savedReader ? savedReader.birth_date : parseDateVN(birthDateText);
+    const createdIso = savedReader
+      ? savedReader.card_created_date
+      : parseDateVN(cardCreatedText);
+    if (!birthIso || !createdIso || birthIso > createdIso || !settings) {
+      return null;
+    }
+    const age = calculateCompletedAge(birthIso, createdIso);
+    if (age === null) {
+      return null;
+    }
+    const valid = age >= settings.TuoiToiThieu && age <= settings.TuoiToiDa;
+    return { age, valid };
+  }, [birthDateText, cardCreatedText, savedReader, settings]);
+
   function runEarlyWarningCheck(
     nextBirthText: string,
     nextCreatedText: string,
-    nextEmail: string
+    nextEmail: string,
+    checkEmailSyntax: boolean
   ) {
     const currentTodayIso = getTodayIsoVN();
     const createdIso = parseDateVN(nextCreatedText);
@@ -195,14 +214,16 @@ export function CreateReaderPage() {
       }
     }
 
-    const normalizedEmail = normalizeTrimmedText(nextEmail);
-    if (normalizedEmail && !isValidEmail(normalizedEmail)) {
-      setFeedback({
-        type: "error",
-        message: r.errors.emailInvalid,
-        silentToast: true,
-      });
-      return;
+    if (checkEmailSyntax) {
+      const normalizedEmail = normalizeTrimmedText(nextEmail);
+      if (normalizedEmail && !isValidEmail(normalizedEmail)) {
+        setFeedback({
+          type: "error",
+          message: r.errors.emailInvalid,
+          silentToast: true,
+        });
+        return;
+      }
     }
 
     setFeedback(null);
@@ -211,21 +232,30 @@ export function CreateReaderPage() {
   function handleBirthDateChange(next: string) {
     setBirthDateText(next);
     if (!isLocked) {
-      runEarlyWarningCheck(next, cardCreatedText, email);
+      runEarlyWarningCheck(next, cardCreatedText, email, false);
     }
   }
 
   function handleCardCreatedChange(next: string) {
     setCardCreatedText(next);
     if (!isLocked) {
-      runEarlyWarningCheck(birthDateText, next, email);
+      runEarlyWarningCheck(birthDateText, next, email, false);
     }
   }
 
   function handleEmailChange(next: string) {
     setEmail(next);
+    if (!isLocked && feedback?.message === r.errors.emailInvalid) {
+      const normalized = normalizeTrimmedText(next);
+      if (!normalized || isValidEmail(normalized)) {
+        runEarlyWarningCheck(birthDateText, cardCreatedText, next, false);
+      }
+    }
+  }
+
+  function handleEmailBlur() {
     if (!isLocked) {
-      runEarlyWarningCheck(birthDateText, cardCreatedText, next);
+      runEarlyWarningCheck(birthDateText, cardCreatedText, email, true);
     }
   }
 
@@ -334,6 +364,19 @@ export function CreateReaderPage() {
         birth_date: payload.birth_date,
         email: payload.email,
       });
+
+      const emailConflict = duplicateCheck.items.find((item) => item.matched_email);
+      if (emailConflict) {
+        setFeedback({
+          type: "error",
+          message: r.duplicateEmailBlockedError(
+            payload.email,
+            emailConflict.id,
+            emailConflict.full_name
+          ),
+        });
+        return;
+      }
 
       if (duplicateCheck.items.length > 0) {
         setDuplicateModal({
@@ -518,6 +561,7 @@ export function CreateReaderPage() {
             </dl>
 
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              <RequiredFieldsLegend />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="txtHoTen" required>{r.fullNameLabel}</Label>
@@ -597,7 +641,37 @@ export function CreateReaderPage() {
                     disabled={isSubmitting || isLocked}
                     value={email}
                     onChange={(e) => handleEmailChange(e.target.value)}
+                    onBlur={handleEmailBlur}
                   />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>{r.computedAgeLabel}</Label>
+                  <div
+                    id="lblTuoiTinhDuoc"
+                    data-testid="lblTuoiTinhDuoc"
+                    className={
+                      computedAgeInfo === null
+                        ? "flex h-10 items-center rounded-lg border border-slate-200/80 bg-slate-50/70 px-3.5 text-xs italic text-slate-500"
+                        : computedAgeInfo.valid
+                          ? "flex h-10 items-center rounded-lg border border-[#BFE0D4] bg-[#ECF6F2]/60 px-3.5 text-xs font-semibold text-[#1B4D3E] tabular-nums"
+                          : "flex h-10 items-center rounded-lg border border-red-200 bg-red-50/70 px-3.5 text-xs font-semibold text-red-700 tabular-nums"
+                    }
+                  >
+                    {computedAgeInfo && settings
+                      ? computedAgeInfo.valid
+                        ? r.computedAgeValid(
+                            computedAgeInfo.age,
+                            settings.TuoiToiThieu,
+                            settings.TuoiToiDa
+                          )
+                        : r.computedAgeInvalid(
+                            computedAgeInfo.age,
+                            settings.TuoiToiThieu,
+                            settings.TuoiToiDa
+                          )
+                      : r.computedAgePlaceholder}
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-2">
@@ -643,6 +717,20 @@ export function CreateReaderPage() {
                   <Printer className="h-4 w-4" aria-hidden="true" />
                   <span>{r.printCardButton}</span>
                 </Button>
+                {savedReader && canBorrowBooks ? (
+                  <Button
+                    id="butChuyenMuonSach"
+                    data-testid="butChuyenMuonSach"
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      navigate(`/circulation/borrows/new?readerId=${savedReader.id}`)
+                    }
+                  >
+                    <BookUp className="h-4 w-4" aria-hidden="true" />
+                    <span>{r.borrowNowAfterSaveButton}</span>
+                  </Button>
+                ) : null}
                 <Button
                   id="butLapThe"
                   data-testid="butLapThe"

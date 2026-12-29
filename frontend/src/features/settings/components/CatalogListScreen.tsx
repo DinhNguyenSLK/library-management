@@ -27,8 +27,8 @@ import { ApiError } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
 import { formatIntegerVN } from "@/lib/formatters";
 import {
+  matchesVietnameseSearch,
   normalizeCollapsedWhitespace,
-  normalizeNfc,
   normalizeTrimmedText,
 } from "@/lib/validation";
 
@@ -95,12 +95,11 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
     if (!config.searchable) {
       return allItems;
     }
-    const lowered = normalizedSearch.toLowerCase();
-    if (!lowered) {
+    if (!normalizedSearch) {
       return allItems;
     }
     return allItems.filter((item) =>
-      normalizeNfc(item.name).toLowerCase().includes(lowered)
+      matchesVietnameseSearch(item.name, normalizedSearch)
     );
   }, [allItems, config.searchable, normalizedSearch]);
 
@@ -216,8 +215,13 @@ export function CatalogListScreen({ config }: { config: CatalogListScreenConfig 
 
       {/* Inline Add Card */}
       <Card>
-        <CardHeader className="pb-3">
+        <CardHeader className="flex flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-base">{config.addSectionTitle}</CardTitle>
+          <p className="text-xs text-slate-500">
+            {UI_STRINGS.common.requiredFieldsPrefix}{" "}
+            <span className="font-semibold text-red-600">*</span>{" "}
+            {UI_STRINGS.common.requiredFieldsSuffix}
+          </p>
         </CardHeader>
         <CardContent>
           <form

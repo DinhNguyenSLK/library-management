@@ -1,4 +1,8 @@
-import { apiRequest } from "@/lib/api-client";
+import {
+  apiDownloadBlob,
+  apiRequest,
+  type DownloadedBlobResult,
+} from "@/lib/api-client";
 import { normalizeTrimmedText } from "@/lib/validation";
 
 export type BookCopyStatus = "Có thể mượn" | "Đang được mượn" | "Ngừng lưu hành";
@@ -51,10 +55,34 @@ export interface BookCopyActiveLoan {
   overdue_days: number;
 }
 
+export interface BookCopyRetirementInfo {
+  reason_type: "stock_retired" | "reader_loss_damage" | string;
+  book_condition?: string | null;
+  return_date?: string | null;
+  loss_record_id?: number | null;
+  compensation_amount?: number | null;
+  reader_id?: number | null;
+  reader_full_name?: string | null;
+}
+
+export interface BookCopyLoanHistoryItem {
+  borrow_slip_id: number;
+  reader_id?: number | null;
+  reader_full_name?: string | null;
+  borrow_date: string;
+  due_date: string;
+  return_date?: string | null;
+  return_condition?: string | null;
+  late_fine: number;
+  compensation_amount: number;
+  loss_record_id?: number | null;
+}
+
 export interface BookCopyDetail {
   copy_id: number;
   edition_id: number;
   title_id: number;
+  receipt_id?: number | null;
   title: string;
   genre_name: string;
   authors: string[];
@@ -65,6 +93,8 @@ export interface BookCopyDetail {
   last_return_date: string | null;
   status: BookCopyStatus;
   current_loan?: BookCopyActiveLoan | null;
+  retirement_info?: BookCopyRetirementInfo | null;
+  loan_history?: BookCopyLoanHistoryItem[];
 }
 
 export interface BookCopyRetireResponse {
@@ -161,9 +191,7 @@ export function bookReceiptDetailQueryKey(receiptId: number) {
   return ["book-receipts", "detail", receiptId] as const;
 }
 
-export function searchBookCopiesApi(
-  filters: BookCopySearchParams = {}
-): Promise<BookCopyListResponse> {
+function buildBookCopyFilterQueryString(filters: BookCopySearchParams): string {
   const params = new URLSearchParams();
   if (filters.copy_id !== undefined) {
     params.set("copy_id", String(filters.copy_id));
@@ -183,8 +211,23 @@ export function searchBookCopiesApi(
   if (filters.status) {
     params.set("status", filters.status);
   }
-  const qs = params.toString();
+  return params.toString();
+}
+
+export function searchBookCopiesApi(
+  filters: BookCopySearchParams = {}
+): Promise<BookCopyListResponse> {
+  const qs = buildBookCopyFilterQueryString(filters);
   return apiRequest<BookCopyListResponse>(`/books/copies${qs ? `?${qs}` : ""}`, {
+    method: "GET",
+  });
+}
+
+export function exportBookCopiesXlsxApi(
+  filters: BookCopySearchParams = {}
+): Promise<DownloadedBlobResult> {
+  const qs = buildBookCopyFilterQueryString(filters);
+  return apiDownloadBlob(`/books/copies/export${qs ? `?${qs}` : ""}`, {
     method: "GET",
   });
 }

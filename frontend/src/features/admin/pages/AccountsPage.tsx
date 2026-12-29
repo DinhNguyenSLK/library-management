@@ -28,7 +28,7 @@ import {
 import { ApiError } from "@/lib/api-client";
 import { useRouteFlash } from "@/lib/flash";
 import { formatIntegerVN } from "@/lib/formatters";
-import { normalizeNfc, normalizeTrimmedText } from "@/lib/validation";
+import { matchesVietnameseSearch, normalizeTrimmedText } from "@/lib/validation";
 
 /**
  * MH29 — Account Management ("Màn hình Quản lý tài khoản", Tables 5.58–5.59).
@@ -59,7 +59,7 @@ export function AccountsPage() {
   );
 
   const filteredAccounts = useMemo(() => {
-    const trimmed = normalizeTrimmedText(keyword).toLowerCase();
+    const trimmed = normalizeTrimmedText(keyword);
     const groupFilter = selectedGroupId ? Number(selectedGroupId) : null;
 
     return allAccounts.filter((acc) => {
@@ -70,8 +70,8 @@ export function AccountsPage() {
         return true;
       }
       return (
-        normalizeNfc(acc.username).toLowerCase().includes(trimmed) ||
-        normalizeNfc(acc.full_name).toLowerCase().includes(trimmed)
+        matchesVietnameseSearch(acc.username, trimmed) ||
+        matchesVietnameseSearch(acc.full_name, trimmed)
       );
     });
   }, [allAccounts, keyword, selectedGroupId]);

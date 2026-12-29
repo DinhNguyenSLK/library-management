@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  BookCheck,
   BookOpenCheck,
+  CalendarClock,
   Eye,
   Plus,
   Printer,
@@ -20,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import {
   Table,
   TableBody,
@@ -28,7 +31,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
+import { useAuth } from "@/features/auth/context/use-auth";
 import {
   BOOK_COPIES_QUERY_KEY,
   getBookCopyDetailApi,
@@ -59,12 +64,15 @@ import { ApiError } from "@/lib/api-client";
 import {
   addDaysIso,
   formatDateVN,
+  formatIntegerVN,
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
 import {
   BOOK_COPY_ID_PREFIXES,
+  matchesVietnameseSearch,
   normalizeReaderLookupQuery,
+  parsePositiveIntId,
   parsePrefixedPositiveIntId,
 } from "@/lib/validation";
 
@@ -115,7 +123,12 @@ function getCopyBorrowDateViolation(
  */
 export function CreateBorrowSlipPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
+
+  const canRenewReader = hasPermission(FUNCTION_IDS.RENEW_READER);
+  const canReturnBooks = hasPermission(FUNCTION_IDS.RETURN_BOOKS);
 
   const c = UI_STRINGS.circulation;
   const b = UI_STRINGS.books;
@@ -148,6 +161,7 @@ export function CreateBorrowSlipPage() {
 
   const [savedSlip, setSavedSlip] = useState<BorrowSlipResponse | null>(null);
   const [viewingBorrowId, setViewingBorrowId] = useState<number | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("");
 
   const borrowDetailQuery = useQuery({
     queryKey: borrowDetailQueryKey(viewingBorrowId ?? 0),
@@ -690,6 +704,45 @@ export function CreateBorrowSlipPage() {
     ? { type: "error" as const, message: settingsError }
     : feedback;
 
+  // Auto-load `?readerId=:id` once when navigated from MH04/MH05/MH08.
+  const initialReaderIdParam = searchParams.get("readerId");
+  const appliedReaderParamRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !initialReaderIdParam ||
+      appliedReaderParamRef.current === initialReaderIdParam
+    ) {
+      return;
+    }
+    appliedReaderParamRef.current = initialReaderIdParam;
+    const parsedId = parsePositiveIntId(initialReaderIdParam);
+    if (parsedId === null) {
+      setFeedback({ type: "error", message: r.notFoundMessage });
+      return;
+    }
+    void loadReaderContext(parsedId);
+  }, [initialReaderIdParam, loadReaderContext, r.notFoundMessage]);
+
+  const overdueLoansAtBorrowDate = useMemo(() => {
+    if (!context || !parsedBorrowIso || isLocked) {
+      return [];
+    }
+    return context.active_loans.filter((loan) => loan.due_date < parsedBorrowIso);
+  }, [context, isLocked, parsedBorrowIso]);
+
+  const filteredBorrows = useMemo(() => {
+    const items = borrowsQuery.data?.items ?? [];
+    if (!historyFilter.trim()) {
+      return items;
+    }
+    return items.filter((item) =>
+      matchesVietnameseSearch(
+        `#${item.borrow_slip_id} #${item.reader_id} ${item.full_name} ${formatDateVN(item.borrow_date)}`,
+        historyFilter
+      )
+    );
+  }, [borrowsQuery.data?.items, historyFilter]);
+
   return (
     <>
       <div className="space-y-6 print:hidden">
@@ -733,6 +786,7 @@ export function CreateBorrowSlipPage() {
         {/* Borrow Header & Reader Lookup Card */}
         <Card>
           <CardContent className="space-y-5 pt-6">
+            <RequiredFieldsLegend />
             {/* Row 1: Slip ID, Borrow Date, Due Date */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
@@ -927,6 +981,88 @@ export function CreateBorrowSlipPage() {
                 </dd>
               </div>
             </dl>
+
+            {/* Contextual Quick Resolution Callouts (Slide 22) */}
+            {!isLocked && context && readerEligibility.expired && canRenewReader ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200/90 bg-red-50/55 px-4 py-3 text-xs text-red-800">
+                <span>
+                  {c.errors.borrowCardExpired(
+                    formatDateVN(context.reader.card_expiry_date)
+                  )}
+                </span>
+                <Button
+                  id="butChuyenGiaHanNgay"
+                  data-testid="butChuyenGiaHanNgay"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 border-red-200 bg-white text-xs text-red-700 hover:bg-red-50"
+                  onClick={() =>
+                    navigate(`/readers/renew?readerId=${context.reader.id}`)
+                  }
+                >
+                  <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{c.quickRenewExpiredButton}</span>
+                </Button>
+              </div>
+            ) : null}
+
+            {!isLocked && context && overdueLoansAtBorrowDate.length > 0 ? (
+              <div
+                id="secSachQuaHanChanMuon"
+                data-testid="secSachQuaHanChanMuon"
+                className="space-y-2 rounded-xl border border-red-200/90 bg-red-50/55 p-3.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-red-800">
+                    {c.overdueBlockingListTitle}
+                  </p>
+                  {canReturnBooks ? (
+                    <Button
+                      id="butChuyenTraSachNgay"
+                      data-testid="butChuyenTraSachNgay"
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 border-red-200 bg-white text-xs text-red-700 hover:bg-red-50"
+                      onClick={() =>
+                        navigate(`/circulation/returns/new?readerId=${context.reader.id}`)
+                      }
+                    >
+                      <BookCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{c.quickGoToReturnButton}</span>
+                    </Button>
+                  ) : null}
+                </div>
+                <ul className="space-y-1 text-red-900">
+                  {overdueLoansAtBorrowDate.map((loan) => (
+                    <li key={loan.copy_id} className="tabular-nums">
+                      <span className="font-mono font-semibold">#{loan.copy_id}</span> –{" "}
+                      <span className="font-medium">{loan.title}</span> ({c.dueDateLabel}:{" "}
+                      {formatDateVN(loan.due_date)})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {!isLocked &&
+            context &&
+            readerEligibility.eligible &&
+            context.active_loans.length > 0 ? (
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/65 px-3.5 py-2.5 text-xs text-slate-600">
+                <span className="font-semibold text-slate-700">
+                  {c.activeHoldingListTitle(
+                    formatIntegerVN(context.active_loans.length)
+                  )}{" "}
+                </span>
+                <span>
+                  {context.active_loans
+                    .map((loan) => `#${loan.copy_id} ${loan.title}`)
+                    .join(" · ")}
+                </span>
+              </div>
+            ) : null}
 
             {/* Book Copy Entry (`txtMaCuonSach` + `butThemSach`) */}
             <div className="space-y-1.5">
@@ -1155,8 +1291,23 @@ export function CreateBorrowSlipPage() {
 
         {/* Borrow Slip History Table (`tblLichSuPhieuMuon`) */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-slate-100 pb-3">
+          <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{c.borrowHistorySectionTitle}</CardTitle>
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <Input
+                id="txtLocLichSuPhieuMuon"
+                data-testid="txtLocLichSuPhieuMuon"
+                type="text"
+                placeholder={UI_STRINGS.common.quickFilterPlaceholder}
+                className="h-8 bg-white pl-8 text-xs"
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+              />
+            </div>
           </CardHeader>
           <CardContent className="table-flush p-0">
             <Table id="tblLichSuPhieuMuon" data-testid="tblLichSuPhieuMuon">
@@ -1198,8 +1349,14 @@ export function CreateBorrowSlipPage() {
                       {c.borrowHistoryEmpty}
                     </TableCell>
                   </TableRow>
+                ) : filteredBorrows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.common.quickFilterEmpty}
+                    </TableCell>
+                  </TableRow>
                 ) : (
-                  (borrowsQuery.data?.items ?? []).map((item, idx) => {
+                  filteredBorrows.map((item, idx) => {
                     const allReturned =
                       item.total_books > 0 && item.returned_books >= item.total_books;
                     return (

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { changePasswordApi } from "@/features/auth/api/auth-api";
 import { useAuth } from "@/features/auth/context/use-auth";
@@ -191,6 +192,8 @@ export function ChangePasswordPage() {
           ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <RequiredFieldsLegend />
+
             <div className="space-y-2">
               <Label htmlFor="txtMatKhauCu" required>
                 {UI_STRINGS.changePassword.oldPasswordLabel}

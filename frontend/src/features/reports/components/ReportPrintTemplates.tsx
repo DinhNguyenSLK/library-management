@@ -5,6 +5,7 @@ import type {
   OverdueBooksReportResponse,
 } from "@/features/reports/api/reports-api";
 import {
+  formatCurrencyVND,
   formatDateVN,
   formatIntegerVN,
   formatPercentVN,
@@ -24,11 +25,24 @@ export function BorrowsByGenrePrintBM10_1({
   }
   const rep = UI_STRINGS.reports;
 
+  const subtitle =
+    report.period_label ||
+    (report.period_type === "year"
+      ? rep.formatYearPeriod(report.year)
+      : report.period_type === "range"
+        ? rep.formatRangePeriod(
+            report.start_month ?? report.month,
+            report.end_month ?? report.month,
+            report.year
+          )
+        : rep.formatReportPeriod(report.month, report.year));
+
   return (
     <PrintSheet
       formCode="BM10.1"
       title={rep.bm10_1PrintTitle}
-      subtitle={rep.formatReportPeriod(report.month, report.year)}
+      subtitle={subtitle}
+      rightSignatureLabel={UI_STRINGS.common.printPreparedByLabel}
     >
       <table className="w-full border-collapse border border-black text-xs">
         <thead>
@@ -74,7 +88,9 @@ export function BorrowsByGenrePrintBM10_1({
             <td className="border border-black px-2 py-2 text-right font-bold tabular-nums">
               {formatIntegerVN(report.total_borrows)}
             </td>
-            <td className="border border-black px-2 py-2" />
+            <td className="border border-black px-2 py-2 text-right font-bold tabular-nums">
+              {formatPercentVN(report.total_borrows > 0 ? 100 : 0)}
+            </td>
           </tr>
         </tfoot>
       </table>
@@ -95,12 +111,17 @@ export function OverdueBooksPrintBM10_2({
     return null;
   }
   const rep = UI_STRINGS.reports;
+  const isPeriodMode =
+    report.period_type === "month" || report.period_type === "year";
+  const subtitle =
+    report.period_label || rep.bm10_2PrintDatePrefix(formatDateVN(report.report_date));
 
   return (
     <PrintSheet
       formCode="BM10.2"
       title={rep.bm10_2PrintTitle}
-      subtitle={rep.bm10_2PrintDatePrefix(formatDateVN(report.report_date))}
+      subtitle={subtitle}
+      rightSignatureLabel={UI_STRINGS.common.printPreparedByLabel}
     >
       <table className="w-full border-collapse border border-black text-xs">
         <thead>
@@ -111,12 +132,22 @@ export function OverdueBooksPrintBM10_2({
             <th className="border border-black px-2 py-1.5 text-left font-semibold">
               {rep.colBookTitle}
             </th>
-            <th className="w-32 border border-black px-2 py-1.5 text-center font-semibold">
+            <th className="w-28 border border-black px-2 py-1.5 text-center font-semibold">
               {rep.colBorrowDate}
             </th>
-            <th className="w-36 border border-black px-2 py-1.5 text-right font-semibold">
+            {isPeriodMode ? (
+              <th className="w-36 border border-black px-2 py-1.5 text-center font-semibold">
+                {rep.overdueColStatusReturn}
+              </th>
+            ) : null}
+            <th className="w-32 border border-black px-2 py-1.5 text-right font-semibold">
               {rep.colOverdueDays}
             </th>
+            {isPeriodMode ? (
+              <th className="w-28 border border-black px-2 py-1.5 text-right font-semibold">
+                {rep.overdueColLateFine}
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -129,15 +160,30 @@ export function OverdueBooksPrintBM10_2({
               <td className="border border-black px-2 py-1.5 text-center tabular-nums">
                 {formatDateVN(item.borrow_date)}
               </td>
+              {isPeriodMode ? (
+                <td className="border border-black px-2 py-1.5 text-center tabular-nums">
+                  {item.is_returned && item.return_date
+                    ? rep.overdueReturnedLateBadge(formatDateVN(item.return_date))
+                    : rep.overdueStillOpenBadge}
+                </td>
+              ) : null}
               <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                 {formatIntegerVN(item.overdue_days)}
               </td>
+              {isPeriodMode ? (
+                <td className="border border-black px-2 py-1.5 text-right tabular-nums">
+                  {formatCurrencyVND(item.late_fine ?? 0)}
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
       </table>
       <p className="mt-3 text-right text-xs font-semibold tabular-nums">
         {rep.overdueCountSummary(formatIntegerVN(report.total_overdue))}
+        {isPeriodMode && (report.total_late_fine ?? 0) > 0
+          ? ` · ${rep.overduePeriodSummaryFine}: ${formatCurrencyVND(report.total_late_fine ?? 0)}`
+          : ""}
       </p>
     </PrintSheet>
   );

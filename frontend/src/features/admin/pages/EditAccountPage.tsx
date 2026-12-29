@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { Select } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { UI_STRINGS } from "@/constants/ui-strings";
@@ -266,6 +267,8 @@ export function EditAccountPage() {
           ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+            <RequiredFieldsLegend />
+
             <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 px-4 py-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 {s.usernameLabel}

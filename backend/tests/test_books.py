@@ -1494,3 +1494,151 @@ async def test_book_copy_detail_current_loan_rbac_and_overdue_calculation(
     assert returned_detail["status"] == BookCopyStatus.AVAILABLE.value
     assert returned_detail["current_loan"] is None
     assert returned_detail["last_return_date"] == today.isoformat()
+
+
+async def test_books_bm5_excel_export_accent_search_and_retirement_history_rbac(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify BM5 `.xlsx` export, accent-insensitive search, retirement reason, and RBAC masking."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.core.constants import XLSX_MEDIA_TYPE
+
+    assert (await client.get("/api/v1/books/copies/export")).status_code == 401
+
+    await _login_admin(client)
+    today = get_today()
+
+    title = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Mắt Biếc", "genre_id": 1, "author_ids": [1, 2]},
+        )
+    ).json()
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": (today - timedelta(days=15)).isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title["id"],
+                        "publisher": "NXB Trẻ",
+                        "publish_year": today.year,
+                        "price": 85000,
+                        "quantity": 2,
+                    }
+                ],
+            },
+        )
+    ).json()
+    copy_stock_retired, copy_lost = receipt["items"][0]["copy_ids"]
+
+    # Accent-insensitive title search ("mat biec") matches "Mắt Biếc"!
+    unaccent_copies = await client.get("/api/v1/books/copies", params={"title": "mat biec"})
+    assert unaccent_copies.json()["total"] == 2
+
+    # 1) Retire copy 1 directly in stock.
+    retire_res = await client.patch(f"/api/v1/books/copies/{copy_stock_retired}/retire")
+    assert retire_res.status_code == 200
+
+    # 2) Borrow & report copy 2 as LOST by a reader.
+    reader = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Đặng Thị Mất Sách",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 22, 6, 15).isoformat(),
+                "address": "TP.HCM",
+                "email": "matsach_bm5@example.com",
+                "card_created_date": (today - timedelta(days=20)).isoformat(),
+            },
+        )
+    ).json()
+    assert (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": reader["id"],
+                "borrow_date": (today - timedelta(days=5)).isoformat(),
+                "copy_ids": [copy_lost],
+            },
+        )
+    ).status_code == 201
+    assert (
+        await client.post(
+            "/api/v1/returns",
+            json={
+                "reader_id": reader["id"],
+                "return_date": today.isoformat(),
+                "items": [{"copy_id": copy_lost, "return_condition": "Mất"}],
+            },
+        )
+    ).status_code == 201
+
+    # Admin inspects both retired copies: distinguishes stock retirement vs reader loss!
+    stock_detail = (await client.get(f"/api/v1/books/copies/{copy_stock_retired}")).json()
+    assert stock_detail["receipt_id"] == receipt["receipt_id"]
+    assert stock_detail["retirement_info"]["reason_type"] == "stock_retired"
+    assert stock_detail["loan_history"] == []
+
+    lost_detail = (await client.get(f"/api/v1/books/copies/{copy_lost}")).json()
+    assert lost_detail["retirement_info"]["reason_type"] == "reader_loss_damage"
+    assert lost_detail["retirement_info"]["book_condition"] == "Mất"
+    assert lost_detail["retirement_info"]["reader_id"] == reader["id"]
+    assert lost_detail["retirement_info"]["reader_full_name"] == "Đặng Thị Mất Sách"
+    assert len(lost_detail["loan_history"]) == 1
+    assert lost_detail["loan_history"][0]["reader_full_name"] == "Đặng Thị Mất Sách"
+
+    # Export BM5 Excel filtered by status = Ngừng lưu hành.
+    export_res = await client.get(
+        "/api/v1/books/copies/export",
+        params={"status": BookCopyStatus.RETIRED.value},
+    )
+    assert export_res.status_code == 200
+    assert export_res.headers["content-type"].startswith(XLSX_MEDIA_TYPE)
+    wb = load_workbook(BytesIO(export_res.content))
+    ws = wb.active
+    assert ws.freeze_panes == "A6"
+    assert ws.print_title_rows == "$1:$5"
+    assert [ws.cell(row=5, column=c).value for c in range(1, 7)] == [
+        "STT",
+        "Mã Cuốn Sách",
+        "Tên Sách",
+        "Thể Loại",
+        "Tác Giả",
+        "Tình Trạng",
+    ]
+    assert ws["C6"].value == "Mắt Biếc"
+
+    # YC5-only user can export BM5 and see retirement reason & loan turn dates,
+    # while reader identity (`reader_id` / `reader_full_name`) is masked to None!
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc5_mask_reader_hist",
+        group_name="Chỉ YC5 ẩn tên độc giả",
+        function_ids=[FunctionId.SEARCH_BOOKS],
+    )
+    assert (await client.get("/api/v1/books/copies/export")).status_code == 200
+    yc5_lost = (await client.get(f"/api/v1/books/copies/{copy_lost}")).json()
+    assert yc5_lost["retirement_info"]["reason_type"] == "reader_loss_damage"
+    assert yc5_lost["retirement_info"]["reader_id"] is None
+    assert yc5_lost["retirement_info"]["reader_full_name"] is None
+    assert len(yc5_lost["loan_history"]) == 1
+    assert yc5_lost["loan_history"][0]["reader_id"] is None
+    assert yc5_lost["loan_history"][0]["reader_full_name"] is None
+
+    # YC4-only user lacks YC5 -> 403 on BM5 export.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc4_no_bm5_export",
+        group_name="Không xuất BM5",
+        function_ids=[FunctionId.RECEIVE_BOOKS],
+    )
+    assert (await client.get("/api/v1/books/copies/export")).status_code == 403

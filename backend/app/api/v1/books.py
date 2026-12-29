@@ -1,11 +1,14 @@
 """Book Management & Stock Retirement endpoints (YC4, YC5, YC9-Stock, MH09–MH12)."""
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_any_permission, require_permissions
 from app.core.constants import MAX_PG_INT32, BookCopyStatus, FunctionId
+from app.core.timezone import get_today
 from app.db.session import get_db
+from app.models import Author, Genre
 from app.schemas.auth import MessageResponse
 from app.schemas.base import CopyIdParam
 from app.schemas.books import (
@@ -21,7 +24,7 @@ from app.schemas.books import (
     BookTitleResponse,
     BookTitleUpdateRequest,
 )
-from app.services import books_service
+from app.services import books_service, reports_service
 from app.services.auth_service import CurrentUser
 
 books_router = APIRouter(prefix="/books", tags=["Books"])
@@ -51,6 +54,49 @@ async def list_book_copies(
         author_id=author_id,
         copy_status=status_filter,
     )
+
+
+@books_router.get("/copies/export")
+async def export_book_copies_bm5(
+    copy_id: CopyIdParam | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    title: str | None = Query(default=None, max_length=200),
+    genre_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    author_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    status_filter: BookCopyStatus | None = Query(default=None, alias="status"),
+    _user: CurrentUser = Depends(require_permissions(FunctionId.SEARCH_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export filtered physical book copies (Form BM5) as UTF-8 `.xlsx` (MH09, YC5)."""
+    report = await books_service.search_book_copies(
+        db,
+        copy_id=copy_id,
+        title=title,
+        genre_id=genre_id,
+        author_id=author_id,
+        copy_status=status_filter,
+    )
+    criteria: list[str] = []
+    if copy_id is not None:
+        criteria.append(f"Mã #{copy_id}")
+    if title and title.strip():
+        criteria.append(f"Tên sách: '{title.strip()}'")
+    if genre_id is not None:
+        genre = await db.get(Genre, genre_id)
+        criteria.append(f"Thể loại: {genre.name if genre else genre_id}")
+    if author_id is not None:
+        author = await db.get(Author, author_id)
+        criteria.append(f"Tác giả: {author.name if author else author_id}")
+    if status_filter is not None:
+        criteria.append(f"Tình trạng: {status_filter.value}")
+    filter_summary = (
+        "Điều kiện lọc: " + ", ".join(criteria) if criteria else "Điều kiện lọc: Tất cả"
+    )
+    xlsx_bytes, filename = reports_service.build_book_copies_bm5_xlsx(
+        report,
+        export_date=get_today(),
+        filter_summary=filter_summary,
+    )
+    return reports_service.build_xlsx_download_response(xlsx_bytes, filename)
 
 
 @books_router.get("/copies/lookup", response_model=BookCopyLookupListResponse)

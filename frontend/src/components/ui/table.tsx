@@ -1,18 +1,26 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-export const Table = React.forwardRef<
-  HTMLTableElement,
-  React.HTMLAttributes<HTMLTableElement>
->(({ className, ...props }, ref) => (
-  <div className="table-shell flat-card relative w-full overflow-x-auto rounded-xl border border-slate-200/90 bg-white">
-    <table
-      ref={ref}
-      className={cn("w-full caption-bottom text-sm text-slate-800", className)}
-      {...props}
-    />
-  </div>
-));
+export interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
+  wrapperClassName?: string;
+}
+
+export const Table = React.forwardRef<HTMLTableElement, TableProps>(
+  ({ className, wrapperClassName, ...props }, ref) => (
+    <div
+      className={cn(
+        "table-shell flat-card relative w-full overflow-x-auto rounded-xl border border-slate-200/90 bg-white",
+        wrapperClassName
+      )}
+    >
+      <table
+        ref={ref}
+        className={cn("w-full caption-bottom text-sm text-slate-800", className)}
+        {...props}
+      />
+    </div>
+  )
+);
 Table.displayName = "Table";
 
 export const TableHeader = React.forwardRef<
@@ -21,7 +29,10 @@ export const TableHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <thead
     ref={ref}
-    className={cn("border-b border-slate-200/90 bg-slate-50/90", className)}
+    className={cn(
+      "sticky top-0 z-10 border-b border-slate-200/90 bg-slate-50/95 backdrop-blur-[1px]",
+      className
+    )}
     {...props}
   />
 ));

@@ -29,6 +29,8 @@ export function BorrowSlipPrintBM6({ slip }: { slip: BorrowSlipResponse | null }
       formCode="BM6"
       title={c.bm6PrintTitle}
       subtitle={`${c.borrowSlipIdLabel}: ${slip.borrow_slip_id} — ${r.readerIdLabel}: ${slip.reader_id}`}
+      leftSignatureLabel={UI_STRINGS.common.printReaderSignatureLabel}
+      rightSignatureLabel={UI_STRINGS.common.printLibrarianSignatureLabel}
     >
       <table className="mb-4 w-full border-collapse border border-black text-sm">
         <tbody>
@@ -89,6 +91,9 @@ export function BorrowSlipPrintBM6({ slip }: { slip: BorrowSlipResponse | null }
           ))}
         </tbody>
       </table>
+      <p className="mt-3 text-right text-xs font-semibold tabular-nums">
+        {c.bm6TotalBooksLabel}: {formatIntegerVN(slip.items.length)}
+      </p>
     </PrintSheet>
   );
 }
@@ -110,6 +115,8 @@ export function ReturnSlipPrintBM7({ slip }: { slip: ReturnSlipResponse | null }
       formCode="BM7"
       title={c.bm7PrintTitle}
       subtitle={`${c.returnSlipIdLabel}: ${slip.return_slip_id} — ${r.readerIdLabel}: ${slip.reader_id}`}
+      leftSignatureLabel={UI_STRINGS.common.printReaderSignatureLabel}
+      rightSignatureLabel={UI_STRINGS.common.printLibrarianSignatureLabel}
     >
       <table className="mb-4 w-full border-collapse border border-black text-sm">
         <tbody>
@@ -213,6 +220,8 @@ export function LossRecordPrintBM9({ record }: { record: LossRecordResponse | nu
       formCode="BM9"
       title={c.bm9PrintTitle}
       subtitle={`${c.lossRecordIdLabel}: ${record.loss_record_id}`}
+      leftSignatureLabel={UI_STRINGS.common.printReaderSignatureLabel}
+      rightSignatureLabel={UI_STRINGS.common.printLibrarianSignatureLabel}
     >
       <table className="w-full border-collapse border border-black text-sm">
         <tbody>
@@ -287,6 +296,8 @@ export function FineReceiptPrintBM8({ receipt }: { receipt: FineReceiptResponse 
       formCode="BM8"
       title={c.bm8PrintTitle}
       subtitle={`${c.fineSlipIdLabel}: ${receipt.fine_receipt_id} — ${c.fineDateLabel}: ${formatDateVN(receipt.collection_date)}`}
+      leftSignatureLabel={UI_STRINGS.common.printReaderSignatureLabel}
+      rightSignatureLabel={UI_STRINGS.common.printLibrarianSignatureLabel}
     >
       <table className="w-full border-collapse border border-black text-sm">
         <tbody>

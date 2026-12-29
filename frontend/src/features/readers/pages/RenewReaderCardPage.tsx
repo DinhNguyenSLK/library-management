@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  BookUp,
   CalendarClock,
   Eye,
   Printer,
@@ -24,6 +25,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePickerVN } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import {
   Table,
   TableBody,
@@ -61,7 +63,11 @@ import {
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { normalizeReaderLookupQuery, parsePositiveIntId } from "@/lib/validation";
+import {
+  matchesVietnameseSearch,
+  normalizeReaderLookupQuery,
+  parsePositiveIntId,
+} from "@/lib/validation";
 
 interface EarlyRenewalModalState {
   oldExpiryIso: string;
@@ -80,6 +86,7 @@ export function RenewReaderCardPage() {
   const { hasPermission } = useAuth();
 
   const canSearchReaders = hasPermission(FUNCTION_IDS.MANAGE_READERS);
+  const canBorrowBooks = hasPermission(FUNCTION_IDS.BORROW_BOOKS);
   const r = UI_STRINGS.readers;
 
   const settingsQuery = useQuery({
@@ -104,6 +111,7 @@ export function RenewReaderCardPage() {
   const [savedSlip, setSavedSlip] = useState<RenewalSlipResponse | null>(null);
   const [viewingRenewalSlip, setViewingRenewalSlip] =
     useState<RenewalSlipResponse | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [earlyModal, setEarlyModal] = useState<EarlyRenewalModalState | null>(null);
@@ -183,7 +191,11 @@ export function RenewReaderCardPage() {
           }
         }
         if (cardMonths !== null) {
-          const newExpiryIso = addMonthsClamped(renewalIso, cardMonths);
+          const anchorIso =
+            renewalIso > targetContext.reader.card_expiry_date
+              ? renewalIso
+              : targetContext.reader.card_expiry_date;
+          const newExpiryIso = addMonthsClamped(anchorIso, cardMonths);
           if (newExpiryIso && newExpiryIso <= targetContext.reader.card_expiry_date) {
             return r.errors.renewalDoesNotExtendExpiry(
               formatDateVN(newExpiryIso),
@@ -249,7 +261,7 @@ export function RenewReaderCardPage() {
     void loadReaderContext(parsedId, formatDateVN(getTodayIsoVN()));
   }, [initialReaderIdParam, loadReaderContext, r.notFoundMessage]);
 
-  // Formula (2.2): live preview of `NgayHetHanMoi = NgayGiaHan + ThoiHanThe`.
+  // Stacked renewal formula: `NgayHetHanMoi = max(NgayGiaHan, NgayHetHanCu) + ThoiHanThe`.
   const computedNewExpiryDisplay = useMemo(() => {
     if (savedSlip) {
       return formatDateVN(savedSlip.new_expiry_date);
@@ -261,12 +273,36 @@ export function RenewReaderCardPage() {
     if (!renewalIso || renewalIso > getTodayIsoVN()) {
       return "—";
     }
+    const oldExpiryIso = context?.reader.card_expiry_date ?? null;
+    const anchorIso =
+      oldExpiryIso && renewalIso <= oldExpiryIso ? oldExpiryIso : renewalIso;
     const newExpiryIso = addMonthsClamped(
-      renewalIso,
+      anchorIso,
       activeParams.card_validity_months
     );
     return newExpiryIso ? formatDateVN(newExpiryIso) : "—";
-  }, [activeParams, renewalDateText, savedSlip]);
+  }, [activeParams, context?.reader.card_expiry_date, renewalDateText, savedSlip]);
+
+  const renewalAnchorHint = useMemo(() => {
+    if (!context || !activeParams || isLocked) {
+      return null;
+    }
+    const renewalIso = parseDateVN(renewalDateText);
+    if (!renewalIso || renewalIso > getTodayIsoVN()) {
+      return null;
+    }
+    const oldExpiryIso = context.reader.card_expiry_date;
+    if (renewalIso <= oldExpiryIso) {
+      return r.renewStackedHint(
+        formatDateVN(oldExpiryIso),
+        activeParams.card_validity_months
+      );
+    }
+    return r.renewExpiredHint(
+      formatDateVN(renewalIso),
+      activeParams.card_validity_months
+    );
+  }, [activeParams, context, isLocked, r, renewalDateText]);
 
   const oldExpiryDisplay = savedSlip
     ? formatDateVN(savedSlip.old_expiry_date)
@@ -479,8 +515,9 @@ export function RenewReaderCardPage() {
     }
 
     const oldExpiryIso = context.reader.card_expiry_date;
+    const anchorIso = renewalIso > oldExpiryIso ? renewalIso : oldExpiryIso;
     const newExpiryIso = addMonthsClamped(
-      renewalIso,
+      anchorIso,
       activeParams.card_validity_months
     );
     if (!newExpiryIso) {
@@ -498,19 +535,9 @@ export function RenewReaderCardPage() {
       return;
     }
 
-    // Section 2.2.3 B7 & Table 5.17 #4: warn if card is still valid (`NgayGiaHan <= NgayHetHanCu`).
-    if (renewalIso <= oldExpiryIso) {
-      const daysLost = Math.max(0, diffDaysIso(renewalIso, oldExpiryIso) ?? 0);
-      setEarlyModal({
-        oldExpiryIso,
-        renewalIso,
-        newExpiryIso,
-        daysLost,
-      });
-      return;
-    }
-
-    void submitRenewal(renewalIso, false);
+    // Stacked renewal preserves remaining days when renewing early, so submit directly
+    // with `expected_old_expiry_date` for optimistic concurrency safety.
+    void submitRenewal(renewalIso, true, oldExpiryIso);
   }
 
   function handleCancelEarlyModal() {
@@ -557,6 +584,19 @@ export function RenewReaderCardPage() {
     ? { type: "error" as const, message: settingsError }
     : feedback;
 
+  const filteredRenewals = useMemo(() => {
+    const items = renewalsQuery.data?.items ?? [];
+    if (!historyFilter.trim()) {
+      return items;
+    }
+    return items.filter((item) =>
+      matchesVietnameseSearch(
+        `#${item.id} #${item.reader_id} ${item.full_name} ${formatDateVN(item.renewal_date)}`,
+        historyFilter
+      )
+    );
+  }, [historyFilter, renewalsQuery.data?.items]);
+
   return (
     <>
       <div className="mx-auto max-w-5xl space-y-6 print:hidden">
@@ -601,6 +641,7 @@ export function RenewReaderCardPage() {
             ) : null}
 
             {/* Reader Searchable Lookup (`cboTimDocGia` + `butTimDocGia`) */}
+            <RequiredFieldsLegend />
             <div className="space-y-2">
               <Label htmlFor="cboTimDocGia" required>{r.lookupLabel}</Label>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -761,6 +802,16 @@ export function RenewReaderCardPage() {
               </div>
             </div>
 
+            {renewalAnchorHint ? (
+              <p
+                id="lblGoiYGiaHan"
+                data-testid="lblGoiYGiaHan"
+                className="rounded-xl border border-[#BFE0D4]/80 bg-[#ECF6F2]/50 px-3.5 py-2.5 text-xs leading-relaxed text-[#1B4D3E]"
+              >
+                {renewalAnchorHint}
+              </p>
+            ) : null}
+
             {/* Action Buttons */}
             <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-5">
               <Button
@@ -785,6 +836,20 @@ export function RenewReaderCardPage() {
                 <Printer className="h-4 w-4" aria-hidden="true" />
                 <span>{r.printSlipButton}</span>
               </Button>
+              {savedSlip && canBorrowBooks ? (
+                <Button
+                  id="butChuyenMuonSach"
+                  data-testid="butChuyenMuonSach"
+                  type="button"
+                  variant="secondary"
+                  onClick={() =>
+                    navigate(`/circulation/borrows/new?readerId=${savedSlip.reader_id}`)
+                  }
+                >
+                  <BookUp className="h-4 w-4" aria-hidden="true" />
+                  <span>{r.borrowNowAfterSaveButton}</span>
+                </Button>
+              ) : null}
               <Button
                 id="butGiaHan"
                 data-testid="butGiaHan"
@@ -808,8 +873,23 @@ export function RenewReaderCardPage() {
 
         {/* Renewal History Table (`tblLichSuGiaHan`) */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-slate-100 pb-3">
+          <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{r.renewalHistorySectionTitle}</CardTitle>
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <Input
+                id="txtLocLichSuGiaHan"
+                data-testid="txtLocLichSuGiaHan"
+                type="text"
+                placeholder={UI_STRINGS.common.quickFilterPlaceholder}
+                className="h-8 bg-white pl-8 text-xs"
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+              />
+            </div>
           </CardHeader>
           <CardContent className="table-flush p-0">
             <Table id="tblLichSuGiaHan" data-testid="tblLichSuGiaHan">
@@ -859,8 +939,14 @@ export function RenewReaderCardPage() {
                       {r.renewalHistoryEmpty}
                     </TableCell>
                   </TableRow>
+                ) : filteredRenewals.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.common.quickFilterEmpty}
+                    </TableCell>
+                  </TableRow>
                 ) : (
-                  (renewalsQuery.data?.items ?? []).map((item, idx) => (
+                  filteredRenewals.map((item, idx) => (
                     <TableRow key={item.id}>
                       <TableCell className="px-3 text-center text-xs tabular-nums text-slate-400">
                         {idx + 1}

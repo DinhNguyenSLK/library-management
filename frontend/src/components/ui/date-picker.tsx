@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { formatDateVN, getTodayIsoVN, parseDateVN } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { formatDateDigitsInput } from "@/lib/validation";
 
 export interface DatePickerVNProps {
   id: string;
@@ -177,7 +178,15 @@ export function DatePickerVN({
         readOnly={readOnly}
         value={value}
         className="pr-10 tabular-nums"
-        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey || e.key.length > 1) {
+            return;
+          }
+          if (!/[\d/]/.test(e.key)) {
+            e.preventDefault();
+          }
+        }}
+        onChange={(e) => onChange(formatDateDigitsInput(e.target.value, value))}
       />
       <button
         type="button"

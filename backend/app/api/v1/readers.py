@@ -1,14 +1,18 @@
 """Reader Management endpoints (`/api/v1/readers`, MH04–MH08, YC1–YC3)."""
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_any_permission, require_permissions
 from app.core.constants import MAX_PG_INT32, FunctionId
+from app.core.timezone import get_today
 from app.db.session import get_db
+from app.models import ReaderType
 from app.schemas.auth import MessageResponse
 from app.schemas.base import ReaderIdParam
 from app.schemas.readers import (
+    BorrowStatusFilter,
     CardStatusFilter,
     DebtStatusFilter,
     ReaderCreateRequest,
@@ -24,7 +28,7 @@ from app.schemas.readers import (
     RenewalListResponse,
     RenewalResponse,
 )
-from app.services import readers_service
+from app.services import readers_service, reports_service
 from app.services.auth_service import CurrentUser
 
 router = APIRouter(prefix="/readers", tags=["Readers"])
@@ -37,10 +41,14 @@ async def list_readers(
     reader_type_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     card_status: CardStatusFilter | None = Query(default=None),
     debt_status: DebtStatusFilter | None = Query(default=None),
-    _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
+    borrow_status: BorrowStatusFilter | None = Query(default=None),
+    user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
     db: AsyncSession = Depends(get_db),
 ) -> ReaderListResponse:
-    """Search readers with 5 AND filters for MH04 / Form BM3 (YC3)."""
+    """Search readers with AND filters for MH04 / Form BM3 (YC3) + RBAC-gated borrow counts."""
+    include_borrow_counts = bool(
+        readers_service.READER_ACTIVE_LOANS_PERMISSION_IDS.intersection(user.permission_set)
+    )
     return await readers_service.search_readers(
         db,
         reader_id=reader_id,
@@ -48,7 +56,68 @@ async def list_readers(
         reader_type_id=reader_type_id,
         card_status=card_status,
         debt_status=debt_status,
+        borrow_status=borrow_status,
+        include_borrow_counts=include_borrow_counts,
     )
+
+
+@router.get("/export")
+async def export_readers_bm3(
+    reader_id: ReaderIdParam | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    full_name: str | None = Query(default=None, max_length=100),
+    reader_type_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    card_status: CardStatusFilter | None = Query(default=None),
+    debt_status: DebtStatusFilter | None = Query(default=None),
+    borrow_status: BorrowStatusFilter | None = Query(default=None),
+    user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export filtered reader list (Form BM3) as UTF-8 `.xlsx` (MH04, YC3)."""
+    include_borrow_counts = bool(
+        readers_service.READER_ACTIVE_LOANS_PERMISSION_IDS.intersection(user.permission_set)
+    )
+    report = await readers_service.search_readers(
+        db,
+        reader_id=reader_id,
+        full_name=full_name,
+        reader_type_id=reader_type_id,
+        card_status=card_status,
+        debt_status=debt_status,
+        borrow_status=borrow_status,
+        include_borrow_counts=include_borrow_counts,
+    )
+    criteria: list[str] = []
+    if reader_id is not None:
+        criteria.append(f"Mã #{reader_id}")
+    if full_name and full_name.strip():
+        criteria.append(f"Từ khóa: '{full_name.strip()}'")
+    if reader_type_id is not None:
+        rt = await db.get(ReaderType, reader_type_id)
+        criteria.append(f"Loại: {rt.name if rt else reader_type_id}")
+    if card_status == "valid":
+        criteria.append("Thẻ còn hạn")
+    elif card_status == "expired":
+        criteria.append("Thẻ hết hạn")
+    if debt_status == "has_debt":
+        criteria.append("Có nợ")
+    elif debt_status == "no_debt":
+        criteria.append("Không nợ")
+    if include_borrow_counts:
+        if borrow_status == "borrowing":
+            criteria.append("Đang mượn sách")
+        elif borrow_status == "overdue":
+            criteria.append("Có sách quá hạn")
+        elif borrow_status == "none":
+            criteria.append("Không mượn sách")
+    filter_summary = (
+        "Điều kiện lọc: " + ", ".join(criteria) if criteria else "Điều kiện lọc: Tất cả"
+    )
+    xlsx_bytes, filename = reports_service.build_readers_bm3_xlsx(
+        report,
+        export_date=get_today(),
+        filter_summary=filter_summary,
+    )
+    return reports_service.build_xlsx_download_response(xlsx_bytes, filename)
 
 
 @router.get("/lookup", response_model=ReaderLookupListResponse)
@@ -108,18 +177,18 @@ async def get_reader(
     user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
     db: AsyncSession = Depends(get_db),
 ) -> ReaderDetailResponse:
-    """Fetch reader details alongside live `can_delete` & transaction counts (MH04/MH06/MH07).
-
-    Includes unreturned copies (`active_loans`) only when the caller also holds at least
-    one book/circulation permission (YC5, YC6, or YC7).
-    """
+    """Fetch reader details alongside live `can_delete`, tx counts, and RBAC-gated activity."""
     include_active_loans = bool(
         readers_service.READER_ACTIVE_LOANS_PERMISSION_IDS.intersection(user.permission_set)
     )
+    include_renewal_history = int(FunctionId.RENEW_READER) in user.permission_set
+    include_fine_history = int(FunctionId.COLLECT_FINES) in user.permission_set
     return await readers_service.get_reader_detail(
         db,
         reader_id,
         include_active_loans=include_active_loans,
+        include_renewal_history=include_renewal_history,
+        include_fine_history=include_fine_history,
     )
 
 

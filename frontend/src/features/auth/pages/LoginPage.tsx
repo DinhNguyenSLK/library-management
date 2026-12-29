@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth, type FlashMessage } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
@@ -34,6 +35,10 @@ export function LoginPage() {
 
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    document.title = `${UI_STRINGS.login.subtitle} — ${UI_STRINGS.app.shortTitle}`;
+  }, []);
 
   useEffect(() => {
     if (!isLoading && user) {
@@ -204,6 +209,8 @@ export function LoginPage() {
             ) : null}
 
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              <RequiredFieldsLegend />
+
               <div className="space-y-1.5">
                 <Label htmlFor="txtTenDangNhap" required>
                   {UI_STRINGS.login.usernameLabel}

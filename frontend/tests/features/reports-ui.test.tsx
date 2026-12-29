@@ -15,6 +15,7 @@ vi.mock("@/features/reports/api/reports-api", async (importOriginal) => {
   return {
     ...actual,
     getBorrowsByGenreReportApi: vi.fn(),
+    getBorrowsByGenreDetailsApi: vi.fn(),
     exportBorrowsByGenreXlsxApi: vi.fn(),
     getOverdueBooksReportApi: vi.fn(),
     exportOverdueBooksXlsxApi: vi.fn(),
@@ -330,5 +331,99 @@ describe("Phase 6 Statistical Report screens (MH17–MH18, BM10.1–BM10.2)", ()
     });
 
     downloadSpy.mockRestore();
+  });
+
+  it("MH17 shows Tạm tính/Chính thức badges and opens interactive drill-down dialog for genre counts", async () => {
+    vi.mocked(reportsApi.getBorrowsByGenreReportApi)
+      .mockResolvedValueOnce({
+        month: todayMonth,
+        year: todayYear,
+        total_borrows: 2,
+        items: [
+          { genre_id: 1, genre_name: "Tin học", borrow_count: 2, ratio: 100 },
+          { genre_id: 2, genre_name: "Văn học", borrow_count: 0, ratio: 0 },
+        ],
+      })
+      .mockResolvedValueOnce({
+        month: 1,
+        year: 2025,
+        total_borrows: 1,
+        items: [{ genre_id: 1, genre_name: "Tin học", borrow_count: 1, ratio: 100 }],
+      });
+
+    vi.mocked(reportsApi.getBorrowsByGenreDetailsApi).mockResolvedValue({
+      month: todayMonth,
+      year: todayYear,
+      genre_id: 1,
+      genre_name: "Tin học",
+      total: 2,
+      items: [
+        {
+          borrow_slip_id: 501,
+          borrow_date: todayIso,
+          due_date: todayIso,
+          copy_id: 11,
+          title: "Giải Thuật Và Lập Trình",
+          genre_id: 1,
+          genre_name: "Tin học",
+          reader_id: 7,
+          reader_name: "Nguyễn Minh Khang",
+          return_date: null,
+          return_condition: null,
+          is_overdue: false,
+        },
+        {
+          borrow_slip_id: 502,
+          borrow_date: todayIso,
+          due_date: todayIso,
+          copy_id: 12,
+          title: "Cơ Sở Dữ Liệu",
+          genre_id: 1,
+          genre_name: "Tin học",
+          reader_id: null,
+          reader_name: null,
+          return_date: todayIso,
+          return_condition: "Bình thường",
+          is_overdue: false,
+        },
+      ],
+    });
+
+    renderAt("/reports/borrows-by-genre");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblTrangThaiBaoCao")).toHaveTextContent("Tạm tính");
+    });
+
+    // Click genre count -> opens drill-down dialog right on MH17
+    fireEvent.click(screen.getByTestId("butXemChiTietTheLoai-1"));
+    await waitFor(() => {
+      expect(screen.getByTestId("tblChiTietLuotMuon")).toHaveTextContent(
+        "Giải Thuật Và Lập Trình"
+      );
+    });
+    expect(screen.getByTestId("tblChiTietLuotMuon")).toHaveTextContent(
+      "Nguyễn Minh Khang"
+    );
+    expect(screen.getByTestId("tblChiTietLuotMuon")).toHaveTextContent(
+      "Ẩn theo quyền"
+    );
+    expect(reportsApi.getBorrowsByGenreDetailsApi).toHaveBeenCalledWith(
+      todayMonth,
+      todayYear,
+      1
+    );
+
+    // Close dialog, switch to past month (01/2025) -> shows Chính thức badge
+    fireEvent.click(screen.getAllByRole("button", { name: "Đóng" })[0]);
+    fireEvent.change(screen.getByTestId("cboThang"), { target: { value: "1" } });
+    fireEvent.change(screen.getByTestId("numNam"), { target: { value: "2025" } });
+    fireEvent.click(screen.getByTestId("butLapBaoCao"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblTrangThaiBaoCao")).toHaveTextContent(
+        "Chính thức"
+      );
+    });
   });
 });

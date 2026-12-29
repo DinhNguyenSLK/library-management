@@ -64,12 +64,40 @@ class BookCopyActiveLoanResponse(BaseModel):
     overdue_days: int
 
 
+class BookCopyRetirementInfoResponse(BaseModel):
+    """Retirement reason metadata for a physical copy in `"Ngừng lưu hành"` status."""
+
+    reason_type: str
+    book_condition: str | None = None
+    return_date: date | None = None
+    loss_record_id: int | None = None
+    compensation_amount: int | None = None
+    reader_id: int | None = None
+    reader_full_name: str | None = None
+
+
+class BookCopyLoanHistoryItemResponse(BaseModel):
+    """Single circulation turn of a physical copy, masking reader identity unless authorized."""
+
+    borrow_slip_id: int
+    reader_id: int | None = None
+    reader_full_name: str | None = None
+    borrow_date: date
+    due_date: date
+    return_date: date | None = None
+    return_condition: str | None = None
+    late_fine: int = 0
+    compensation_amount: int = 0
+    loss_record_id: int | None = None
+
+
 class BookCopyDetailResponse(BaseModel):
-    """Full copy, edition, intake, latest return, and optional active loan metadata."""
+    """Full copy, edition, intake, latest return, retirement reason, and circulation history."""
 
     copy_id: int
     edition_id: int
     title_id: int
+    receipt_id: int | None = None
     title: str
     genre_name: str
     authors: list[str]
@@ -80,6 +108,8 @@ class BookCopyDetailResponse(BaseModel):
     last_return_date: date | None
     status: str
     current_loan: BookCopyActiveLoanResponse | None = None
+    retirement_info: BookCopyRetirementInfoResponse | None = None
+    loan_history: list[BookCopyLoanHistoryItemResponse] = []
 
 
 class BookCopyRetireResponse(BaseModel):

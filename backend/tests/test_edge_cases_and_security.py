@@ -460,46 +460,35 @@ async def test_h3_renewal_shortening_same_day_and_stale_confirmation(client: Asy
     )
     assert reader["card_expiry_date"] == date(y, 3, 30).isoformat()
 
-    # Step 2: Set ThoiHanThe = 1, renew on y-02-28 -> new_expiry = y-03-28 < y-03-30!
-    # MUST return 400 RENEWAL_NOT_EXTENDING even with confirmed=True.
+    # Step 2: Set ThoiHanThe = 1, renew early on y-02-28 (<= y-03-30) -> stacks from y-03-30
+    # to y-04-30 (preserving remaining days!).
     assert (await client.put("/api/v1/settings", json={"ThoiHanThe": 1})).status_code == 200
-    for confirmed_flag in (False, True):
-        shorten_res = await client.post(
-            f"/api/v1/readers/{reader['id']}/renewals",
-            json={"renewal_date": date(y, 2, 28).isoformat(), "confirmed": confirmed_flag},
-        )
-        assert shorten_res.status_code == 400, shorten_res.text
-        assert shorten_res.json()["code"] == "RENEWAL_NOT_EXTENDING"
+    early_stacked = await client.post(
+        f"/api/v1/readers/{reader['id']}/renewals",
+        json={
+            "renewal_date": date(y, 2, 28).isoformat(),
+            "confirmed": True,
+            "expected_old_expiry_date": date(y, 3, 30).isoformat(),
+        },
+    )
+    assert early_stacked.status_code == 201, early_stacked.text
+    assert early_stacked.json()["old_expiry_date"] == date(y, 3, 30).isoformat()
+    assert early_stacked.json()["new_expiry_date"] == date(y, 4, 30).isoformat()
 
-    # Step 3: Restore ThoiHanThe = 6, renew on y-04-01 -> new_expiry = y-10-01.
+    # Step 3: Restore ThoiHanThe = 6, renew after expiry on y-05-01 (> y-04-30) -> y-11-01.
     assert (await client.put("/api/v1/settings", json={"ThoiHanThe": 6})).status_code == 200
-    first_renew = await client.post(
+    after_expiry = await client.post(
         f"/api/v1/readers/{reader['id']}/renewals",
-        json={"renewal_date": date(y, 4, 1).isoformat(), "confirmed": False},
+        json={
+            "renewal_date": date(y, 5, 1).isoformat(),
+            "confirmed": True,
+            "expected_old_expiry_date": date(y, 4, 30).isoformat(),
+        },
     )
-    assert first_renew.status_code == 201
-    assert first_renew.json()["new_expiry_date"] == date(y, 10, 1).isoformat()
+    assert after_expiry.status_code == 201
+    assert after_expiry.json()["new_expiry_date"] == date(y, 11, 1).isoformat()
 
-    # Step 4: Same-day repeat renewal (`new_expiry == old_expiry`) -> 400 RENEWAL_NOT_EXTENDING.
-    for confirmed_flag in (False, True):
-        repeat_res = await client.post(
-            f"/api/v1/readers/{reader['id']}/renewals",
-            json={"renewal_date": date(y, 4, 1).isoformat(), "confirmed": confirmed_flag},
-        )
-        assert repeat_res.status_code == 400, repeat_res.text
-        assert repeat_res.json()["code"] == "RENEWAL_NOT_EXTENDING"
-
-    # Step 5: Valid early renewal (y-06-01 <= y-10-01, new_expiry = y-12-01 > y-10-01):
-    # - confirmed=False -> 409 RENEWAL_CONFIRMATION_REQUIRED
-    early_unconf = await client.post(
-        f"/api/v1/readers/{reader['id']}/renewals",
-        json={"renewal_date": date(y, 6, 1).isoformat(), "confirmed": False},
-    )
-    assert early_unconf.status_code == 409
-    assert early_unconf.json()["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
-    assert early_unconf.json()["details"]["old_expiry_date"] == date(y, 10, 1).isoformat()
-
-    # - confirmed=True with stale expected_old_expiry_date -> 409 with latest old_expiry_date!
+    # Step 4: Stale expected_old_expiry_date -> 409 RENEWAL_CONFIRMATION_REQUIRED with latest date!
     stale_conf = await client.post(
         f"/api/v1/readers/{reader['id']}/renewals",
         json={
@@ -510,19 +499,19 @@ async def test_h3_renewal_shortening_same_day_and_stale_confirmation(client: Asy
     )
     assert stale_conf.status_code == 409
     assert stale_conf.json()["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
-    assert stale_conf.json()["details"]["old_expiry_date"] == date(y, 10, 1).isoformat()
+    assert stale_conf.json()["details"]["old_expiry_date"] == date(y, 11, 1).isoformat()
 
-    # - confirmed=True with matching expected_old_expiry_date -> 201 Created!
+    # Step 5: Valid early renewal with matching expected_old_expiry_date stacks +6m from y-11-01!
     valid_conf = await client.post(
         f"/api/v1/readers/{reader['id']}/renewals",
         json={
             "renewal_date": date(y, 6, 1).isoformat(),
             "confirmed": True,
-            "expected_old_expiry_date": date(y, 10, 1).isoformat(),
+            "expected_old_expiry_date": date(y, 11, 1).isoformat(),
         },
     )
     assert valid_conf.status_code == 201
-    assert valid_conf.json()["new_expiry_date"] == date(y, 12, 1).isoformat()
+    assert valid_conf.json()["new_expiry_date"] == date(y + 1, 5, 1).isoformat()
 
 
 # =============================================================================

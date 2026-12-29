@@ -48,6 +48,9 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
   - Inserts 2 `nhomnguoidung` rows (`"Quản trị viên"`, `"Thủ thư"`)
   - Inserts 12 `chucnang` rows (YC1–YC12) and default `phanquyen` grants
   - Inserts 1 default Admin account in `taikhoan` from `DEFAULT_ADMIN_*` env vars (if not already present)
+- Optional demo dataset (`python -m app.db.seed_demo`):
+  - Populates 25 readers, 5 card renewals, 26 book titles, 6 intake receipts (104 physical copies), 18 borrow slips, 12 return slips, 4 loss/damage records, 5 fine receipts, custom RBAC groups, and demo staff accounts.
+  - Pass `--reset` (`python -m app.db.seed_demo --reset`) to truncate all 21 tables, restore base regulations/catalogs, and re-seed fresh demo data before a presentation.
 
 ### 2.4 Frontend Setup
 ```powershell

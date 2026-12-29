@@ -14,6 +14,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -152,6 +153,7 @@ export function BookReceiptDetailDialog({
                     <TableHead className="w-20 px-2.5 text-right whitespace-normal leading-tight">
                       {b.colQuantity}
                     </TableHead>
+                    <TableHead className="w-32 px-3 text-right">{b.colLineTotal}</TableHead>
                     <TableHead className="w-44 px-3">{b.colEditionAndCopies}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -181,6 +183,9 @@ export function BookReceiptDetailDialog({
                       <TableCell className="px-2.5 py-2.5 text-right tabular-nums font-medium whitespace-nowrap">
                         {formatIntegerVN(item.quantity)}
                       </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                        {formatCurrencyVND(item.price * item.quantity)}
+                      </TableCell>
                       <TableCell className="px-3 py-2.5 font-mono text-xs tabular-nums text-slate-700">
                         <div className="font-semibold text-[#2D7A62]">
                           {b.editionIdPrefix}: #{item.edition_id}
@@ -192,6 +197,20 @@ export function BookReceiptDetailDialog({
                     </TableRow>
                   ))}
                 </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={5} className="px-3 py-2.5 text-right font-semibold">
+                      {b.receiptGrandTotalLabel}:
+                    </TableCell>
+                    <TableCell className="px-2.5 py-2.5 text-right font-bold tabular-nums text-[#1B4D3E] whitespace-nowrap">
+                      {formatIntegerVN(detail.total_copies_created)}
+                    </TableCell>
+                    <TableCell className="px-3 py-2.5 text-right font-bold tabular-nums text-[#1B4D3E] whitespace-nowrap">
+                      {formatCurrencyVND(totalValue)}
+                    </TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableFooter>
               </Table>
             </div>
           </div>

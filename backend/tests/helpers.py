@@ -1,6 +1,7 @@
 """Shared test helpers for authentication, RBAC setup, and domain entity seeding."""
 
 from datetime import date, timedelta
+from itertools import count
 from typing import Any
 
 from httpx import ASGITransport, AsyncClient
@@ -119,6 +120,9 @@ async def seed_staff_user(
         await session.commit()
 
 
+_READER_EMAIL_COUNTER = count(1)
+
+
 async def create_reader(
     client: AsyncClient,
     *,
@@ -131,7 +135,7 @@ async def create_reader(
 ) -> dict[str, Any]:
     """Create a reader via `POST /api/v1/readers` and return the created reader payload."""
     created = card_created_date or (get_today() - timedelta(days=30))
-    resolved_email = email or f"reader{abs(hash(full_name)) % 1_000_000}@example.com"
+    resolved_email = email or f"reader{next(_READER_EMAIL_COUNTER)}@example.com"
     res = await client.post(
         "/api/v1/readers",
         json={

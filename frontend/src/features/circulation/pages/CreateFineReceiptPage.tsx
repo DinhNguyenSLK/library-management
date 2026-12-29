@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import {
   Table,
   TableBody,
@@ -50,9 +51,11 @@ import {
   getTodayIsoVN,
 } from "@/lib/formatters";
 import {
+  matchesVietnameseSearch,
   normalizeReaderLookupQuery,
   parsePositiveIntId,
   parsePositiveVndInput,
+  preventNonIntegerKeyDown,
 } from "@/lib/validation";
 
 /**
@@ -78,6 +81,7 @@ export function CreateFineReceiptPage() {
   const [savedReceipt, setSavedReceipt] = useState<FineReceiptResponse | null>(null);
   const [viewingFineReceipt, setViewingFineReceipt] =
     useState<FineReceiptResponse | null>(null);
+  const [historyFilter, setHistoryFilter] = useState("");
 
   const finesQuery = useQuery({
     queryKey: FINES_QUERY_KEY,
@@ -199,6 +203,19 @@ export function CreateFineReceiptPage() {
     parsedAmount !== null &&
     parsedAmount > 0 &&
     parsedAmount <= context.total_debt;
+
+  const filteredFines = useMemo(() => {
+    const items = finesQuery.data?.items ?? [];
+    if (!historyFilter.trim()) {
+      return items;
+    }
+    return items.filter((item) =>
+      matchesVietnameseSearch(
+        `#${item.fine_receipt_id} #${item.reader_id} ${item.full_name} ${formatDateVN(item.collection_date)}`,
+        historyFilter
+      )
+    );
+  }, [finesQuery.data?.items, historyFilter]);
 
   async function handleLookupReader() {
     if (isLocked || isLookingUp || isSubmitting) {
@@ -388,6 +405,7 @@ export function CreateFineReceiptPage() {
             ) : null}
 
             {/* Row 1: MaPhieuThu & NgayThu */}
+            <RequiredFieldsLegend />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>{c.fineSlipIdLabel}</Label>
@@ -545,25 +563,44 @@ export function CreateFineReceiptPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="numSoTienThu" required>{c.fineAmountLabel}</Label>
-                <Input
-                  ref={amountInputRef}
-                  id="numSoTienThu"
-                  data-testid="numSoTienThu"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={15}
-                  placeholder={c.fineAmountPlaceholder}
-                  className="tabular-nums"
-                  disabled={!canEnterAmount}
-                  value={amountInput}
-                  onChange={(e) => handleAmountChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && canSubmitFine) {
-                      e.preventDefault();
-                      void handleSubmitFine();
-                    }
-                  }}
-                />
+                <div className="flex items-center gap-2">
+                  <Input
+                    ref={amountInputRef}
+                    id="numSoTienThu"
+                    data-testid="numSoTienThu"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={15}
+                    placeholder={c.fineAmountPlaceholder}
+                    className="tabular-nums"
+                    disabled={!canEnterAmount}
+                    value={amountInput}
+                    onChange={(e) => handleAmountChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && canSubmitFine) {
+                        e.preventDefault();
+                        void handleSubmitFine();
+                        return;
+                      }
+                      preventNonIntegerKeyDown(e, { allowDotSeparator: true });
+                    }}
+                  />
+                  <Button
+                    id="butThuToanBo"
+                    data-testid="butThuToanBo"
+                    type="button"
+                    variant="outline"
+                    className="shrink-0 border-[#BFE0D4] bg-[#ECF6F2]/65 text-xs font-medium text-[#1B4D3E] hover:border-[#2D7A62] hover:bg-[#ECF6F2]"
+                    disabled={!canEnterAmount}
+                    onClick={() => {
+                      if (context && context.total_debt > 0) {
+                        handleAmountChange(String(context.total_debt));
+                      }
+                    }}
+                  >
+                    {c.collectFullDebtButton}
+                  </Button>
+                </div>
                 {parsedAmount !== null ? (
                   <p className="text-xs text-slate-500 tabular-nums">
                     {formatCurrencyVND(parsedAmount)}
@@ -629,8 +666,23 @@ export function CreateFineReceiptPage() {
 
         {/* Fine Receipt History Table (`tblLichSuPhieuThu`) */}
         <Card className="overflow-hidden">
-          <CardHeader className="border-b border-slate-100 pb-3">
+          <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{c.fineHistorySectionTitle}</CardTitle>
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <Input
+                id="txtLocLichSuPhieuThu"
+                data-testid="txtLocLichSuPhieuThu"
+                type="text"
+                placeholder={UI_STRINGS.common.quickFilterPlaceholder}
+                className="h-8 bg-white pl-8 text-xs"
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+              />
+            </div>
           </CardHeader>
           <CardContent className="table-flush p-0">
             <Table id="tblLichSuPhieuThu" data-testid="tblLichSuPhieuThu">
@@ -683,8 +735,14 @@ export function CreateFineReceiptPage() {
                       {c.fineHistoryEmpty}
                     </TableCell>
                   </TableRow>
+                ) : filteredFines.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-6 text-center text-slate-500">
+                      {UI_STRINGS.common.quickFilterEmpty}
+                    </TableCell>
+                  </TableRow>
                 ) : (
-                  (finesQuery.data?.items ?? []).map((item, idx) => (
+                  filteredFines.map((item, idx) => (
                     <TableRow key={item.fine_receipt_id}>
                       <TableCell className="px-2.5 text-center text-xs tabular-nums text-slate-400">
                         {idx + 1}
