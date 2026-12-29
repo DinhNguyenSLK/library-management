@@ -215,7 +215,16 @@ async def test_bm10_1_empty_genre_catalog_returns_empty_list(
 
     res = await client.get("/api/v1/reports/borrows-by-genre", params={"month": 6, "year": 2026})
     assert res.status_code == 200
-    assert res.json() == {"month": 6, "year": 2026, "total_borrows": 0, "items": []}
+    assert res.json() == {
+        "period_type": "month",
+        "month": 6,
+        "start_month": 6,
+        "end_month": 6,
+        "year": 2026,
+        "period_label": "Tháng 06 / 2026",
+        "total_borrows": 0,
+        "items": [],
+    }
 
 
 async def test_bm10_1_invalid_query_params_rejected(client: AsyncClient) -> None:
@@ -437,10 +446,15 @@ async def test_bm10_1_excel_export_unicode_and_formats(client: AsyncClient) -> N
     assert rows_by_name["C"] == (0, 0.0, "#,##0", "0.00%")
     assert rows_by_name["Văn học Việt Nam"] == (2, 0.6667, "#,##0", "0.00%")
 
-    # Footer row (row 10)
+    # Footer row (row 10) + sticky/print headers & Forest Emerald palette
     assert ws["A10"].value == Messages.REPORT_TOTAL_BORROWS_LABEL
     assert ws["C10"].value == 3
     assert ws["C10"].number_format == "#,##0"
+    assert ws["D10"].value == 1.0
+    assert ws["D10"].number_format == "0.00%"
+    assert ws.freeze_panes == "A6"
+    assert ws.print_title_rows == "$1:$5"
+    assert str(ws["A5"].fill.start_color.rgb).endswith("2D7A62")
 
 
 async def test_bm10_2_excel_export_unicode_dates_and_empty_case(client: AsyncClient) -> None:
@@ -518,6 +532,7 @@ async def test_reports_auth_and_rbac_enforcement(
     """Verify `401` unauthenticated, `403` without YC10, `200` with YC10, `401` deleted user."""
     endpoints = [
         ("/api/v1/reports/borrows-by-genre", {"month": 5, "year": 2026}),
+        ("/api/v1/reports/borrows-by-genre/details", {"month": 5, "year": 2026}),
         ("/api/v1/reports/borrows-by-genre/export", {"month": 5, "year": 2026}),
         ("/api/v1/reports/overdue-books", {"report_date": "2026-05-20"}),
         ("/api/v1/reports/overdue-books/export", {"report_date": "2026-05-20"}),
@@ -561,3 +576,183 @@ async def test_reports_auth_and_rbac_enforcement(
         "/api/v1/reports/borrows-by-genre", params={"month": 5, "year": 2026}
     )
     assert res_after_delete.status_code == 401
+
+
+async def test_reports_drilldown_and_rbac_reader_masking(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify BM10.1 drill-down counts match 1:1 and RBAC masks reader identity for YC10-only."""
+    await _login_admin(client)
+
+    today = get_today()
+    setup_date = today - timedelta(days=20)
+    borrow_date = today - timedelta(days=10)
+
+    reader = await _seed_reader(
+        client, full_name="Nguyễn Bảo Mật Báo Cáo", card_created_date=setup_date
+    )
+    copies_a = await _seed_book_copies(
+        client, title="Sách Thể Loại A DrillDown", genre_id=1, receipt_date=setup_date, quantity=2
+    )
+    copies_b = await _seed_book_copies(
+        client, title="Sách Thể Loại B DrillDown", genre_id=2, receipt_date=setup_date, quantity=1
+    )
+
+    borrow_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": borrow_date.isoformat(),
+            "copy_ids": [copies_a[0], copies_a[1], copies_b[0]],
+        },
+    )
+    assert borrow_res.status_code == 201
+    slip_id = borrow_res.json()["borrow_slip_id"]
+
+    # 1) Admin (has YC10 + YC3/YC6/YC7) sees full drill-down + reader identity
+    all_res = await client.get(
+        "/api/v1/reports/borrows-by-genre/details",
+        params={"month": borrow_date.month, "year": borrow_date.year},
+    )
+    assert all_res.status_code == 200
+    all_body = all_res.json()
+    assert all_body["total"] == 3
+    assert len(all_body["items"]) == 3
+    assert all(item["borrow_slip_id"] == slip_id for item in all_body["items"])
+    assert all(item["reader_id"] == reader["id"] for item in all_body["items"])
+    assert all(item["reader_name"] == "Nguyễn Bảo Mật Báo Cáo" for item in all_body["items"])
+
+    genre_a_res = await client.get(
+        "/api/v1/reports/borrows-by-genre/details",
+        params={"month": borrow_date.month, "year": borrow_date.year, "genre_id": 1},
+    )
+    assert genre_a_res.status_code == 200
+    assert genre_a_res.json()["total"] == 2
+    assert genre_a_res.json()["genre_id"] == 1
+
+    overdue_admin = await client.get(
+        "/api/v1/reports/overdue-books",
+        params={"report_date": today.isoformat()},
+    )
+    assert overdue_admin.status_code == 200
+    assert overdue_admin.json()["total_overdue"] == 3
+    assert all(
+        item["reader_id"] == reader["id"]
+        and item["reader_name"] == "Nguyễn Bảo Mật Báo Cáo"
+        and item["borrow_slip_id"] == slip_id
+        for item in overdue_admin.json()["items"]
+    )
+
+    # 2) YC10-only user gets drill-down and overdue lists, with reader identity masked (None)
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="report_masked_staff",
+        group_name="Nhóm chỉ xem báo cáo",
+        function_ids=[FunctionId.GENERATE_REPORTS],
+    )
+    masked_drill = await client.get(
+        "/api/v1/reports/borrows-by-genre/details",
+        params={"month": borrow_date.month, "year": borrow_date.year, "genre_id": 1},
+    )
+    assert masked_drill.status_code == 200
+    assert masked_drill.json()["total"] == 2
+    assert all(
+        item["reader_id"] is None and item["reader_name"] is None
+        for item in masked_drill.json()["items"]
+    )
+
+    masked_overdue = await client.get(
+        "/api/v1/reports/overdue-books",
+        params={"report_date": today.isoformat()},
+    )
+    assert masked_overdue.status_code == 200
+    assert masked_overdue.json()["total_overdue"] == 3
+    assert all(
+        item["reader_id"] is None and item["reader_name"] is None
+        for item in masked_overdue.json()["items"]
+    )
+
+
+async def test_multi_period_genre_and_overdue_reports(client: AsyncClient) -> None:
+    """Verify BM10.1 range/year modes and BM10.2 monthly/yearly overdue summaries + Excel."""
+    await _login_admin(client)
+    today = get_today()
+    setup_date = today - timedelta(days=25)
+    borrow_date = today - timedelta(days=15)
+    return_date = today - timedelta(days=2)  # Returned late (15 - 2 = 13 > 4 days)
+
+    reader = await _seed_reader(
+        client, full_name="Trần Báo Cáo Đa Kỳ", card_created_date=setup_date
+    )
+    copies_a = await _seed_book_copies(
+        client, title="Sách Đa Kỳ Trả Trễ", genre_id=1, receipt_date=setup_date, quantity=2
+    )
+
+    borrow_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": borrow_date.isoformat(),
+            "copy_ids": [copies_a[0], copies_a[1]],
+        },
+    )
+    assert borrow_res.status_code == 201
+
+    # Return copy 0 late, leave copy 1 still overdue!
+    ret_res = await client.post(
+        "/api/v1/returns",
+        json={
+            "reader_id": reader["id"],
+            "return_date": return_date.isoformat(),
+            "items": [{"copy_id": copies_a[0], "return_condition": "Bình thường"}],
+        },
+    )
+    assert ret_res.status_code == 201
+
+    # 1) BM10.1 yearly & month-range modes
+    year_res = await client.get(
+        "/api/v1/reports/borrows-by-genre",
+        params={"period_type": "year", "year": borrow_date.year},
+    )
+    assert year_res.status_code == 200
+    assert year_res.json()["period_type"] == "year"
+    assert year_res.json()["period_label"] == f"Năm {borrow_date.year:04d}"
+    assert year_res.json()["total_borrows"] == 2
+
+    range_res = await client.get(
+        "/api/v1/reports/borrows-by-genre",
+        params={
+            "period_type": "range",
+            "start_month": 1,
+            "end_month": 12,
+            "year": borrow_date.year,
+        },
+    )
+    assert range_res.status_code == 200
+    assert range_res.json()["total_borrows"] == 2
+
+    # 2) BM10.2 monthly summary includes BOTH returned-late copy 0 AND still-overdue copy 1
+    monthly_overdue = await client.get(
+        "/api/v1/reports/overdue-books",
+        params={"period_type": "month", "month": today.month, "year": today.year},
+    )
+    assert monthly_overdue.status_code == 200
+    body = monthly_overdue.json()
+    assert body["period_type"] == "month"
+    assert body["total_overdue"] == 2
+    assert body["returned_late_count"] == 1
+    assert body["still_overdue_count"] == 1
+    assert body["total_late_fine"] > 0
+
+    # 3) BM10.2 yearly Excel export returns 6-column workbook
+    xlsx_res = await client.get(
+        "/api/v1/reports/overdue-books/export",
+        params={"period_type": "year", "year": today.year},
+    )
+    assert xlsx_res.status_code == 200
+    wb = load_workbook(BytesIO(xlsx_res.content))
+    ws = wb.active
+    assert ws.cell(row=5, column=4).value == "Trạng Thái / Ngày Trả"
+    assert ws.cell(row=5, column=6).value == "Tiền Phạt (đồng)"
