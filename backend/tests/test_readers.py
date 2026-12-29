@@ -644,19 +644,9 @@ async def test_renew_reader_card_flows_and_validations(client: AsyncClient) -> N
         )
     ).status_code == 400
 
-    # Early renewal (Dec 1 <= Feb end) without confirmed=True returns 409 + days_lost!
-    early_unconfirmed = await client.post(
-        f"/api/v1/readers/{rid}/renewals",
-        json={"renewal_date": dec_1.isoformat(), "confirmed": False},
-    )
-    assert early_unconfirmed.status_code == 409
-    assert early_unconfirmed.json()["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
-    assert early_unconfirmed.json()["details"]["old_expiry_date"] == clamped_feb_expiry.isoformat()
-    assert early_unconfirmed.json()["details"]["new_expiry_date"] == june_1_next.isoformat()
-    assert early_unconfirmed.json()["details"]["days_lost"] == (clamped_feb_expiry - dec_1).days
-
-    # Confirming early renewal with matching expected_old_expiry_date succeeds.
-    early_confirmed = await client.post(
+    # Early renewal (Dec 1 <= Feb end) stacks from old_expiry_date (clamped_feb_expiry + 6 months)!
+    stacked_after_feb = add_months_clamped(clamped_feb_expiry, 6)
+    early_stacked = await client.post(
         f"/api/v1/readers/{rid}/renewals",
         json={
             "renewal_date": dec_1.isoformat(),
@@ -664,17 +654,22 @@ async def test_renew_reader_card_flows_and_validations(client: AsyncClient) -> N
             "expected_old_expiry_date": clamped_feb_expiry.isoformat(),
         },
     )
-    assert early_confirmed.status_code == 201
-    assert early_confirmed.json()["old_expiry_date"] == clamped_feb_expiry.isoformat()
-    assert early_confirmed.json()["new_expiry_date"] == june_1_next.isoformat()
+    assert early_stacked.status_code == 201
+    assert early_stacked.json()["old_expiry_date"] == clamped_feb_expiry.isoformat()
+    assert early_stacked.json()["new_expiry_date"] == stacked_after_feb.isoformat()
 
-    # Boundary: renewal_date == old_expiry_date still requires confirmation (days_lost=0).
-    same_day = await client.post(
+    # Stale expected_old_expiry_date triggers 409 RENEWAL_CONFIRMATION_REQUIRED.
+    stale_expected = await client.post(
         f"/api/v1/readers/{rid}/renewals",
-        json={"renewal_date": june_1_next.isoformat(), "confirmed": False},
+        json={
+            "renewal_date": june_1_next.isoformat(),
+            "confirmed": True,
+            "expected_old_expiry_date": clamped_feb_expiry.isoformat(),
+        },
     )
-    assert same_day.status_code == 409
-    assert same_day.json()["details"]["days_lost"] == 0
+    assert stale_expected.status_code == 409
+    assert stale_expected.json()["code"] == "RENEWAL_CONFIRMATION_REQUIRED"
+    assert stale_expected.json()["details"]["old_expiry_date"] == stacked_after_feb.isoformat()
 
     # "QĐ2" age bound check: lower max_age to 54 so reader (age 55 on june_1_next) is rejected!
     assert (await client.put("/api/v1/settings", json={"TuoiToiDa": 54})).status_code == 200
@@ -690,10 +685,10 @@ async def test_concurrent_card_renewals_serialize_and_detect_non_extension(
     migrate_test_database: str,
     db_session: AsyncSession,
 ) -> None:
-    """Two simultaneous same-day renewals serialize on `DOCGIA FOR UPDATE` (H3 Option 1A).
+    """Two simultaneous renewals with same `expected_old_expiry_date` serialize on `FOR UPDATE`.
 
-    The winner extends the expired card; the loser reads the winner's committed `NgayHetHan`,
-    computes `new_expiry_date == old_expiry_date`, and receives `400 RENEWAL_NOT_EXTENDING`.
+    The winner extends the expired card; the loser sees `old_expiry_date` changed and receives
+    `409 RENEWAL_CONFIRMATION_REQUIRED` instead of accidentally double-stacking.
     """
     today = get_today()
     card_created = today - timedelta(days=300)
@@ -731,13 +726,17 @@ async def test_concurrent_card_renewals_serialize_and_detect_non_extension(
                 res = await readers_service.renew_reader_card(
                     session,
                     reader_id,
-                    RenewalCreateRequest(renewal_date=renewal_day, confirmed=False),
+                    RenewalCreateRequest(
+                        renewal_date=renewal_day,
+                        confirmed=True,
+                        expected_old_expiry_date=initial_expiry,
+                    ),
                 )
                 return ("created", res.new_expiry_date.isoformat())
             except AppError as exc:
-                assert exc.status_code == 400
-                assert exc.code == "RENEWAL_NOT_EXTENDING"
-                return ("not_extending", str(exc.details["old_expiry_date"]))
+                assert exc.status_code == 409
+                assert exc.code == "RENEWAL_CONFIRMATION_REQUIRED"
+                return ("stale_conflict", str(exc.details["old_expiry_date"]))
 
     try:
         outcomes = await asyncio.gather(
@@ -746,7 +745,7 @@ async def test_concurrent_card_renewals_serialize_and_detect_non_extension(
         )
         assert sorted(outcomes) == [
             ("created", expected_new_expiry.isoformat()),
-            ("not_extending", expected_new_expiry.isoformat()),
+            ("stale_conflict", expected_new_expiry.isoformat()),
         ]
 
         # Exactly 1 renewal slip persisted, and DOCGIA.NgayHetHan == expected_new_expiry.
@@ -771,20 +770,15 @@ async def test_concurrent_card_renewals_detect_stale_confirmation_409(
     migrate_test_database: str,
     db_session: AsyncSession,
 ) -> None:
-    """Concurrent renewal changing `old_expiry_date` forces `409 RENEWAL_CONFIRMATION_REQUIRED`.
-
-    Worker 1 acquires `DOCGIA FOR UPDATE` and renews on `today - 15 days`. Worker 2 contends on
-    the same row with `confirmed=True`, a later `renewal_date = today` (which still extends),
-    and the stale `expected_old_expiry_date` -> MUST receive `409 RENEWAL_CONFIRMATION_REQUIRED`
-    carrying Worker 1's committed `new_expiry_date` as the latest `old_expiry_date`.
-    """
+    """Concurrent renewal changing `old_expiry_date` forces `409 RENEWAL_CONFIRMATION_REQUIRED`."""
     today = get_today()
     card_created = today - timedelta(days=300)
     initial_expiry = add_months_clamped(card_created, 6)
     first_renewal_day = today - timedelta(days=15)
     first_new_expiry = add_months_clamped(first_renewal_day, 6)
     second_renewal_day = today
-    second_new_expiry = add_months_clamped(second_renewal_day, 6)
+    # Under stacked logic, `second_renewal_day <= first_new_expiry` stacks from `first_new_expiry`.
+    second_new_expiry = add_months_clamped(first_new_expiry, 6)
 
     reader = Reader(
         full_name="Độc giả xác nhận gia hạn đồng thời",
@@ -996,7 +990,22 @@ async def test_check_duplicate_readers_and_disambiguation_fields(
     assert no_dup_res.status_code == 200
     assert no_dup_res.json() == {"items": [], "total": 0}
 
-    # Soft-warning model: creating the identical reader via POST /readers still succeeds.
+    # Duplicate email MUST be hard-blocked with 409 DUPLICATE_READER_EMAIL (case-insensitive).
+    dup_email_res = await client.post(
+        "/api/v1/readers",
+        json={
+            "full_name": "Nguyễn Văn An",
+            "reader_type_id": 1,
+            "birth_date": birth_date,
+            "address": "123 Lý Thường Kiệt",
+            "email": "AN.NGUYEN@EXAMPLE.COM",
+            "card_created_date": created_date,
+        },
+    )
+    assert dup_email_res.status_code == 409
+    assert dup_email_res.json()["code"] == "DUPLICATE_READER_EMAIL"
+
+    # Same full name + birth date with a distinct email succeeds (soft warning model).
     second_res = await client.post(
         "/api/v1/readers",
         json={
@@ -1004,7 +1013,7 @@ async def test_check_duplicate_readers_and_disambiguation_fields(
             "reader_type_id": 1,
             "birth_date": birth_date,
             "address": "123 Lý Thường Kiệt",
-            "email": "an.nguyen@example.com",
+            "email": "an.second@example.com",
             "card_created_date": created_date,
         },
     )
@@ -1012,25 +1021,39 @@ async def test_check_duplicate_readers_and_disambiguation_fields(
     second_id = second_res.json()["id"]
     assert second_id != first_id
 
-    # Admin verifies GET /readers (MH04) and GET /readers/lookup include birth_date & email.
+    # Admin verifies PUT /readers/{second_id} also blocks changing email to first reader's email.
     await _login_admin(client)
+    dup_update_res = await client.put(
+        f"/api/v1/readers/{second_id}",
+        json={
+            "full_name": "Nguyễn Văn An",
+            "reader_type_id": 1,
+            "birth_date": birth_date,
+            "address": "123 Lý Thường Kiệt",
+            "email": "an.nguyen@example.com",
+        },
+    )
+    assert dup_update_res.status_code == 409
+    assert dup_update_res.json()["code"] == "DUPLICATE_READER_EMAIL"
+
+    # Admin verifies GET /readers (MH04) and GET /readers/lookup include birth_date & email.
     list_res = await client.get("/api/v1/readers", params={"full_name": "Nguyễn Văn An"})
     assert list_res.status_code == 200
     list_items = list_res.json()["items"]
     assert len(list_items) == 2
-    assert all(
-        item["birth_date"] == birth_date and item["email"] == "an.nguyen@example.com"
-        for item in list_items
-    )
+    assert {item["email"] for item in list_items} == {
+        "an.nguyen@example.com",
+        "an.second@example.com",
+    }
 
     lookup_res = await client.get("/api/v1/readers/lookup", params={"q": "Nguyễn Văn An"})
     assert lookup_res.status_code == 200
     lookup_items = lookup_res.json()["items"]
     assert len(lookup_items) == 2
-    assert all(
-        item["birth_date"] == birth_date and item["email"] == "an.nguyen@example.com"
-        for item in lookup_items
-    )
+    assert {item["email"] for item in lookup_items} == {
+        "an.nguyen@example.com",
+        "an.second@example.com",
+    }
 
 
 async def test_list_renewals_history_and_rbac(
@@ -1313,3 +1336,162 @@ async def test_reader_detail_active_loans_rbac_and_overdue_ordering(
     ).status_code == 201
     after_return = (await client.get(f"/api/v1/readers/{reader_with_loans['id']}")).json()
     assert after_return["active_loans"] == []
+
+
+async def test_readers_bm3_excel_export_accent_email_search_and_activity_history_rbac(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify BM3 `.xlsx` export, accent/email search, and RBAC-masked activity history."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.core.constants import XLSX_MEDIA_TYPE
+
+    # Unauthenticated export -> 401.
+    assert (await client.get("/api/v1/readers/export")).status_code == 401
+
+    await _login_admin(client)
+    today = get_today()
+    base_created = today - timedelta(days=200)
+
+    reader = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Nguyễn Nhật Minh",
+                "reader_type_id": 1,
+                "birth_date": date(today.year - 23, 4, 12).isoformat(),
+                "address": "123 Điện Biên Phủ",
+                "email": "nhatminh.uit@example.com",
+                "card_created_date": base_created.isoformat(),
+            },
+        )
+    ).json()
+    rid = reader["id"]
+
+    # Accent-insensitive search ("nguyen nhat") and email search ("nhatminh.uit") both match!
+    unaccent_res = await client.get("/api/v1/readers", params={"full_name": "nguyen nhat"})
+    assert [item["id"] for item in unaccent_res.json()["items"]] == [rid]
+
+    email_res = await client.get("/api/v1/readers", params={"full_name": "nhatminh.uit"})
+    assert [item["id"] for item in email_res.json()["items"]] == [rid]
+
+    lookup_unaccent = await client.get("/api/v1/readers/lookup", params={"q": "nhat minh"})
+    assert [item["id"] for item in lookup_unaccent.json()["items"]] == [rid]
+
+    # Create 1 renewal, 1 borrow + lost return (generating debt), and 1 fine receipt.
+    assert (
+        await client.post(
+            f"/api/v1/readers/{rid}/renewals",
+            json={"renewal_date": (today - timedelta(days=5)).isoformat(), "confirmed": False},
+        )
+    ).status_code == 201
+
+    title = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Thiết Kế Giao Diện", "genre_id": 1, "author_ids": [1]},
+        )
+    ).json()
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": (today - timedelta(days=20)).isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title["id"],
+                        "publisher": "NXB ĐHQG",
+                        "publish_year": today.year,
+                        "price": 50000,
+                        "quantity": 1,
+                    }
+                ],
+            },
+        )
+    ).json()
+    copy_id = receipt["items"][0]["copy_ids"][0]
+
+    assert (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": rid,
+                "borrow_date": (today - timedelta(days=4)).isoformat(),
+                "copy_ids": [copy_id],
+            },
+        )
+    ).status_code == 201
+    assert (
+        await client.post(
+            "/api/v1/returns",
+            json={
+                "reader_id": rid,
+                "return_date": (today - timedelta(days=1)).isoformat(),
+                "items": [{"copy_id": copy_id, "return_condition": "Mất"}],
+            },
+        )
+    ).status_code == 201
+    assert (
+        await client.post(
+            "/api/v1/fines",
+            json={"reader_id": rid, "amount_collected": 20000},
+        )
+    ).status_code == 201
+
+    # Admin sees all 3 activity histories.
+    admin_detail = (await client.get(f"/api/v1/readers/{rid}")).json()
+    assert len(admin_detail["loan_history"]) == 1
+    assert admin_detail["loan_history"][0]["return_condition"] == "Mất"
+    assert admin_detail["loan_history"][0]["compensation_amount"] == 50000
+    assert len(admin_detail["renewal_history"]) == 1
+    assert len(admin_detail["fine_history"]) == 1
+    assert admin_detail["fine_history"][0]["amount_collected"] == 20000
+
+    # Export BM3 Excel with debt_status=has_debt filter.
+    export_res = await client.get(
+        "/api/v1/readers/export",
+        params={"debt_status": "has_debt"},
+    )
+    assert export_res.status_code == 200
+    assert export_res.headers["content-type"].startswith(XLSX_MEDIA_TYPE)
+    wb = load_workbook(BytesIO(export_res.content))
+    ws = wb.active
+    assert ws.freeze_panes == "A6"
+    assert ws.print_title_rows == "$1:$5"
+    assert [ws.cell(row=5, column=c).value for c in range(1, 7)] == [
+        "STT",
+        "Mã Độc Giả",
+        "Họ Và Tên",
+        "Loại Độc Giả",
+        "Ngày Hết Hạn",
+        "Tổng Nợ",
+    ]
+    assert ws["C6"].value == "Nguyễn Nhật Minh"
+    assert ws["F6"].value == 30000
+
+    # YC3-only user: can export BM3, but activity histories on detail are RBAC-masked (None).
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc3_mask_check",
+        group_name="Chỉ YC3 kiểm tra ẩn lịch sử",
+        function_ids=[FunctionId.MANAGE_READERS],
+    )
+    assert (await client.get("/api/v1/readers/export")).status_code == 200
+    yc3_detail = (await client.get(f"/api/v1/readers/{rid}")).json()
+    assert yc3_detail["loan_history"] is None
+    assert yc3_detail["renewal_history"] is None
+    assert yc3_detail["fine_history"] is None
+
+    # YC1-only user lacks YC3 -> 403 on BM3 export.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc1_no_bm3_export",
+        group_name="Không xuất BM3",
+        function_ids=[FunctionId.CREATE_READER],
+    )
+    assert (await client.get("/api/v1/readers/export")).status_code == 403

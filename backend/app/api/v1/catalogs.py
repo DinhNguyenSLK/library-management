@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_permissions
+from app.api.deps import get_current_user, require_any_permission, require_permissions
 from app.core.constants import FunctionId
 from app.db.session import get_db
 from app.schemas.auth import MessageResponse
@@ -169,10 +169,12 @@ async def get_author(
 )
 async def create_author(
     payload: CatalogNameRequest,
-    _user: CurrentUser = Depends(require_permissions(FunctionId.CHANGE_REGULATIONS)),
+    _user: CurrentUser = Depends(
+        require_any_permission(FunctionId.CHANGE_REGULATIONS, FunctionId.RECEIVE_BOOKS)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> CatalogItemResponse:
-    """Add a new author to `tacgia` (MH26)."""
+    """Add a new author to `tacgia` (MH26 for Admin `YC11`, or quick-add in MH11 for `YC4`)."""
     return await catalogs_service.create_catalog_item(db, AUTHOR_SPEC, payload.name)
 
 

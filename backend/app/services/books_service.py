@@ -7,7 +7,20 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import status
-from sqlalchemy import String, case, cast, delete, exists, func, insert, or_, select, text, update
+from sqlalchemy import (
+    String,
+    and_,
+    case,
+    cast,
+    delete,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,9 +35,15 @@ from app.core.constants import (
     FunctionId,
     Messages,
     ParamKey,
+    ReturnCondition,
 )
 from app.core.errors import AppError
-from app.core.text_utils import normalize_collapsed
+from app.core.text_utils import (
+    has_vietnamese_accents,
+    normalize_collapsed,
+    sql_unaccent_lower,
+    strip_vietnamese_accents,
+)
 from app.core.timezone import get_today
 from app.db.errors import (
     PG_FOREIGN_KEY_VIOLATION,
@@ -43,6 +62,7 @@ from app.models import (
     BorrowDetail,
     BorrowSlip,
     Genre,
+    LossDamageRecord,
     Reader,
     ReturnSlip,
 )
@@ -51,8 +71,10 @@ from app.schemas.books import (
     BookCopyActiveLoanResponse,
     BookCopyDetailResponse,
     BookCopyListResponse,
+    BookCopyLoanHistoryItemResponse,
     BookCopyLookupItemResponse,
     BookCopyLookupListResponse,
+    BookCopyRetirementInfoResponse,
     BookCopyRetireResponse,
     BookCopySummaryResponse,
     BookReceiptCreateRequest,
@@ -81,6 +103,23 @@ class _NormalizedReceiptLine:
 def normalize_collapsed_whitespace(raw: str) -> str:
     """Reject non-whitespace control chars, normalize to NFC, and collapse whitespace."""
     return normalize_collapsed(raw)
+
+
+def _match_vietnamese_substring(column, keyword: str):
+    """Match per-token: accented tokens use `ILIKE`, unaccented tokens use accent-folding.
+
+    Allows mixed queries like `"Nguyen Nhật"` to match `"Nguyễn Nhật Ánh"`.
+    """
+    tokens = keyword.split()
+    clauses = []
+    for tok in tokens:
+        if has_vietnamese_accents(tok):
+            escaped = escape_like_pattern(tok)
+            clauses.append(column.ilike(f"%{escaped}%", escape="\\"))
+        else:
+            folded = escape_like_pattern(strip_vietnamese_accents(tok).lower())
+            clauses.append(sql_unaccent_lower(column).like(f"%{folded}%", escape="\\"))
+    return and_(*clauses) if len(clauses) > 1 else clauses[0]
 
 
 def validate_publish_year_rule(
@@ -194,8 +233,7 @@ async def search_book_copies(
     if title is not None:
         trimmed = normalize_collapsed_whitespace(title)
         if trimmed:
-            escaped = escape_like_pattern(trimmed)
-            stmt = stmt.where(BookTitle.title.ilike(f"%{escaped}%", escape="\\"))
+            stmt = stmt.where(_match_vietnamese_substring(BookTitle.title, trimmed))
     if genre_id is not None:
         stmt = stmt.where(BookTitle.genre_id == genre_id)
     if author_id is not None:
@@ -290,10 +328,9 @@ async def lookup_book_copies(
         else:
             stmt = stmt.order_by(status_rank, BookCopy.id.asc())
     else:
-        escaped = escape_like_pattern(trimmed)
-        stmt = stmt.where(BookTitle.title.ilike(f"%{escaped}%", escape="\\")).order_by(
-            status_rank, BookCopy.id.asc()
-        )
+        stmt = stmt.where(
+            _match_vietnamese_substring(BookTitle.title, trimmed)
+        ).order_by(status_rank, BookCopy.id.asc())
 
     stmt = stmt.limit(_COPY_LOOKUP_LIMIT)
     rows = (await db.execute(stmt)).all()
@@ -338,13 +375,14 @@ async def get_book_copy_detail(
     *,
     include_current_loan: bool = False,
 ) -> BookCopyDetailResponse:
-    """Fetch complete copy, edition, intake date, latest return date, and optional active loan."""
+    """Fetch complete copy, edition, intake, retirement reason, and circulation history."""
     _validate_positive_int32(copy_id, Messages.BOOK_COPY_NOT_FOUND)
 
     stmt = (
         select(
             BookCopy.id,
             BookCopy.status,
+            BookCopy.receipt_id,
             BookEdition.id,
             BookEdition.publisher,
             BookEdition.publish_year,
@@ -371,6 +409,7 @@ async def get_book_copy_detail(
     (
         row_copy_id,
         row_status,
+        receipt_id,
         edition_id,
         publisher,
         publish_year,
@@ -389,50 +428,113 @@ async def get_book_copy_detail(
         .where(BorrowDetail.copy_id == copy_id)
     )
 
-    current_loan: BookCopyActiveLoanResponse | None = None
-    if include_current_loan and row_status == BookCopyStatus.BORROWED.value:
-        active_loan_row = (
-            await db.execute(
-                select(
-                    BorrowSlip.id,
-                    Reader.id,
-                    Reader.full_name,
-                    BorrowSlip.borrow_date,
-                    BorrowSlip.due_date,
-                )
-                .select_from(BorrowDetail)
-                .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
-                .join(Reader, BorrowSlip.reader_id == Reader.id)
-                .where(
-                    BorrowDetail.copy_id == copy_id,
-                    BorrowDetail.return_slip_id.is_(None),
-                )
-                .order_by(BorrowDetail.id.desc())
-                .limit(1)
+    today = get_today()
+    circulation_rows = (
+        await db.execute(
+            select(
+                BorrowSlip.id,
+                Reader.id,
+                Reader.full_name,
+                BorrowSlip.borrow_date,
+                BorrowSlip.due_date,
+                ReturnSlip.id,
+                ReturnSlip.return_date,
+                BorrowDetail.late_fine,
+                LossDamageRecord.id,
+                LossDamageRecord.book_condition,
+                LossDamageRecord.compensation_amount,
             )
-        ).first()
-        if active_loan_row is not None:
-            (
-                borrow_slip_id,
-                reader_id,
-                reader_full_name,
-                borrow_date,
-                due_date,
-            ) = active_loan_row
-            overdue_days = max(0, (get_today() - due_date).days)
+            .select_from(BorrowDetail)
+            .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+            .join(Reader, BorrowSlip.reader_id == Reader.id)
+            .outerjoin(ReturnSlip, BorrowDetail.return_slip_id == ReturnSlip.id)
+            .outerjoin(
+                LossDamageRecord,
+                LossDamageRecord.borrow_detail_id == BorrowDetail.id,
+            )
+            .where(BorrowDetail.copy_id == copy_id)
+            .order_by(BorrowSlip.borrow_date.desc(), BorrowDetail.id.desc())
+        )
+    ).all()
+
+    current_loan: BookCopyActiveLoanResponse | None = None
+    loan_history: list[BookCopyLoanHistoryItemResponse] = []
+    latest_loss_info: BookCopyRetirementInfoResponse | None = None
+
+    for (
+        borrow_slip_id,
+        reader_id,
+        reader_full_name,
+        borrow_date,
+        due_date,
+        return_slip_id,
+        return_date,
+        late_fine,
+        loss_id,
+        loss_condition,
+        comp_amount,
+    ) in circulation_rows:
+        if (
+            current_loan is None
+            and include_current_loan
+            and row_status == BookCopyStatus.BORROWED.value
+            and return_slip_id is None
+        ):
             current_loan = BookCopyActiveLoanResponse(
                 borrow_slip_id=int(borrow_slip_id),
                 reader_id=int(reader_id),
                 reader_full_name=reader_full_name,
                 borrow_date=borrow_date,
                 due_date=due_date,
-                overdue_days=overdue_days,
+                overdue_days=max(0, (today - due_date).days),
             )
+
+        if return_slip_id is None:
+            ret_cond = None
+        else:
+            ret_cond = (
+                loss_condition
+                if loss_condition is not None
+                else ReturnCondition.NORMAL.value
+            )
+
+        if latest_loss_info is None and loss_id is not None:
+            latest_loss_info = BookCopyRetirementInfoResponse(
+                reason_type="reader_loss_damage",
+                book_condition=loss_condition,
+                return_date=return_date,
+                loss_record_id=int(loss_id),
+                compensation_amount=int(comp_amount or 0),
+                reader_id=int(reader_id) if include_current_loan else None,
+                reader_full_name=reader_full_name if include_current_loan else None,
+            )
+
+        loan_history.append(
+            BookCopyLoanHistoryItemResponse(
+                borrow_slip_id=int(borrow_slip_id),
+                reader_id=int(reader_id) if include_current_loan else None,
+                reader_full_name=reader_full_name if include_current_loan else None,
+                borrow_date=borrow_date,
+                due_date=due_date,
+                return_date=return_date,
+                return_condition=ret_cond,
+                late_fine=int(late_fine or 0),
+                compensation_amount=int(comp_amount or 0),
+                loss_record_id=int(loss_id) if loss_id is not None else None,
+            )
+        )
+
+    retirement_info: BookCopyRetirementInfoResponse | None = None
+    if row_status == BookCopyStatus.RETIRED.value:
+        retirement_info = latest_loss_info or BookCopyRetirementInfoResponse(
+            reason_type="stock_retired"
+        )
 
     return BookCopyDetailResponse(
         copy_id=row_copy_id,
         edition_id=edition_id,
         title_id=title_id,
+        receipt_id=int(receipt_id),
         title=title,
         genre_name=genre_name,
         authors=[author.name for author in authors_by_title.get(title_id, [])],
@@ -443,6 +545,8 @@ async def get_book_copy_detail(
         last_return_date=last_return_date,
         status=row_status,
         current_loan=current_loan,
+        retirement_info=retirement_info,
+        loan_history=loan_history,
     )
 
 
@@ -511,21 +615,19 @@ async def list_book_titles(
     if q is not None:
         trimmed = normalize_collapsed_whitespace(q)
         if trimmed:
-            escaped = escape_like_pattern(trimmed)
-            pattern = f"%{escaped}%"
             author_match = exists(
                 select(1)
                 .select_from(BookTitleAuthor)
                 .join(Author, BookTitleAuthor.author_id == Author.id)
                 .where(
                     BookTitleAuthor.book_title_id == BookTitle.id,
-                    Author.name.ilike(pattern, escape="\\"),
+                    _match_vietnamese_substring(Author.name, trimmed),
                 )
             )
             stmt = stmt.where(
                 or_(
-                    BookTitle.title.ilike(pattern, escape="\\"),
-                    Genre.name.ilike(pattern, escape="\\"),
+                    _match_vietnamese_substring(BookTitle.title, trimmed),
+                    _match_vietnamese_substring(Genre.name, trimmed),
                     author_match,
                 )
             )

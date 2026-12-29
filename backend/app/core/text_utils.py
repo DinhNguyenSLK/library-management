@@ -5,6 +5,7 @@ import unicodedata
 from typing import Any
 
 from fastapi import status
+from sqlalchemy import func
 
 from app.core.constants import MAX_INTEGER_STR_LEN, Messages
 from app.core.errors import AppError
@@ -12,6 +13,42 @@ from app.core.errors import AppError
 _ALLOWED_WHITESPACE_CONTROLS = frozenset({"\t", "\n", "\r"})
 _READER_ID_PATTERN = re.compile(r"^(?:DG)?([0-9]+)$", re.IGNORECASE | re.ASCII)
 _COPY_ID_PATTERN = re.compile(r"^(?:CS|MS)?([0-9]+)$", re.IGNORECASE | re.ASCII)
+
+_RAW_VN_CHAR_GROUPS: tuple[tuple[str, str], ...] = (
+    ("a", "àáảãạăằắẳẵặâầấẩẫậ"),
+    ("e", "èéẻẽẹêềếểễệ"),
+    ("i", "ìíỉĩị"),
+    ("o", "òóỏõọôồốổỗộơờớởỡợ"),
+    ("u", "ùúủũụưừứửữự"),
+    ("y", "ỳýỷỹỵ"),
+    ("d", "đ"),
+)
+
+VN_TRANSLATE_SRC = "".join(
+    chars + chars.upper() for _, chars in _RAW_VN_CHAR_GROUPS
+)
+VN_TRANSLATE_DST = "".join(
+    (base * len(chars)) + (base.upper() * len(chars.upper()))
+    for base, chars in _RAW_VN_CHAR_GROUPS
+)
+_VN_TRANS_TABLE = str.maketrans(VN_TRANSLATE_SRC, VN_TRANSLATE_DST)
+_VN_ACCENTED_SET = frozenset(VN_TRANSLATE_SRC)
+
+
+def strip_vietnamese_accents(value: str) -> str:
+    """Fold NFC Vietnamese diacritics (including `đ`/`Đ`) into plain ASCII characters."""
+    return normalize_nfc(value).translate(_VN_TRANS_TABLE)
+
+
+def has_vietnamese_accents(value: str) -> bool:
+    """Return True if `value` contains any explicit Vietnamese diacritic character."""
+    normalized = normalize_nfc(value)
+    return any(ch in _VN_ACCENTED_SET for ch in normalized)
+
+
+def sql_unaccent_lower(column: Any) -> Any:
+    """Build a locale-independent PostgreSQL expression folding Vietnamese accents to lowercase."""
+    return func.lower(func.translate(column, VN_TRANSLATE_SRC, VN_TRANSLATE_DST))
 
 
 def contains_disallowed_control_chars(

@@ -7,7 +7,7 @@ from decimal import Decimal
 from dateutil.relativedelta import relativedelta
 from email_validator import EmailNotValidError, validate_email
 from fastapi import status
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,9 +20,15 @@ from app.core.constants import (
     FunctionId,
     Messages,
     ParamKey,
+    ReturnCondition,
 )
 from app.core.errors import AppError
-from app.core.text_utils import normalize_single_line
+from app.core.text_utils import (
+    has_vietnamese_accents,
+    normalize_single_line,
+    sql_unaccent_lower,
+    strip_vietnamese_accents,
+)
 from app.core.timezone import get_today
 from app.db.errors import (
     PG_FOREIGN_KEY_VIOLATION,
@@ -37,11 +43,13 @@ from app.models import (
     BorrowSlip,
     CardRenewalSlip,
     FineReceipt,
+    LossDamageRecord,
     Reader,
     ReaderType,
     ReturnSlip,
 )
 from app.schemas.readers import (
+    BorrowStatusFilter,
     CardStatusFilter,
     DebtStatusFilter,
     ReaderActiveLoanItemResponse,
@@ -50,9 +58,12 @@ from app.schemas.readers import (
     ReaderDuplicateCheckRequest,
     ReaderDuplicateCheckResponse,
     ReaderDuplicateMatchResponse,
+    ReaderFineHistoryItemResponse,
     ReaderListResponse,
+    ReaderLoanHistoryItemResponse,
     ReaderLookupItemResponse,
     ReaderLookupListResponse,
+    ReaderRenewalHistoryItemResponse,
     ReaderResponse,
     ReaderSummaryResponse,
     ReaderTransactionCounts,
@@ -222,6 +233,26 @@ async def _get_transaction_counts(db: AsyncSession, reader_id: int) -> ReaderTra
     )
 
 
+def _build_reader_keyword_predicate(keyword: str):
+    """Match reader name per-token (mixed accented/unaccented) or email substring."""
+    tokens = keyword.split()
+    name_clauses = []
+    for tok in tokens:
+        if has_vietnamese_accents(tok):
+            escaped_tok = escape_like_pattern(tok)
+            name_clauses.append(Reader.full_name.ilike(f"%{escaped_tok}%", escape="\\"))
+        else:
+            folded_tok = escape_like_pattern(strip_vietnamese_accents(tok).lower())
+            name_clauses.append(
+                sql_unaccent_lower(Reader.full_name).like(f"%{folded_tok}%", escape="\\")
+            )
+    name_predicate = and_(*name_clauses) if len(name_clauses) > 1 else name_clauses[0]
+
+    escaped_email = escape_like_pattern(keyword.lower())
+    email_predicate = func.lower(Reader.email).like(f"%{escaped_email}%", escape="\\")
+    return or_(name_predicate, email_predicate)
+
+
 def _to_reader_response(reader: Reader, reader_type_name: str) -> ReaderResponse:
     return ReaderResponse(
         id=reader.id,
@@ -245,23 +276,60 @@ async def search_readers(
     reader_type_id: int | None = None,
     card_status: CardStatusFilter | None = None,
     debt_status: DebtStatusFilter | None = None,
+    borrow_status: BorrowStatusFilter | None = None,
+    include_borrow_counts: bool = False,
 ) -> ReaderListResponse:
-    """Search readers using 5 AND filters for MH04 / Form BM3."""
+    """Search readers using AND filters for MH04 / Form BM3 with RBAC-gated borrow counts."""
     today = get_today()
 
-    stmt = (
-        select(Reader, ReaderType.name)
-        .join(ReaderType, Reader.reader_type_id == ReaderType.id)
-        .order_by(Reader.id.asc())
-    )
+    if include_borrow_counts:
+        borrow_counts_subq = (
+            select(
+                BorrowSlip.reader_id.label("reader_id"),
+                func.count(BorrowDetail.id).label("active_borrow_count"),
+                func.coalesce(
+                    func.sum(case((BorrowSlip.due_date < today, 1), else_=0)),
+                    0,
+                ).label("overdue_borrow_count"),
+            )
+            .select_from(BorrowDetail)
+            .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+            .where(BorrowDetail.return_slip_id.is_(None))
+            .group_by(BorrowSlip.reader_id)
+            .subquery()
+        )
+        active_cnt_expr = func.coalesce(borrow_counts_subq.c.active_borrow_count, 0)
+        overdue_cnt_expr = func.coalesce(borrow_counts_subq.c.overdue_borrow_count, 0)
+        stmt = (
+            select(
+                Reader,
+                ReaderType.name,
+                active_cnt_expr.label("active_borrow_count"),
+                overdue_cnt_expr.label("overdue_borrow_count"),
+            )
+            .join(ReaderType, Reader.reader_type_id == ReaderType.id)
+            .outerjoin(borrow_counts_subq, Reader.id == borrow_counts_subq.c.reader_id)
+            .order_by(Reader.id.asc())
+        )
+        if borrow_status == "borrowing":
+            stmt = stmt.where(active_cnt_expr > 0)
+        elif borrow_status == "overdue":
+            stmt = stmt.where(overdue_cnt_expr > 0)
+        elif borrow_status == "none":
+            stmt = stmt.where(active_cnt_expr == 0)
+    else:
+        stmt = (
+            select(Reader, ReaderType.name)
+            .join(ReaderType, Reader.reader_type_id == ReaderType.id)
+            .order_by(Reader.id.asc())
+        )
 
     if reader_id is not None:
         stmt = stmt.where(Reader.id == reader_id)
     if full_name is not None:
         trimmed_name = normalize_single_line(full_name)
         if trimmed_name:
-            escaped = escape_like_pattern(trimmed_name)
-            stmt = stmt.where(Reader.full_name.ilike(f"%{escaped}%", escape="\\"))
+            stmt = stmt.where(_build_reader_keyword_predicate(trimmed_name))
     if reader_type_id is not None:
         stmt = stmt.where(Reader.reader_type_id == reader_type_id)
     if card_status == "valid":
@@ -274,19 +342,36 @@ async def search_readers(
         stmt = stmt.where(Reader.total_debt == 0)
 
     rows = (await db.execute(stmt)).all()
-    items = [
-        ReaderSummaryResponse(
-            id=reader.id,
-            full_name=reader.full_name,
-            reader_type_id=reader.reader_type_id,
-            reader_type_name=type_name,
-            birth_date=reader.birth_date,
-            email=reader.email,
-            card_expiry_date=reader.card_expiry_date,
-            total_debt=int(reader.total_debt),
-        )
-        for reader, type_name in rows
-    ]
+    if include_borrow_counts:
+        items = [
+            ReaderSummaryResponse(
+                id=reader.id,
+                full_name=reader.full_name,
+                reader_type_id=reader.reader_type_id,
+                reader_type_name=type_name,
+                birth_date=reader.birth_date,
+                email=reader.email,
+                card_expiry_date=reader.card_expiry_date,
+                total_debt=int(reader.total_debt),
+                active_borrow_count=int(active_cnt),
+                overdue_borrow_count=int(overdue_cnt),
+            )
+            for reader, type_name, active_cnt, overdue_cnt in rows
+        ]
+    else:
+        items = [
+            ReaderSummaryResponse(
+                id=reader.id,
+                full_name=reader.full_name,
+                reader_type_id=reader.reader_type_id,
+                reader_type_name=type_name,
+                birth_date=reader.birth_date,
+                email=reader.email,
+                card_expiry_date=reader.card_expiry_date,
+                total_debt=int(reader.total_debt),
+            )
+            for reader, type_name in rows
+        ]
     return ReaderListResponse(items=items, total=len(items))
 
 
@@ -307,10 +392,16 @@ async def lookup_readers(db: AsyncSession, *, q: str) -> ReaderLookupListRespons
             return ReaderLookupListResponse(items=[])
         stmt = stmt.where(Reader.id == numeric_id)
     else:
-        escaped = escape_like_pattern(trimmed)
-        stmt = stmt.where(Reader.full_name.ilike(f"%{escaped}%", escape="\\"))
+        stmt = stmt.where(_build_reader_keyword_predicate(trimmed))
 
-    rows = (await db.scalars(stmt)).all()
+    rows = sorted(
+        (await db.scalars(stmt)).all(),
+        key=lambda r: (
+            strip_vietnamese_accents(r.full_name).lower(),
+            r.full_name.lower(),
+            r.id,
+        ),
+    )
     return ReaderLookupListResponse(
         items=[
             ReaderLookupItemResponse(
@@ -376,6 +467,36 @@ async def check_duplicate_readers(
     return ReaderDuplicateCheckResponse(items=items, total=total)
 
 
+async def _ensure_unique_reader_email(
+    db: AsyncSession,
+    email: str,
+    *,
+    exclude_reader_id: int | None = None,
+) -> None:
+    """Enforce case-insensitive email uniqueness across `DOCGIA` with advisory lock."""
+    email_lower = email.lower()
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+        {"lock_key": f"docgia_email:{email_lower}"},
+    )
+    stmt = select(Reader.id, Reader.full_name).where(func.lower(Reader.email) == email_lower)
+    if exclude_reader_id is not None:
+        stmt = stmt.where(Reader.id != exclude_reader_id)
+    existing = (await db.execute(stmt.limit(1))).first()
+    if existing is not None:
+        dup_id, dup_name = existing
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="DUPLICATE_READER_EMAIL",
+            message=(
+                f"Email '{email}' đã được đăng ký cho độc giả khác "
+                f"(#{dup_id} – {dup_name}), không thể sử dụng trùng lặp"
+            ),
+            details={"existing_reader_id": int(dup_id), "existing_reader_name": dup_name},
+        )
+
+
 async def create_reader(db: AsyncSession, payload: ReaderCreateRequest) -> ReaderResponse:
     """Create a new reader card (YC1, MH05, BM1, "QĐ1", Formula 2.1)."""
     full_name = _normalize_full_name(payload.full_name)
@@ -413,6 +534,8 @@ async def create_reader(db: AsyncSession, payload: ReaderCreateRequest) -> Reade
         max_age=max_age,
         for_renewal=False,
     )
+
+    await _ensure_unique_reader_email(db, email)
 
     expiry_date = add_months_clamped(payload.card_created_date, card_months)
     reader = Reader(
@@ -455,8 +578,10 @@ async def get_reader_detail(
     reader_id: int,
     *,
     include_active_loans: bool = False,
+    include_renewal_history: bool = False,
+    include_fine_history: bool = False,
 ) -> ReaderDetailResponse:
-    """Fetch full reader details plus `can_delete`, tx counts, and optional active loans."""
+    """Fetch full reader details plus `can_delete`, tx counts, and RBAC-gated activity."""
     _validate_positive_int32(reader_id, Messages.READER_NOT_FOUND)
 
     stmt = (
@@ -476,6 +601,7 @@ async def get_reader_detail(
     can_delete = (counts.renewals + counts.borrows + counts.returns + counts.fines) == 0
 
     active_loans: list[ReaderActiveLoanItemResponse] | None = None
+    loan_history: list[ReaderLoanHistoryItemResponse] | None = None
     if include_active_loans:
         today = get_today()
         loan_rows = (
@@ -511,6 +637,131 @@ async def get_reader_detail(
             for slip_id, copy_id, title, borrow_date, due_date in loan_rows
         ]
 
+        history_rows = (
+            await db.execute(
+                select(
+                    BorrowSlip.id,
+                    BookCopy.id,
+                    BookTitle.title,
+                    BorrowSlip.borrow_date,
+                    BorrowSlip.due_date,
+                    ReturnSlip.id,
+                    ReturnSlip.return_date,
+                    BorrowDetail.late_fine,
+                    LossDamageRecord.id,
+                    LossDamageRecord.book_condition,
+                    LossDamageRecord.compensation_amount,
+                )
+                .select_from(BorrowDetail)
+                .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+                .join(BookCopy, BorrowDetail.copy_id == BookCopy.id)
+                .join(BookEdition, BookCopy.edition_id == BookEdition.id)
+                .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
+                .outerjoin(ReturnSlip, BorrowDetail.return_slip_id == ReturnSlip.id)
+                .outerjoin(
+                    LossDamageRecord,
+                    LossDamageRecord.borrow_detail_id == BorrowDetail.id,
+                )
+                .where(BorrowSlip.reader_id == reader.id)
+                .order_by(
+                    BorrowSlip.borrow_date.desc(),
+                    BorrowSlip.id.desc(),
+                    BorrowDetail.id.asc(),
+                )
+            )
+        ).all()
+        loan_history = []
+        for (
+            slip_id,
+            copy_id,
+            title,
+            borrow_date,
+            due_date,
+            return_slip_id,
+            return_date,
+            late_fine,
+            loss_id,
+            loss_condition,
+            comp_amount,
+        ) in history_rows:
+            if return_slip_id is None:
+                ret_cond = None
+                overdue_days = max(0, (today - due_date).days)
+            else:
+                ret_cond = (
+                    loss_condition
+                    if loss_condition is not None
+                    else ReturnCondition.NORMAL.value
+                )
+                overdue_days = (
+                    max(0, (return_date - due_date).days)
+                    if return_date is not None
+                    else 0
+                )
+            loan_history.append(
+                ReaderLoanHistoryItemResponse(
+                    borrow_slip_id=int(slip_id),
+                    copy_id=int(copy_id),
+                    title=title,
+                    borrow_date=borrow_date,
+                    due_date=due_date,
+                    return_slip_id=(
+                        int(return_slip_id) if return_slip_id is not None else None
+                    ),
+                    return_date=return_date,
+                    return_condition=ret_cond,
+                    overdue_days=overdue_days,
+                    late_fine=int(late_fine or 0),
+                    compensation_amount=int(comp_amount or 0),
+                    loss_record_id=int(loss_id) if loss_id is not None else None,
+                )
+            )
+
+    renewal_history: list[ReaderRenewalHistoryItemResponse] | None = None
+    if include_renewal_history:
+        renewal_rows = (
+            await db.scalars(
+                select(CardRenewalSlip)
+                .where(CardRenewalSlip.reader_id == reader.id)
+                .order_by(
+                    CardRenewalSlip.renewal_date.desc(),
+                    CardRenewalSlip.id.desc(),
+                )
+            )
+        ).all()
+        renewal_history = [
+            ReaderRenewalHistoryItemResponse(
+                renewal_slip_id=int(item.id),
+                renewal_date=item.renewal_date,
+                old_expiry_date=item.old_expiry_date,
+                new_expiry_date=item.new_expiry_date,
+            )
+            for item in renewal_rows
+        ]
+
+    fine_history: list[ReaderFineHistoryItemResponse] | None = None
+    if include_fine_history:
+        fine_rows = (
+            await db.scalars(
+                select(FineReceipt)
+                .where(FineReceipt.reader_id == reader.id)
+                .order_by(
+                    FineReceipt.collection_date.desc(),
+                    FineReceipt.id.desc(),
+                )
+            )
+        ).all()
+        fine_history = [
+            ReaderFineHistoryItemResponse(
+                fine_receipt_id=int(item.id),
+                collection_date=item.collection_date,
+                debt_before=int(item.debt_before),
+                amount_collected=int(item.amount_collected),
+                remaining_debt=int(item.remaining_debt),
+            )
+            for item in fine_rows
+        ]
+
     return ReaderDetailResponse(
         id=reader.id,
         full_name=reader.full_name,
@@ -525,6 +776,9 @@ async def get_reader_detail(
         can_delete=can_delete,
         transaction_counts=counts,
         active_loans=active_loans,
+        loan_history=loan_history,
+        renewal_history=renewal_history,
+        fine_history=fine_history,
     )
 
 
@@ -601,6 +855,8 @@ async def update_reader(
     except AppError:
         await db.rollback()
         raise
+
+    await _ensure_unique_reader_email(db, email, exclude_reader_id=reader.id)
 
     reader.full_name = full_name
     reader.reader_type_id = reader_type.id
@@ -760,7 +1016,10 @@ async def renew_reader_card(
             max_age=max_age,
             for_renewal=True,
         )
-        new_expiry_date = add_months_clamped(payload.renewal_date, card_months)
+        # Stacked renewal logic: renewing before/on old expiry extends from old_expiry_date;
+        # renewing after old expiry extends from renewal_date.
+        anchor_date = max(payload.renewal_date, old_expiry_date)
+        new_expiry_date = add_months_clamped(anchor_date, card_months)
     except AppError:
         await db.rollback()
         raise
@@ -781,11 +1040,9 @@ async def renew_reader_card(
         )
 
     if (
-        payload.confirmed
-        and payload.expected_old_expiry_date is not None
+        payload.expected_old_expiry_date is not None
         and payload.expected_old_expiry_date != old_expiry_date
     ):
-        days_lost = max(0, (old_expiry_date - payload.renewal_date).days)
         await db.rollback()
         raise AppError(
             status_code=status.HTTP_409_CONFLICT,
@@ -794,24 +1051,7 @@ async def renew_reader_card(
             details={
                 "old_expiry_date": old_expiry_date.isoformat(),
                 "new_expiry_date": new_expiry_date.isoformat(),
-                "days_lost": days_lost,
-                "last_renewal_date": (
-                    last_renewal_date.isoformat() if last_renewal_date is not None else None
-                ),
-            },
-        )
-
-    if payload.renewal_date <= old_expiry_date and not payload.confirmed:
-        days_lost = (old_expiry_date - payload.renewal_date).days
-        await db.rollback()
-        raise AppError(
-            status_code=status.HTTP_409_CONFLICT,
-            code="RENEWAL_CONFIRMATION_REQUIRED",
-            message=Messages.RENEWAL_CONFIRMATION_REQUIRED,
-            details={
-                "old_expiry_date": old_expiry_date.isoformat(),
-                "new_expiry_date": new_expiry_date.isoformat(),
-                "days_lost": days_lost,
+                "days_lost": 0,
                 "last_renewal_date": (
                     last_renewal_date.isoformat() if last_renewal_date is not None else None
                 ),

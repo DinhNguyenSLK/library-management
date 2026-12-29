@@ -9,6 +9,7 @@ from app.schemas.base import NfcText, StrictIsoDate, StrictJsonBool, StrictJsonI
 
 CardStatusFilter = Literal["valid", "expired"]
 DebtStatusFilter = Literal["has_debt", "no_debt"]
+BorrowStatusFilter = Literal["borrowing", "overdue", "none"]
 
 
 class ReaderSummaryResponse(BaseModel):
@@ -22,6 +23,8 @@ class ReaderSummaryResponse(BaseModel):
     email: str
     card_expiry_date: date
     total_debt: int
+    active_borrow_count: int | None = None
+    overdue_borrow_count: int | None = None
 
 
 class ReaderListResponse(BaseModel):
@@ -84,12 +87,51 @@ class ReaderActiveLoanItemResponse(BaseModel):
     overdue_days: int
 
 
+class ReaderLoanHistoryItemResponse(BaseModel):
+    """Historical or active borrowed copy turn for a reader (MH04 object activity history)."""
+
+    borrow_slip_id: int
+    copy_id: int
+    title: str
+    borrow_date: date
+    due_date: date
+    return_slip_id: int | None = None
+    return_date: date | None = None
+    return_condition: str | None = None
+    overdue_days: int = 0
+    late_fine: int = 0
+    compensation_amount: int = 0
+    loss_record_id: int | None = None
+
+
+class ReaderRenewalHistoryItemResponse(BaseModel):
+    """Single card renewal history record for a reader (MH04 object activity history, YC2)."""
+
+    renewal_slip_id: int
+    renewal_date: date
+    old_expiry_date: date
+    new_expiry_date: date
+
+
+class ReaderFineHistoryItemResponse(BaseModel):
+    """Single fine payment receipt record for a reader (MH04 object activity history, YC8)."""
+
+    fine_receipt_id: int
+    collection_date: date
+    debt_before: int
+    amount_collected: int
+    remaining_debt: int
+
+
 class ReaderDetailResponse(ReaderResponse):
-    """Detailed reader payload including `can_delete`, tx counts, and optional active loans."""
+    """Detailed reader payload including `can_delete`, tx counts, and RBAC-gated activity."""
 
     can_delete: bool
     transaction_counts: ReaderTransactionCounts
     active_loans: list[ReaderActiveLoanItemResponse] | None = None
+    loan_history: list[ReaderLoanHistoryItemResponse] | None = None
+    renewal_history: list[ReaderRenewalHistoryItemResponse] | None = None
+    fine_history: list[ReaderFineHistoryItemResponse] | None = None
 
 
 class ReaderCreateRequest(BaseModel):

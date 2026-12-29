@@ -253,6 +253,14 @@ class Messages:
     REPORT_TOTAL_OVERDUE_LABEL = "Tổng số sách trả trễ"
     REPORT_NO_OVERDUE_BOOKS = "Không có sách trả trễ tại ngày báo cáo"
     REPORT_NO_GENRES = "Danh mục thể loại hiện chưa có dữ liệu"
+    REPORT_BM3_TITLE = "DANH SÁCH ĐỘC GIẢ"
+    REPORT_BM3_SHEET_NAME = "BM3 - Danh sách độc giả"
+    REPORT_BM3_EMPTY = "Không tìm thấy độc giả phù hợp điều kiện lọc"
+    REPORT_BM3_TOTAL_LABEL = "Tổng cộng nợ"
+    REPORT_BM5_TITLE = "DANH SÁCH SÁCH"
+    REPORT_BM5_SHEET_NAME = "BM5 - Danh sách sách"
+    REPORT_BM5_EMPTY = "Không tìm thấy cuốn sách phù hợp điều kiện lọc"
+    REPORT_BM5_TOTAL_LABEL = "Tổng số cuốn sách"
 
     # YC11 — Regulation Parameters (MH19)
     SETTINGS_NO_CHANGE = "Không có thay đổi"
