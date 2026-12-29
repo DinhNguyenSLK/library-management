@@ -147,6 +147,20 @@ export interface BookReceiptCreatePayload {
   items: BookReceiptItemPayload[];
 }
 
+export interface BookReceiptUpdateItemPayload {
+  edition_id: number;
+  quantity: number;
+}
+
+export interface BookReceiptUpdatePayload {
+  receipt_date: string;
+  items: BookReceiptUpdateItemPayload[];
+}
+
+export interface BookReceiptDeleteResponse {
+  message: string;
+}
+
 export interface BookReceiptItemRecord {
   book_title_id: number;
   title: string;
@@ -158,12 +172,16 @@ export interface BookReceiptItemRecord {
   quantity: number;
   edition_id: number;
   copy_ids: number[];
+  locked_copy_count?: number;
+  removable_copy_count?: number;
 }
 
 export interface BookReceiptRecord {
   receipt_id: number;
   receipt_date: string;
   total_copies_created: number;
+  locked_copies?: number;
+  can_delete?: boolean;
   items: BookReceiptItemRecord[];
 }
 
@@ -173,6 +191,8 @@ export interface BookReceiptSummary {
   edition_count: number;
   total_copies: number;
   total_value: number;
+  locked_copies?: number;
+  can_delete?: boolean;
 }
 
 export interface BookReceiptListResponse {
@@ -316,5 +336,23 @@ export function createBookReceiptApi(
   return apiRequest<BookReceiptRecord>("/book-receipts", {
     method: "POST",
     body: payload,
+  });
+}
+
+export function updateBookReceiptApi(
+  receiptId: number,
+  payload: BookReceiptUpdatePayload
+): Promise<BookReceiptRecord> {
+  return apiRequest<BookReceiptRecord>(`/book-receipts/${receiptId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function deleteBookReceiptApi(
+  receiptId: number
+): Promise<BookReceiptDeleteResponse> {
+  return apiRequest<BookReceiptDeleteResponse>(`/book-receipts/${receiptId}`, {
+    method: "DELETE",
   });
 }

@@ -7,6 +7,7 @@ import {
   BookOpenCheck,
   CalendarClock,
   Eye,
+  Pencil,
   Plus,
   Printer,
   RotateCcw,
@@ -50,7 +51,12 @@ import {
   listBorrowSlipsApi,
   type BorrowContextResponse,
   type BorrowSlipResponse,
+  type BorrowSlipSummary,
 } from "@/features/circulation/api/circulation-api";
+import {
+  DeleteBorrowSlipDialog,
+  EditBorrowSlipDialog,
+} from "@/features/circulation/components/BorrowSlipManageDialogs";
 import { BorrowSlipPrintBM6 } from "@/features/circulation/components/CirculationPrintTemplates";
 import { BorrowSlipDetailDialog } from "@/features/circulation/components/CirculationSlipDetailDialogs";
 import {
@@ -161,6 +167,9 @@ export function CreateBorrowSlipPage() {
 
   const [savedSlip, setSavedSlip] = useState<BorrowSlipResponse | null>(null);
   const [viewingBorrowId, setViewingBorrowId] = useState<number | null>(null);
+  const [editingBorrowId, setEditingBorrowId] = useState<number | null>(null);
+  const [deletingBorrowSlip, setDeletingBorrowSlip] =
+    useState<BorrowSlipSummary | null>(null);
   const [historyFilter, setHistoryFilter] = useState("");
 
   const borrowDetailQuery = useQuery({
@@ -1323,7 +1332,7 @@ export function CreateBorrowSlipPage() {
                   <TableHead className="w-36 text-center">
                     {c.colBorrowProgress}
                   </TableHead>
-                  <TableHead className="w-36 text-right">
+                  <TableHead className="w-56 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -1359,8 +1368,12 @@ export function CreateBorrowSlipPage() {
                   filteredBorrows.map((item, idx) => {
                     const allReturned =
                       item.total_books > 0 && item.returned_books >= item.total_books;
+                    const hasReturns = item.returned_books > 0;
                     return (
-                      <TableRow key={item.borrow_slip_id}>
+                      <TableRow
+                        key={item.borrow_slip_id}
+                        className={allReturned ? "bg-slate-50/60 opacity-75" : undefined}
+                      >
                         <TableCell className="text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
@@ -1390,18 +1403,48 @@ export function CreateBorrowSlipPage() {
                           </Badge>
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-right">
-                          <Button
-                            id={`butXemPhieuMuon-${item.borrow_slip_id}`}
-                            data-testid={`butXemPhieuMuon-${item.borrow_slip_id}`}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-8 px-2.5 text-xs"
-                            onClick={() => setViewingBorrowId(item.borrow_slip_id)}
-                          >
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{c.viewSlipDetailButton}</span>
-                          </Button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              id={`butXemPhieuMuon-${item.borrow_slip_id}`}
+                              data-testid={`butXemPhieuMuon-${item.borrow_slip_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => setViewingBorrowId(item.borrow_slip_id)}
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{c.viewSlipShortButton}</span>
+                            </Button>
+                            <Button
+                              id={`butSuaPhieuMuon-${item.borrow_slip_id}`}
+                              data-testid={`butSuaPhieuMuon-${item.borrow_slip_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              disabled={hasReturns}
+                              title={hasReturns ? c.editBorrowLockedTooltip : undefined}
+                              onClick={() => setEditingBorrowId(item.borrow_slip_id)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{c.editBorrowButton}</span>
+                            </Button>
+                            <Button
+                              id={`butXoaPhieuMuon-${item.borrow_slip_id}`}
+                              data-testid={`butXoaPhieuMuon-${item.borrow_slip_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 border-red-200/90 px-2.5 text-xs text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+                              disabled={hasReturns}
+                              title={hasReturns ? c.editBorrowLockedTooltip : undefined}
+                              onClick={() => setDeletingBorrowSlip(item)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{c.deleteBorrowButton}</span>
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -1429,6 +1472,64 @@ export function CreateBorrowSlipPage() {
         onReprint={() => {
           if (borrowDetailQuery.data) {
             window.print();
+          }
+        }}
+      />
+
+      {/* Edit Borrow Slip Modal (only for slips with 0 returned copies) */}
+      <EditBorrowSlipDialog
+        slipId={editingBorrowId}
+        onClose={() => setEditingBorrowId(null)}
+        onUpdated={(updated) => {
+          setEditingBorrowId(null);
+          setFeedback({
+            type: "success",
+            message: c.editBorrowSuccessMessage(
+              updated.borrow_slip_id,
+              formatDateVN(updated.due_date)
+            ),
+          });
+          if (savedSlip && savedSlip.borrow_slip_id === updated.borrow_slip_id) {
+            setSavedSlip(updated);
+          }
+          void queryClient.invalidateQueries({ queryKey: BORROWS_QUERY_KEY });
+          void queryClient.invalidateQueries({
+            queryKey: borrowDetailQueryKey(updated.borrow_slip_id),
+          });
+          void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY });
+          if (context && context.reader.id === updated.reader_id) {
+            void getBorrowContextApi(updated.reader_id)
+              .then((refreshed) => setContext(refreshed))
+              .catch(() => {});
+          }
+        }}
+      />
+
+      {/* Cancel Borrow Slip Confirmation Dialog */}
+      <DeleteBorrowSlipDialog
+        slip={deletingBorrowSlip}
+        onClose={() => setDeletingBorrowSlip(null)}
+        onDeleted={(deletedId) => {
+          const affectedReaderId = deletingBorrowSlip?.reader_id ?? null;
+          setDeletingBorrowSlip(null);
+          if (viewingBorrowId === deletedId) {
+            setViewingBorrowId(null);
+          }
+          if (savedSlip && savedSlip.borrow_slip_id === deletedId) {
+            setSavedSlip(null);
+          }
+          setFeedback({
+            type: "success",
+            message: c.deleteBorrowSuccessMessage(deletedId),
+          });
+          void queryClient.invalidateQueries({ queryKey: BORROWS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY });
+          if (context && affectedReaderId !== null && context.reader.id === affectedReaderId) {
+            void getBorrowContextApi(affectedReaderId)
+              .then((refreshed) => setContext(refreshed))
+              .catch(() => {});
           }
         }}
       />

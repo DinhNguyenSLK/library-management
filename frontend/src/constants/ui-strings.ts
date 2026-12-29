@@ -627,10 +627,36 @@ export const UI_STRINGS = {
     colTotalCopies: "Tổng Số Cuốn",
     colTotalValue: "Tổng Giá Trị",
     viewReceiptDetailButton: "Xem chi tiết",
+    viewReceiptShortButton: "Xem",
+    editReceiptButton: "Sửa",
+    deleteReceiptButton: "Hủy",
     receiptDetailModalTitle: (id: number) => `Chi tiết phiếu nhập sách #${id}`,
     receiptDetailModalDescription:
       "Thông tin chi tiết các ấn bản, mã sách và danh sách mã cuốn sách đã cấp.",
     reprintReceiptButton: "In lại phiếu nhập",
+    receiptLockedCopiesSubline: (locked: number) => `${locked} cuốn đã sử dụng`,
+    deleteReceiptLockedTooltip: (locked: number) =>
+      `Không thể hủy phiếu nhập vì đã có ${locked} cuốn sách phát sinh giao dịch mượn hoặc ngừng lưu hành`,
+    editReceiptModalTitle: (id: number) => `Điều chỉnh phiếu nhập sách #${id}`,
+    editReceiptModalDescription:
+      "Tăng số lượng sẽ tự động cấp thêm mã cuốn sách mới; giảm số lượng sẽ xóa các cuốn đang có sẵn và chưa từng phát sinh giao dịch mượn.",
+    editReceiptColLocked: "Đã dùng",
+    editReceiptLockedNone: "Chưa dùng",
+    editReceiptLockedCount: (count: number) => `${count} đã dùng`,
+    editReceiptSaveButton: "Lưu điều chỉnh",
+    editReceiptSavingButton: "Đang cập nhật...",
+    editReceiptNoChange: "Không có thay đổi nào để lưu",
+    editReceiptSuccessMessage: (id: number, totalCopies: string) =>
+      `Đã cập nhật phiếu nhập sách #${id} (tổng cộng ${totalCopies} cuốn sách)`,
+    editReceiptMinQtyHint: (minQty: number) =>
+      `Tối thiểu ${minQty} cuốn (đã phát sinh giao dịch)`,
+    deleteReceiptModalTitle: (id: number) => `Xác nhận hủy phiếu nhập #${id}`,
+    deleteReceiptModalDescription: (totalCopies: string) =>
+      `Cảnh báo: Hủy phiếu nhập sẽ xóa vĩnh viễn toàn bộ ${totalCopies} cuốn sách chưa sử dụng thuộc phiếu này khỏi kho. Thao tác này không thể hoàn tác.`,
+    deleteReceiptConfirmButton: "Xác nhận hủy phiếu",
+    deleteReceiptDeletingButton: "Đang hủy phiếu...",
+    deleteReceiptSuccessMessage: (id: number) =>
+      `Đã hủy phiếu nhập sách #${id} thành công`,
 
     errors: {
       copyIdInvalid:
@@ -708,6 +734,9 @@ export const UI_STRINGS = {
     activeHoldingListTitle: (count: string) =>
       `Sách độc giả đang giữ (${count} cuốn):`,
     viewSlipDetailButton: "Xem chi tiết",
+    viewSlipShortButton: "Xem",
+    editBorrowButton: "Sửa",
+    deleteBorrowButton: "Hủy",
     borrowHistorySectionTitle: "Lịch sử phiếu mượn sách",
     borrowHistoryEmpty: "Chưa có phiếu mượn sách nào trong hệ thống.",
     colBorrowSlipId: "Mã Phiếu Mượn",
@@ -720,6 +749,27 @@ export const UI_STRINGS = {
     borrowDetailModalDescription:
       "Thông tin chi tiết phiếu mượn sách và tình trạng trả từng cuốn sách.",
     reprintBorrowButton: "In lại phiếu mượn",
+    editBorrowLockedTooltip:
+      "Phiếu mượn đã có sách được trả, không thể sửa hoặc hủy để bảo toàn lịch sử lưu thông",
+    editBorrowModalTitle: (id: number) => `Chỉnh sửa phiếu mượn sách #${id}`,
+    editBorrowModalDescription:
+      "Cho phép điều chỉnh ngày mượn hoặc thêm/bớt cuốn sách khi phiếu chưa có sách nào được trả. Cuốn sách bị gỡ ra sẽ tự động trở về trạng thái \"Có thể mượn\".",
+    editBorrowQuotaSummary: (otherCount: number, slipCount: number, maxBooks: number) =>
+      `Hạn mức QĐ6: ${otherCount} đang mượn ở phiếu khác + ${slipCount} trên phiếu này / tối đa ${maxBooks} quyển`,
+    editBorrowSaveButton: "Lưu thay đổi",
+    editBorrowSavingButton: "Đang cập nhật...",
+    editBorrowNoChange: "Không có thay đổi nào để lưu",
+    editBorrowSuccessMessage: (id: number, dueVN: string) =>
+      `Đã cập nhật phiếu mượn sách #${id} (Hạn trả: ${dueVN})`,
+    deleteBorrowModalTitle: (id: number) => `Xác nhận hủy phiếu mượn #${id}`,
+    deleteBorrowModalDescription: (readerName: string, totalBooks: number) =>
+      `Hủy phiếu mượn của độc giả "${readerName}" sẽ xóa phiếu và hoàn trả trạng thái "Có thể mượn" cho toàn bộ ${totalBooks} cuốn sách trong phiếu. Thao tác này không thể hoàn tác.`,
+    deleteBorrowConfirmButton: "Xác nhận hủy phiếu",
+    deleteBorrowDeletingButton: "Đang hủy phiếu...",
+    deleteBorrowSuccessMessage: (id: number) =>
+      `Đã hủy phiếu mượn sách #${id} và hoàn trả trạng thái sách về kho`,
+    immutableFinancialSlipNotice:
+      "Chứng từ tài chính – công nợ đã chốt, không chỉnh sửa trực tiếp để bảo toàn lịch sử.",
 
     // MH14 — Create Return Slip (BM7, "QĐ7", "QĐ9")
     returnTitle: "Lập phiếu trả sách",

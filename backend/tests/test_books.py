@@ -1182,6 +1182,8 @@ async def test_list_and_get_book_receipt_history_with_rbac(
         "edition_count": 2,
         "total_copies": 4,
         "total_value": 290000,
+        "locked_copies": 0,
+        "can_delete": True,
     }
     assert items[1] == {
         "receipt_id": receipt_1["receipt_id"],
@@ -1189,6 +1191,8 @@ async def test_list_and_get_book_receipt_history_with_rbac(
         "edition_count": 1,
         "total_copies": 2,
         "total_value": 100000,
+        "locked_copies": 0,
+        "can_delete": True,
     }
 
     detail_res = await client.get(f"/api/v1/book-receipts/{receipt_2['receipt_id']}")
@@ -1642,3 +1646,178 @@ async def test_books_bm5_excel_export_accent_search_and_retirement_history_rbac(
         function_ids=[FunctionId.RECEIVE_BOOKS],
     )
     assert (await client.get("/api/v1/books/copies/export")).status_code == 403
+
+
+async def test_update_and_delete_book_receipt_with_historical_copy_guards(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify PUT/DELETE on book receipts: increase/decrease unused copies, block used copies."""
+    await _login_admin(client)
+    today = get_today()
+
+    title_res = await client.post(
+        "/api/v1/book-titles",
+        json={"title": "Cấu Trúc Dữ Liệu", "genre_id": 1, "author_ids": [1]},
+    )
+    assert title_res.status_code == 201
+    title_id = title_res.json()["id"]
+
+    # Receipt 1: 3 copies.
+    receipt_res = await client.post(
+        "/api/v1/book-receipts",
+        json={
+            "receipt_date": (today - timedelta(days=5)).isoformat(),
+            "items": [
+                {
+                    "book_title_id": title_id,
+                    "publisher": "NXB ĐHQG",
+                    "publish_year": today.year,
+                    "price": 65000,
+                    "quantity": 3,
+                }
+            ],
+        },
+    )
+    assert receipt_res.status_code == 201
+    receipt1 = receipt_res.json()
+    receipt1_id = receipt1["receipt_id"]
+    edition1_id = receipt1["items"][0]["edition_id"]
+    copy_ids_initial = receipt1["items"][0]["copy_ids"]
+    assert len(copy_ids_initial) == 3
+
+    # Borrow 1 copy from Receipt 1 so that copy is now locked.
+    reader_res = await client.post(
+        "/api/v1/readers",
+        json={
+            "full_name": "Lê Văn Kiểm Tra Phiếu Nhập",
+            "reader_type_id": 1,
+            "birth_date": (today - timedelta(days=22 * 365)).isoformat(),
+            "address": "TP.HCM",
+            "email": "check_receipt@example.com",
+            "card_created_date": (today - timedelta(days=10)).isoformat(),
+        },
+    )
+    assert reader_res.status_code == 201
+    reader_id = reader_res.json()["id"]
+
+    borrow_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader_id,
+            "borrow_date": (today - timedelta(days=3)).isoformat(),
+            "copy_ids": [copy_ids_initial[0]],
+        },
+    )
+    assert borrow_res.status_code == 201
+
+    # Receipt summary & detail report 1 locked copy and can_delete=False.
+    list_items = (await client.get("/api/v1/book-receipts")).json()["items"]
+    r1_summary = next(item for item in list_items if item["receipt_id"] == receipt1_id)
+    assert r1_summary["locked_copies"] == 1
+    assert r1_summary["can_delete"] is False
+
+    # DELETE Receipt 1 is blocked with 409 because 1 copy was borrowed.
+    del_blocked = await client.delete(f"/api/v1/book-receipts/{receipt1_id}")
+    assert del_blocked.status_code == 409
+    assert del_blocked.json()["code"] == "BOOK_RECEIPT_DELETE_RESTRICTED"
+
+    # Moving receipt_date AFTER earliest borrow_date (today - 3) is rejected with 400.
+    bad_date_res = await client.put(
+        f"/api/v1/book-receipts/{receipt1_id}",
+        json={
+            "receipt_date": today.isoformat(),
+            "items": [{"edition_id": edition1_id, "quantity": 3}],
+        },
+    )
+    assert bad_date_res.status_code == 400
+    assert bad_date_res.json()["code"] == "BOOK_RECEIPT_DATE_AFTER_BORROW"
+
+    # Reducing quantity below locked count (0 < 1) -> 409.
+    below_locked = await client.put(
+        f"/api/v1/book-receipts/{receipt1_id}",
+        json={
+            "receipt_date": (today - timedelta(days=5)).isoformat(),
+            "items": [{"edition_id": edition1_id, "quantity": 0}],
+        },
+    )
+    assert below_locked.status_code == 400 or below_locked.status_code == 409
+
+    # Increasing quantity from 3 -> 5 succeeds even though 1 copy is borrowed!
+    inc_res = await client.put(
+        f"/api/v1/book-receipts/{receipt1_id}",
+        json={
+            "receipt_date": (today - timedelta(days=5)).isoformat(),
+            "items": [{"edition_id": edition1_id, "quantity": 5}],
+        },
+    )
+    assert inc_res.status_code == 200
+    assert inc_res.json()["total_copies_created"] == 5
+    assert inc_res.json()["items"][0]["locked_copy_count"] == 1
+    assert inc_res.json()["items"][0]["removable_copy_count"] == 4
+
+    # Decreasing quantity from 5 -> 2 deletes 3 unused copies and keeps borrowed copy intact.
+    dec_res = await client.put(
+        f"/api/v1/book-receipts/{receipt1_id}",
+        json={
+            "receipt_date": (today - timedelta(days=4)).isoformat(),
+            "items": [{"edition_id": edition1_id, "quantity": 2}],
+        },
+    )
+    assert dec_res.status_code == 200
+    assert dec_res.json()["total_copies_created"] == 2
+    assert copy_ids_initial[0] in dec_res.json()["items"][0]["copy_ids"]
+
+    # Receipt 2 (all copies unused) can be cancelled (DELETE), removing copies & orphan edition.
+    title2_id = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Sách Nhập Nhầm", "genre_id": 1, "author_ids": [1]},
+        )
+    ).json()["id"]
+    receipt2 = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": today.isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title2_id,
+                        "publisher": "NXB Nhầm",
+                        "publish_year": today.year,
+                        "price": 40000,
+                        "quantity": 2,
+                    }
+                ],
+            },
+        )
+    ).json()
+    receipt2_id = receipt2["receipt_id"]
+    receipt2_copy_id = receipt2["items"][0]["copy_ids"][0]
+
+    del_ok = await client.delete(f"/api/v1/book-receipts/{receipt2_id}")
+    assert del_ok.status_code == 200
+    assert (await client.get(f"/api/v1/book-receipts/{receipt2_id}")).status_code == 404
+    assert (await client.get(f"/api/v1/books/copies/{receipt2_copy_id}")).status_code == 404
+
+    # Orphan edition was cleaned up, so title2 now has 0 editions and can even be deleted!
+    assert (await client.delete(f"/api/v1/book-titles/{title2_id}")).status_code == 200
+
+    # RBAC check: user without YC4 gets 403 on PUT/DELETE receipt.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="no_yc4_receipt_mod",
+        group_name="Không có YC4",
+        function_ids=[FunctionId.SEARCH_BOOKS],
+    )
+    assert (
+        await client.put(
+            f"/api/v1/book-receipts/{receipt1_id}",
+            json={
+                "receipt_date": (today - timedelta(days=4)).isoformat(),
+                "items": [{"edition_id": edition1_id, "quantity": 3}],
+            },
+        )
+    ).status_code == 403
+    assert (await client.delete(f"/api/v1/book-receipts/{receipt1_id}")).status_code == 403

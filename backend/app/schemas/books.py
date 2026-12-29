@@ -173,6 +173,24 @@ class BookReceiptCreateRequest(BaseModel):
     items: list[BookReceiptItemRequest]
 
 
+class BookReceiptUpdateItemRequest(BaseModel):
+    """Single edition quantity adjustment on `PUT /api/v1/book-receipts/{receipt_id}`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    edition_id: StrictJsonInt
+    quantity: StrictJsonInt
+
+
+class BookReceiptUpdateRequest(BaseModel):
+    """Request payload for `PUT /api/v1/book-receipts/{receipt_id}` (MH12, BM4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    receipt_date: StrictIsoDate
+    items: list[BookReceiptUpdateItemRequest]
+
+
 class BookReceiptItemResponse(BaseModel):
     """Persisted edition & generated physical copy IDs per receipt line (MH12, BM4)."""
 
@@ -186,14 +204,18 @@ class BookReceiptItemResponse(BaseModel):
     quantity: int
     edition_id: int
     copy_ids: list[int]
+    locked_copy_count: int = 0
+    removable_copy_count: int = 0
 
 
 class BookReceiptResponse(BaseModel):
-    """Persisted book receipt slip returned by `POST/GET /api/v1/book-receipts` (MH12, BM4)."""
+    """Persisted book receipt slip returned by `POST/GET/PUT /api/v1/book-receipts` (MH12, BM4)."""
 
     receipt_id: int
     receipt_date: date
     total_copies_created: int
+    locked_copies: int = 0
+    can_delete: bool = True
     items: list[BookReceiptItemResponse]
 
 
@@ -205,6 +227,8 @@ class BookReceiptSummaryResponse(BaseModel):
     edition_count: int
     total_copies: int
     total_value: int
+    locked_copies: int = 0
+    can_delete: bool = True
 
 
 class BookReceiptListResponse(BaseModel):

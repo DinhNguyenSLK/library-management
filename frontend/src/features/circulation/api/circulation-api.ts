@@ -37,6 +37,15 @@ export interface BorrowCreatePayload {
   copy_ids: number[];
 }
 
+export interface BorrowUpdatePayload {
+  borrow_date: string;
+  copy_ids: number[];
+}
+
+export interface BorrowDeleteResponse {
+  message: string;
+}
+
 export interface BorrowSlipItem {
   copy_id: number;
   title: string;
@@ -238,6 +247,24 @@ export function createBorrowSlipApi(
   return apiRequest<BorrowSlipResponse>("/borrows", {
     method: "POST",
     body: payload,
+  });
+}
+
+export function updateBorrowSlipApi(
+  borrowSlipId: number,
+  payload: BorrowUpdatePayload
+): Promise<BorrowSlipDetailResponse> {
+  return apiRequest<BorrowSlipDetailResponse>(`/borrows/${borrowSlipId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function deleteBorrowSlipApi(
+  borrowSlipId: number
+): Promise<BorrowDeleteResponse> {
+  return apiRequest<BorrowDeleteResponse>(`/borrows/${borrowSlipId}`, {
+    method: "DELETE",
   });
 }
 

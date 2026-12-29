@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_permissions
 from app.core.constants import FunctionId
 from app.db.session import get_db
+from app.schemas.auth import MessageResponse
 from app.schemas.base import ReaderIdParam
 from app.schemas.circulation import (
     BorrowContextResponse,
@@ -13,6 +14,7 @@ from app.schemas.circulation import (
     BorrowSlipDetailResponse,
     BorrowSlipListResponse,
     BorrowSlipResponse,
+    BorrowUpdateRequest,
     FineContextResponse,
     FineCreateRequest,
     FineReceiptListResponse,
@@ -100,6 +102,28 @@ async def create_borrow_slip(
 ) -> BorrowSlipResponse:
     """Create a borrow slip enforcing "QĐ6" and deadlock-free concurrency (MH13, BM6)."""
     return await circulation_service.create_borrow_slip(db, payload)
+
+
+@borrows_router.put("/{borrow_slip_id}", response_model=BorrowSlipDetailResponse)
+async def update_borrow_slip(
+    borrow_slip_id: int,
+    payload: BorrowUpdateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.BORROW_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BorrowSlipDetailResponse:
+    """Update borrow slip date/copies when zero copies have been returned (MH13, YC6)."""
+    return await circulation_service.update_borrow_slip(db, borrow_slip_id, payload)
+
+
+@borrows_router.delete("/{borrow_slip_id}", response_model=MessageResponse)
+async def delete_borrow_slip(
+    borrow_slip_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.BORROW_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Cancel a borrow slip with zero returned copies and restore copies to available (MH13)."""
+    message = await circulation_service.delete_borrow_slip(db, borrow_slip_id)
+    return MessageResponse(message=message)
 
 
 # --- Return Slip (`/api/v1/returns`, MH14, YC7 + optional YC9) ---

@@ -41,6 +41,8 @@ vi.mock("@/features/circulation/api/circulation-api", async (importOriginal) => 
     ...actual,
     getBorrowContextApi: vi.fn(),
     createBorrowSlipApi: vi.fn(),
+    updateBorrowSlipApi: vi.fn(),
+    deleteBorrowSlipApi: vi.fn(),
     listBorrowSlipsApi: vi.fn(),
     getBorrowSlipDetailApi: vi.fn(),
     getReturnContextApi: vi.fn(),
@@ -1314,5 +1316,141 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
     });
 
     printSpy.mockRestore();
+  });
+
+  it("MH13 enables Edit/Cancel on unreturned borrow slips, disables on returned slips, and executes update & delete", async () => {
+    vi.mocked(circulationApi.listBorrowSlipsApi).mockResolvedValue({
+      items: [
+        {
+          borrow_slip_id: 80,
+          reader_id: 5,
+          full_name: "Trần Văn Đang Mượn",
+          borrow_date: todayIso,
+          due_date: addDaysIso(todayIso, 4)!,
+          total_books: 2,
+          returned_books: 0,
+        },
+        {
+          borrow_slip_id: 79,
+          reader_id: 6,
+          full_name: "Nguyễn Thị Đã Trả",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+          total_books: 1,
+          returned_books: 1,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getBorrowSlipDetailApi).mockResolvedValue({
+      borrow_slip_id: 80,
+      reader_id: 5,
+      full_name: "Trần Văn Đang Mượn",
+      borrow_date: todayIso,
+      due_date: addDaysIso(todayIso, 4)!,
+      items: [
+        {
+          copy_id: 11,
+          title: "Sách A",
+          genre_name: "A",
+          authors: ["Tác giả 1"],
+          is_returned: false,
+          return_slip_id: null,
+          return_date: null,
+        },
+        {
+          copy_id: 12,
+          title: "Sách B (nhập nhầm)",
+          genre_name: "B",
+          authors: ["Tác giả 2"],
+          is_returned: false,
+          return_slip_id: null,
+          return_date: null,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.getBorrowContextApi).mockResolvedValue({
+      reader: {
+        id: 5,
+        full_name: "Trần Văn Đang Mượn",
+        card_created_date: createdIso,
+        card_expiry_date: expiryIso,
+      },
+      active_loans: [
+        {
+          borrow_detail_id: 501,
+          copy_id: 11,
+          title: "Sách A",
+          borrow_date: todayIso,
+          due_date: addDaysIso(todayIso, 4)!,
+        },
+        {
+          borrow_detail_id: 502,
+          copy_id: 12,
+          title: "Sách B (nhập nhầm)",
+          borrow_date: todayIso,
+          due_date: addDaysIso(todayIso, 4)!,
+        },
+      ],
+      params: { max_borrow_books: 5, max_borrow_days: 4 },
+    });
+    vi.mocked(circulationApi.updateBorrowSlipApi).mockResolvedValue({
+      borrow_slip_id: 80,
+      reader_id: 5,
+      full_name: "Trần Văn Đang Mượn",
+      borrow_date: todayIso,
+      due_date: addDaysIso(todayIso, 4)!,
+      items: [
+        {
+          copy_id: 11,
+          title: "Sách A",
+          genre_name: "A",
+          authors: ["Tác giả 1"],
+          is_returned: false,
+          return_slip_id: null,
+          return_date: null,
+        },
+      ],
+    });
+    vi.mocked(circulationApi.deleteBorrowSlipApi).mockResolvedValue({
+      message: "Hủy phiếu mượn sách thành công",
+    });
+
+    renderAt("/circulation/borrows/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butSuaPhieuMuon-80")).toBeInTheDocument();
+    });
+
+    // Returned slip #79 has Edit and Cancel disabled.
+    expect(screen.getByTestId("butSuaPhieuMuon-79")).toBeDisabled();
+    expect(screen.getByTestId("butXoaPhieuMuon-79")).toBeDisabled();
+
+    // Unreturned slip #80 opens Edit modal, removes copy #12, and saves.
+    expect(screen.getByTestId("butSuaPhieuMuon-80")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("butSuaPhieuMuon-80"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butGoSachSuaPhieuMuon-12")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butGoSachSuaPhieuMuon-12"));
+    fireEvent.click(screen.getByTestId("butLuuSuaPhieuMuon"));
+
+    await waitFor(() => {
+      expect(circulationApi.updateBorrowSlipApi).toHaveBeenCalledWith(80, {
+        borrow_date: todayIso,
+        copy_ids: [11],
+      });
+    });
+
+    // Cancel unreturned slip #80 via confirmation dialog.
+    fireEvent.click(screen.getByTestId("butXoaPhieuMuon-80"));
+    await waitFor(() => {
+      expect(screen.getByTestId("butXacNhanXoaPhieuMuon")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butXacNhanXoaPhieuMuon"));
+
+    await waitFor(() => {
+      expect(circulationApi.deleteBorrowSlipApi).toHaveBeenCalledWith(80);
+    });
   });
 });

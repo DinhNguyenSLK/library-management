@@ -203,6 +203,14 @@ class Messages:
         "Không được trùng lặp tổ hợp ấn bản (đầu sách, nhà xuất bản, năm xuất bản, trị giá) "
         "trên cùng một phiếu nhập"
     )
+    BOOK_RECEIPT_DELETE_RESTRICTED = (
+        "Không thể hủy phiếu nhập vì đã có cuốn sách phát sinh giao dịch mượn hoặc ngừng lưu hành"
+    )
+    BOOK_RECEIPT_DELETE_SUCCESS = "Hủy phiếu nhập sách thành công"
+    BOOK_RECEIPT_EDITION_NOT_IN_RECEIPT = "Ấn bản không thuộc phiếu nhập này"
+    BOOK_RECEIPT_DATE_AFTER_BORROW = (
+        "Ngày nhập mới không được sau ngày mượn sớm nhất của các cuốn sách thuộc phiếu nhập này"
+    )
 
     # YC6–YC9 — Circulation, Loss/Damage Handling & Fine Collection (MH13–MH16)
     BORROW_DATE_FUTURE = "Ngày mượn không được sau ngày hiện tại"
@@ -216,6 +224,10 @@ class Messages:
     BORROW_DATE_BEFORE_RECEIPT = "Ngày mượn không được trước ngày nhập của cuốn sách"
     BORROW_DATE_BEFORE_LAST_RETURN = "Ngày mượn không được trước ngày trả gần nhất của cuốn sách"
     BORROW_SLIP_NOT_FOUND = "Không tìm thấy phiếu mượn sách"
+    BORROW_SLIP_HAS_RETURNS = (
+        "Phiếu mượn đã có sách được trả, không thể sửa hoặc hủy để bảo toàn lịch sử lưu thông"
+    )
+    BORROW_SLIP_DELETE_SUCCESS = "Hủy phiếu mượn sách thành công"
 
     RETURN_DATE_FUTURE = "Ngày trả không được sau ngày hiện tại"
     RETURN_SLIP_NOT_FOUND = "Không tìm thấy phiếu trả sách"

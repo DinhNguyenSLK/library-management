@@ -1,4 +1,4 @@
-import { FileWarning, Printer } from "lucide-react";
+import { FileWarning, Lock, Printer } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -421,6 +421,11 @@ export function ReturnSlipDetailDialog({
                 </TableBody>
               </Table>
             </div>
+
+            <p className="flex items-center gap-1.5 text-xs text-slate-500">
+              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              <span>{c.immutableFinancialSlipNotice}</span>
+            </p>
           </div>
         )}
 
@@ -489,65 +494,71 @@ export function FineReceiptDetailDialog({
         </DialogHeader>
 
         {receipt ? (
-          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {c.fineSlipIdLabel}
-              </dt>
-              <dd className="mt-1 font-mono font-semibold text-slate-900 tabular-nums">
-                #{receipt.fine_receipt_id}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {c.fineDateLabel}
-              </dt>
-              <dd className="mt-1 font-medium text-slate-900 tabular-nums">
-                {formatDateVN(receipt.collection_date)}
-              </dd>
-            </div>
-            <div className="sm:col-span-2">
-              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {r.readerFullNameLabel}
-              </dt>
-              <dd className="mt-1 font-semibold text-slate-900">
-                <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
-                  #{receipt.reader_id}
-                </span>{" "}
-                {receipt.full_name}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {c.fineDebtBeforeLabel}
-              </dt>
-              <dd className="mt-1 font-medium text-slate-800 tabular-nums">
-                {formatCurrencyVND(receipt.debt_before)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {c.fineAmountLabel}
-              </dt>
-              <dd className="mt-1 font-semibold text-[#2D7A62] tabular-nums">
-                {formatCurrencyVND(receipt.amount_collected)}
-              </dd>
-            </div>
-            <div className="sm:col-span-2">
-              <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                {c.fineRemainingLabel}
-              </dt>
-              <dd
-                className={
-                  receipt.remaining_debt > 0
-                    ? "mt-1 font-semibold text-red-700 tabular-nums"
-                    : "mt-1 font-semibold text-slate-900 tabular-nums"
-                }
-              >
-                {formatCurrencyVND(receipt.remaining_debt)}
-              </dd>
-            </div>
-          </dl>
+          <div className="space-y-3">
+            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {c.fineSlipIdLabel}
+                </dt>
+                <dd className="mt-1 font-mono font-semibold text-slate-900 tabular-nums">
+                  #{receipt.fine_receipt_id}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {c.fineDateLabel}
+                </dt>
+                <dd className="mt-1 font-medium text-slate-900 tabular-nums">
+                  {formatDateVN(receipt.collection_date)}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {r.readerFullNameLabel}
+                </dt>
+                <dd className="mt-1 font-semibold text-slate-900">
+                  <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
+                    #{receipt.reader_id}
+                  </span>{" "}
+                  {receipt.full_name}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {c.fineDebtBeforeLabel}
+                </dt>
+                <dd className="mt-1 font-medium text-slate-800 tabular-nums">
+                  {formatCurrencyVND(receipt.debt_before)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {c.fineAmountLabel}
+                </dt>
+                <dd className="mt-1 font-semibold text-[#2D7A62] tabular-nums">
+                  {formatCurrencyVND(receipt.amount_collected)}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {c.fineRemainingLabel}
+                </dt>
+                <dd
+                  className={
+                    receipt.remaining_debt > 0
+                      ? "mt-1 font-semibold text-red-700 tabular-nums"
+                      : "mt-1 font-semibold text-slate-900 tabular-nums"
+                  }
+                >
+                  {formatCurrencyVND(receipt.remaining_debt)}
+                </dd>
+              </div>
+            </dl>
+            <p className="flex items-center gap-1.5 text-xs text-slate-500">
+              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              <span>{c.immutableFinancialSlipNotice}</span>
+            </p>
+          </div>
         ) : null}
 
         <DialogFooter>

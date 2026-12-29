@@ -1096,3 +1096,107 @@ async def test_circulation_history_and_detail_endpoints_with_rbac(
     assert (await client.get("/api/v1/fines")).status_code == 200
     assert (await client.get("/api/v1/borrows")).status_code == 403
     assert (await client.get("/api/v1/returns")).status_code == 403
+
+
+async def test_update_and_delete_borrow_slip_lifecycle_and_guards(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify PUT/DELETE on borrow slips: allowed when unreturned, locked once returned."""
+    await _login_admin(client)
+    today = get_today()
+    reader = await _seed_reader(client, card_created_date=today - timedelta(days=30))
+    copies = await _seed_book_copies(client, receipt_date=today - timedelta(days=20), quantity=4)
+
+    # Create a borrow slip with copies[0], copies[1].
+    create_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": (today - timedelta(days=2)).isoformat(),
+            "copy_ids": [copies[0], copies[1]],
+        },
+    )
+    assert create_res.status_code == 201
+    slip_id = create_res.json()["borrow_slip_id"]
+
+    # Edit slip: swap copies[1] -> copies[2], keep copies[0], adjust date to yesterday.
+    update_res = await client.put(
+        f"/api/v1/borrows/{slip_id}",
+        json={
+            "borrow_date": (today - timedelta(days=1)).isoformat(),
+            "copy_ids": [copies[0], copies[2]],
+        },
+    )
+    assert update_res.status_code == 200
+    updated = update_res.json()
+    assert updated["borrow_date"] == (today - timedelta(days=1)).isoformat()
+    assert sorted(item["copy_id"] for item in updated["items"]) == sorted([copies[0], copies[2]])
+
+    # Verify copy statuses: copies[1] restored to AVAILABLE, copies[2] now BORROWED.
+    assert (await client.get(f"/api/v1/books/copies/{copies[1]}")).json()["status"] == (
+        BookCopyStatus.AVAILABLE.value
+    )
+    assert (await client.get(f"/api/v1/books/copies/{copies[2]}")).json()["status"] == (
+        BookCopyStatus.BORROWED.value
+    )
+
+    # Return copies[0] -> slip now has a partial return, so PUT & DELETE must be locked (409).
+    ret_res = await client.post(
+        "/api/v1/returns",
+        json={
+            "reader_id": reader["id"],
+            "return_date": today.isoformat(),
+            "items": [{"copy_id": copies[0], "return_condition": ReturnCondition.NORMAL.value}],
+        },
+    )
+    assert ret_res.status_code == 201
+
+    locked_put = await client.put(
+        f"/api/v1/borrows/{slip_id}",
+        json={"borrow_date": today.isoformat(), "copy_ids": [copies[2]]},
+    )
+    assert locked_put.status_code == 409
+    assert locked_put.json()["code"] == "BORROW_SLIP_HAS_RETURNS"
+
+    locked_del = await client.delete(f"/api/v1/borrows/{slip_id}")
+    assert locked_del.status_code == 409
+    assert locked_del.json()["code"] == "BORROW_SLIP_HAS_RETURNS"
+
+    # Create a second slip with copies[1], copies[3], then cancel (DELETE) it cleanly.
+    create_res2 = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": today.isoformat(),
+            "copy_ids": [copies[1], copies[3]],
+        },
+    )
+    assert create_res2.status_code == 201
+    slip2_id = create_res2.json()["borrow_slip_id"]
+
+    del_res = await client.delete(f"/api/v1/borrows/{slip2_id}")
+    assert del_res.status_code == 200
+    assert (await client.get(f"/api/v1/borrows/{slip2_id}")).status_code == 404
+    assert (await client.get(f"/api/v1/books/copies/{copies[1]}")).json()["status"] == (
+        BookCopyStatus.AVAILABLE.value
+    )
+    assert (await client.get(f"/api/v1/books/copies/{copies[3]}")).json()["status"] == (
+        BookCopyStatus.AVAILABLE.value
+    )
+
+    # RBAC check: user without YC6 gets 403 on PUT/DELETE borrow slip.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="no_yc6_modify",
+        group_name="Không có quyền YC6",
+        function_ids=[FunctionId.RETURN_BOOKS],
+    )
+    assert (
+        await client.put(
+            f"/api/v1/borrows/{slip_id}",
+            json={"borrow_date": today.isoformat(), "copy_ids": [copies[2]]},
+        )
+    ).status_code == 403
+    assert (await client.delete(f"/api/v1/borrows/{slip_id}")).status_code == 403
