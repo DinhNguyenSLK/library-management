@@ -7,6 +7,7 @@ import {
   Eye,
   Minus,
   PackagePlus,
+  Pencil,
   Plus,
   Printer,
   RotateCcw,
@@ -46,9 +47,14 @@ import {
   listBookReceiptsApi,
   listBookTitlesApi,
   type BookReceiptRecord,
+  type BookReceiptSummary,
 } from "@/features/books/api/books-api";
 import { BookReceiptPrintBM4 } from "@/features/books/components/BookPrintTemplates";
 import { BookReceiptDetailDialog } from "@/features/books/components/BookReceiptDetailDialog";
+import {
+  DeleteBookReceiptDialog,
+  EditBookReceiptDialog,
+} from "@/features/books/components/BookReceiptManageDialogs";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -191,6 +197,10 @@ export function CreateBookReceiptPage() {
 
   const [savedReceipt, setSavedReceipt] = useState<BookReceiptRecord | null>(null);
   const [viewingReceiptId, setViewingReceiptId] = useState<number | null>(null);
+  const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null);
+  const [deletingReceipt, setDeletingReceipt] = useState<BookReceiptSummary | null>(
+    null
+  );
   const [historyFilter, setHistoryFilter] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -1156,7 +1166,7 @@ export function CreateBookReceiptPage() {
                   <TableHead className="w-28 text-right">{b.colEditionCount}</TableHead>
                   <TableHead className="w-32 text-right">{b.colTotalCopies}</TableHead>
                   <TableHead className="text-right">{b.colTotalValue}</TableHead>
-                  <TableHead className="w-36 text-right">
+                  <TableHead className="w-56 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -1189,42 +1199,85 @@ export function CreateBookReceiptPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredReceipts.map((item, idx) => (
-                    <TableRow key={item.receipt_id}>
-                      <TableCell className="text-center text-xs tabular-nums text-slate-400">
-                        {idx + 1}
-                      </TableCell>
-                      <TableCell className="font-mono text-sm font-medium text-slate-700 tabular-nums">
-                        #{item.receipt_id}
-                      </TableCell>
-                      <TableCell className="tabular-nums text-slate-800">
-                        {formatDateVN(item.receipt_date)}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-slate-700">
-                        {formatIntegerVN(item.edition_count)}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums font-medium text-[#2D7A62]">
-                        {formatIntegerVN(item.total_copies)}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
-                        {formatCurrencyVND(item.total_value)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <Button
-                          id={`butXemPhieuNhap-${item.receipt_id}`}
-                          data-testid={`butXemPhieuNhap-${item.receipt_id}`}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 px-2.5 text-xs"
-                          onClick={() => setViewingReceiptId(item.receipt_id)}
-                        >
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{b.viewReceiptDetailButton}</span>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  filteredReceipts.map((item, idx) => {
+                    const lockedCopies = item.locked_copies ?? 0;
+                    const canDelete = item.can_delete ?? lockedCopies === 0;
+                    return (
+                      <TableRow key={item.receipt_id}>
+                        <TableCell className="text-center text-xs tabular-nums text-slate-400">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="font-mono text-sm font-medium text-slate-700 tabular-nums">
+                          #{item.receipt_id}
+                        </TableCell>
+                        <TableCell className="tabular-nums text-slate-800">
+                          {formatDateVN(item.receipt_date)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-slate-700">
+                          {formatIntegerVN(item.edition_count)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          <div className="font-medium text-[#2D7A62]">
+                            {formatIntegerVN(item.total_copies)}
+                          </div>
+                          {lockedCopies > 0 ? (
+                            <div className="text-[11px] text-amber-700">
+                              {b.receiptLockedCopiesSubline(lockedCopies)}
+                            </div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                          {formatCurrencyVND(item.total_value)}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              id={`butXemPhieuNhap-${item.receipt_id}`}
+                              data-testid={`butXemPhieuNhap-${item.receipt_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => setViewingReceiptId(item.receipt_id)}
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{b.viewReceiptShortButton}</span>
+                            </Button>
+                            <Button
+                              id={`butSuaPhieuNhap-${item.receipt_id}`}
+                              data-testid={`butSuaPhieuNhap-${item.receipt_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => setEditingReceiptId(item.receipt_id)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{b.editReceiptButton}</span>
+                            </Button>
+                            <Button
+                              id={`butXoaPhieuNhap-${item.receipt_id}`}
+                              data-testid={`butXoaPhieuNhap-${item.receipt_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 border-red-200/90 px-2.5 text-xs text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+                              disabled={!canDelete}
+                              title={
+                                !canDelete
+                                  ? b.deleteReceiptLockedTooltip(lockedCopies)
+                                  : undefined
+                              }
+                              onClick={() => setDeletingReceipt(item)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{b.deleteReceiptButton}</span>
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -1249,6 +1302,53 @@ export function CreateBookReceiptPage() {
           if (receiptDetailQuery.data) {
             window.print();
           }
+        }}
+      />
+
+      {/* Edit Book Receipt Modal (increase or reduce unused copies) */}
+      <EditBookReceiptDialog
+        receiptId={editingReceiptId}
+        onClose={() => setEditingReceiptId(null)}
+        onUpdated={(updated) => {
+          setEditingReceiptId(null);
+          if (savedReceipt && savedReceipt.receipt_id === updated.receipt_id) {
+            setSavedReceipt(updated);
+          }
+          setFeedback({
+            type: "success",
+            message: b.editReceiptSuccessMessage(
+              updated.receipt_id,
+              formatIntegerVN(updated.total_copies_created)
+            ),
+          });
+          void queryClient.invalidateQueries({ queryKey: BOOK_RECEIPTS_QUERY_KEY });
+          void queryClient.invalidateQueries({
+            queryKey: bookReceiptDetailQueryKey(updated.receipt_id),
+          });
+          void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY });
+        }}
+      />
+
+      {/* Cancel Book Receipt Confirmation Dialog */}
+      <DeleteBookReceiptDialog
+        receipt={deletingReceipt}
+        onClose={() => setDeletingReceipt(null)}
+        onDeleted={(deletedId) => {
+          setDeletingReceipt(null);
+          if (viewingReceiptId === deletedId) {
+            setViewingReceiptId(null);
+          }
+          if (savedReceipt && savedReceipt.receipt_id === deletedId) {
+            setSavedReceipt(null);
+          }
+          setFeedback({
+            type: "success",
+            message: b.deleteReceiptSuccessMessage(deletedId),
+          });
+          void queryClient.invalidateQueries({ queryKey: BOOK_RECEIPTS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY });
         }}
       />
 

@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.schemas.base import NfcText, StrictIsoDate, StrictJsonInt
 
@@ -47,6 +47,15 @@ class BorrowCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/borrows` (MH13, BM6)."""
 
     reader_id: StrictJsonInt
+    borrow_date: StrictIsoDate
+    copy_ids: list[StrictJsonInt]
+
+
+class BorrowUpdateRequest(BaseModel):
+    """Request payload for `PUT /api/v1/borrows/{borrow_slip_id}` (MH13, BM6)."""
+
+    model_config = ConfigDict(extra="forbid")
+
     borrow_date: StrictIsoDate
     copy_ids: list[StrictJsonInt]
 

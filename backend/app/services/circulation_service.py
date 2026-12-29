@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import status
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +49,7 @@ from app.schemas.circulation import (
     BorrowSlipListResponse,
     BorrowSlipResponse,
     BorrowSlipSummaryResponse,
+    BorrowUpdateRequest,
     FineContextResponse,
     FineCreateRequest,
     FineReceiptListResponse,
@@ -1252,6 +1253,388 @@ async def get_borrow_slip_detail(
         due_date=slip.due_date,
         items=items,
     )
+
+
+async def update_borrow_slip(
+    db: AsyncSession,
+    borrow_slip_id: int,
+    payload: BorrowUpdateRequest,
+) -> BorrowSlipDetailResponse:
+    """Update borrow date and/or borrowed copy list when zero copies have been returned (MH13)."""
+    _validate_positive_int32(borrow_slip_id, Messages.BORROW_SLIP_NOT_FOUND)
+
+    today = get_today()
+    if payload.borrow_date > today:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="FUTURE_DATE_NOT_ALLOWED",
+            message=Messages.BORROW_DATE_FUTURE,
+        )
+
+    if not payload.copy_ids:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="EMPTY_BORROW_COPIES",
+            message=Messages.BORROW_COPIES_REQUIRED,
+        )
+
+    seen_copy_ids: set[int] = set()
+    for copy_id in payload.copy_ids:
+        if copy_id < 1 or copy_id > MAX_PG_INT32:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_BOOK_COPY",
+                message=Messages.BORROW_COPY_NOT_FOUND,
+                details={"invalid_copy_id": copy_id},
+            )
+        if copy_id in seen_copy_ids:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="DUPLICATE_BORROW_COPIES",
+                message=Messages.BORROW_COPIES_DUPLICATE,
+                details={"duplicate_copy_id": copy_id},
+            )
+        seen_copy_ids.add(copy_id)
+
+    reader_id_preview = await db.scalar(
+        select(BorrowSlip.reader_id).where(BorrowSlip.id == borrow_slip_id)
+    )
+    if reader_id_preview is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BORROW_SLIP_NOT_FOUND,
+        )
+
+    # Lock `DOCGIA` first, then `PHIEUMUON`, matching the deadlock-free lock hierarchy.
+    reader = await db.scalar(
+        select(Reader).where(Reader.id == reader_id_preview).with_for_update()
+    )
+    slip = await db.scalar(
+        select(BorrowSlip).where(BorrowSlip.id == borrow_slip_id).with_for_update()
+    )
+    if reader is None or slip is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BORROW_SLIP_NOT_FOUND,
+        )
+
+    existing_details = (
+        await db.scalars(
+            select(BorrowDetail)
+            .where(BorrowDetail.borrow_slip_id == slip.id)
+            .order_by(BorrowDetail.copy_id.asc())
+        )
+    ).all()
+
+    if any(detail.return_slip_id is not None for detail in existing_details):
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="BORROW_SLIP_HAS_RETURNS",
+            message=Messages.BORROW_SLIP_HAS_RETURNS,
+        )
+
+    try:
+        params = await get_settings_map(db)
+    except AppError:
+        await db.rollback()
+        raise
+    max_borrow_books = int(params[ParamKey.MAX_BORROW_BOOKS])
+    max_borrow_days = int(params[ParamKey.MAX_BORROW_DAYS])
+
+    if payload.borrow_date < reader.card_created_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BORROW_DATE_BEFORE_CREATED",
+            message=(
+                f"{Messages.BORROW_DATE_BEFORE_CREATED} "
+                f"({_format_date_vn(reader.card_created_date)})"
+            ),
+        )
+    if payload.borrow_date > reader.card_expiry_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BORROW_CARD_EXPIRED",
+            message=(
+                f"{Messages.BORROW_CARD_EXPIRED} "
+                f"(ngày hết hạn: {_format_date_vn(reader.card_expiry_date)})"
+            ),
+        )
+
+    other_open_loans = (
+        await db.execute(
+            select(BorrowDetail.copy_id, BorrowSlip.due_date)
+            .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+            .where(
+                BorrowSlip.reader_id == reader.id,
+                BorrowSlip.id != slip.id,
+                BorrowDetail.return_slip_id.is_(None),
+            )
+        )
+    ).all()
+
+    overdue_copy_ids = sorted(
+        int(cid) for cid, due_date in other_open_loans if due_date < payload.borrow_date
+    )
+    if overdue_copy_ids:
+        await db.rollback()
+        copies_text = ", ".join(str(cid) for cid in overdue_copy_ids)
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BORROW_READER_OVERDUE",
+            message=f"{Messages.BORROW_READER_OVERDUE} (mã cuốn sách quá hạn: {copies_text})",
+            details={"overdue_copy_ids": overdue_copy_ids},
+        )
+
+    other_open_count = len(other_open_loans)
+    if other_open_count + len(seen_copy_ids) > max_borrow_books:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BORROW_QUOTA_EXCEEDED",
+            message=(
+                f"Tổng số sách mượn ({other_open_count} đang mượn ở phiếu khác + "
+                f"{len(seen_copy_ids)} trên phiếu này) vượt quá mức tối đa "
+                f"{max_borrow_books} quyển theo QĐ6"
+            ),
+            details={
+                "other_open_count": other_open_count,
+                "requested_count": len(seen_copy_ids),
+                "max_borrow_books": max_borrow_books,
+            },
+        )
+
+    current_copy_ids = {int(d.copy_id) for d in existing_details}
+    to_remove_ids = current_copy_ids - seen_copy_ids
+    to_add_ids = seen_copy_ids - current_copy_ids
+    sorted_requested_ids = sorted(seen_copy_ids)
+    all_affected_ids = sorted(current_copy_ids | seen_copy_ids)
+
+    copy_rows = (
+        await db.execute(
+            select(BookCopy.id, BookCopy.status, BookReceiptSlip.receipt_date)
+            .join(BookReceiptSlip, BookCopy.receipt_id == BookReceiptSlip.id)
+            .where(BookCopy.id.in_(sorted_requested_ids))
+            .order_by(BookCopy.id.asc())
+        )
+    ).all()
+    copy_meta = {
+        int(cid): (row_status, row_receipt_date)
+        for cid, row_status, row_receipt_date in copy_rows
+    }
+
+    missing_copy_ids = [cid for cid in sorted_requested_ids if cid not in copy_meta]
+    if missing_copy_ids:
+        await db.rollback()
+        missing_text = ", ".join(str(cid) for cid in missing_copy_ids)
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BOOK_COPY_NOT_FOUND",
+            message=f"{Messages.BORROW_COPY_NOT_FOUND} (mã cuốn sách: {missing_text})",
+            details={"missing_copy_ids": missing_copy_ids},
+        )
+
+    unavailable_add_ids = [
+        cid for cid in sorted(to_add_ids) if copy_meta[cid][0] != BookCopyStatus.AVAILABLE.value
+    ]
+    if unavailable_add_ids:
+        await db.rollback()
+        conflict_text = ", ".join(str(cid) for cid in unavailable_add_ids)
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="BOOK_COPY_UNAVAILABLE",
+            message=f"{Messages.BORROW_COPY_UNAVAILABLE} (mã cuốn sách: {conflict_text})",
+            details={"conflicting_copy_ids": unavailable_add_ids},
+        )
+
+    last_return_rows = (
+        await db.execute(
+            select(BorrowDetail.copy_id, func.max(ReturnSlip.return_date))
+            .select_from(BorrowDetail)
+            .join(ReturnSlip, BorrowDetail.return_slip_id == ReturnSlip.id)
+            .where(BorrowDetail.copy_id.in_(sorted_requested_ids))
+            .group_by(BorrowDetail.copy_id)
+        )
+    ).all()
+    last_return_by_copy = {
+        int(cid): ret_date for cid, ret_date in last_return_rows if ret_date is not None
+    }
+
+    for cid in sorted_requested_ids:
+        receipt_date = copy_meta[cid][1]
+        if payload.borrow_date < receipt_date:
+            await db.rollback()
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="BORROW_DATE_BEFORE_RECEIPT",
+                message=(
+                    f"{Messages.BORROW_DATE_BEFORE_RECEIPT} mã {cid} "
+                    f"(ngày nhập: {_format_date_vn(receipt_date)})"
+                ),
+                details={"copy_id": cid, "receipt_date": receipt_date.isoformat()},
+            )
+        last_ret = last_return_by_copy.get(cid)
+        if last_ret is not None and payload.borrow_date < last_ret:
+            await db.rollback()
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="BORROW_DATE_BEFORE_LAST_RETURN",
+                message=(
+                    f"{Messages.BORROW_DATE_BEFORE_LAST_RETURN} mã {cid} "
+                    f"(ngày trả gần nhất: {_format_date_vn(last_ret)})"
+                ),
+                details={"copy_id": cid, "last_return_date": last_ret.isoformat()},
+            )
+
+    try:
+        new_due_date = calculate_due_date(payload.borrow_date, max_borrow_days)
+    except AppError:
+        await db.rollback()
+        raise
+
+    # Apply copy locks & mutations in deterministic `copy_id ASC` order to prevent deadlocks.
+    try:
+        for cid in all_affected_ids:
+            if cid in to_remove_ids:
+                await db.execute(
+                    delete(BorrowDetail).where(
+                        BorrowDetail.borrow_slip_id == slip.id,
+                        BorrowDetail.copy_id == cid,
+                    )
+                )
+                await db.execute(
+                    update(BookCopy)
+                    .where(BookCopy.id == cid)
+                    .values(status=BookCopyStatus.AVAILABLE.value)
+                )
+            elif cid in to_add_ids:
+                update_res = await db.execute(
+                    update(BookCopy)
+                    .where(
+                        BookCopy.id == cid,
+                        BookCopy.status == BookCopyStatus.AVAILABLE.value,
+                    )
+                    .values(status=BookCopyStatus.BORROWED.value)
+                )
+                if update_res.rowcount != 1:
+                    await db.rollback()
+                    raise AppError(
+                        status_code=status.HTTP_409_CONFLICT,
+                        code="BOOK_COPY_UNAVAILABLE",
+                        message=(
+                            f"Cuốn sách mã {cid} đã bị mượn hoặc ngừng lưu hành đồng thời, "
+                            "không thể cập nhật phiếu mượn"
+                        ),
+                        details={"conflicting_copy_ids": [cid]},
+                    )
+                latest_return_locked = await db.scalar(
+                    select(func.max(ReturnSlip.return_date))
+                    .select_from(BorrowDetail)
+                    .join(ReturnSlip, BorrowDetail.return_slip_id == ReturnSlip.id)
+                    .where(BorrowDetail.copy_id == cid)
+                )
+                if latest_return_locked is not None and payload.borrow_date < latest_return_locked:
+                    await db.rollback()
+                    raise AppError(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        code="BORROW_DATE_BEFORE_LAST_RETURN",
+                        message=(
+                            f"{Messages.BORROW_DATE_BEFORE_LAST_RETURN} mã {cid} "
+                            f"(ngày trả gần nhất: {_format_date_vn(latest_return_locked)})"
+                        ),
+                        details={
+                            "copy_id": cid,
+                            "last_return_date": latest_return_locked.isoformat(),
+                        },
+                    )
+                db.add(
+                    BorrowDetail(
+                        borrow_slip_id=slip.id,
+                        copy_id=cid,
+                        return_slip_id=None,
+                        late_fine=Decimal("0"),
+                    )
+                )
+
+        slip.borrow_date = payload.borrow_date
+        slip.due_date = new_due_date
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_UNIQUE_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="BOOK_COPY_UNAVAILABLE",
+                message=Messages.BORROW_COPY_UNAVAILABLE,
+                details={"conflicting_copy_ids": sorted(to_add_ids)},
+            ) from exc
+        raise
+
+    await db.commit()
+    return await get_borrow_slip_detail(db, borrow_slip_id)
+
+
+async def delete_borrow_slip(db: AsyncSession, borrow_slip_id: int) -> str:
+    """Cancel a borrow slip with zero returned copies and restore all copies to available (MH13)."""
+    _validate_positive_int32(borrow_slip_id, Messages.BORROW_SLIP_NOT_FOUND)
+
+    reader_id_preview = await db.scalar(
+        select(BorrowSlip.reader_id).where(BorrowSlip.id == borrow_slip_id)
+    )
+    if reader_id_preview is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BORROW_SLIP_NOT_FOUND,
+        )
+
+    reader = await db.scalar(
+        select(Reader).where(Reader.id == reader_id_preview).with_for_update()
+    )
+    slip = await db.scalar(
+        select(BorrowSlip).where(BorrowSlip.id == borrow_slip_id).with_for_update()
+    )
+    if reader is None or slip is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BORROW_SLIP_NOT_FOUND,
+        )
+
+    details = (
+        await db.scalars(
+            select(BorrowDetail)
+            .where(BorrowDetail.borrow_slip_id == slip.id)
+            .order_by(BorrowDetail.copy_id.asc())
+        )
+    ).all()
+
+    if any(detail.return_slip_id is not None for detail in details):
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="BORROW_SLIP_HAS_RETURNS",
+            message=Messages.BORROW_SLIP_HAS_RETURNS,
+        )
+
+    copy_ids = sorted(int(detail.copy_id) for detail in details)
+    await db.execute(delete(BorrowDetail).where(BorrowDetail.borrow_slip_id == slip.id))
+    for cid in copy_ids:
+        await db.execute(
+            update(BookCopy)
+            .where(BookCopy.id == cid)
+            .values(status=BookCopyStatus.AVAILABLE.value)
+        )
+    await db.execute(delete(BorrowSlip).where(BorrowSlip.id == slip.id))
+    await db.commit()
+
+    return Messages.BORROW_SLIP_DELETE_SUCCESS
 
 
 async def list_return_slips(db: AsyncSession) -> ReturnSlipListResponse:

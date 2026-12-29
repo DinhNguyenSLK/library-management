@@ -32,6 +32,8 @@ vi.mock("@/features/books/api/books-api", async (importOriginal) => {
     listBookReceiptsApi: vi.fn(),
     getBookReceiptDetailApi: vi.fn(),
     createBookReceiptApi: vi.fn(),
+    updateBookReceiptApi: vi.fn(),
+    deleteBookReceiptApi: vi.fn(),
   };
 });
 
@@ -1086,5 +1088,116 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       expect(screen.getByTestId("dlgChiTietCuonSach")).toHaveTextContent("NXB Văn Học");
     });
     expect(screen.queryByTestId("secThongTinDangMuon")).not.toBeInTheDocument();
+  });
+
+  it("MH12 supports Edit quantity & Cancel on unused receipts while disabling Cancel on receipts with locked copies", async () => {
+    vi.mocked(booksApi.listBookReceiptsApi).mockResolvedValue({
+      items: [
+        {
+          receipt_id: 21,
+          receipt_date: "2025-10-20",
+          edition_count: 1,
+          total_copies: 3,
+          total_value: 150000,
+          locked_copies: 0,
+          can_delete: true,
+        },
+        {
+          receipt_id: 20,
+          receipt_date: "2025-10-15",
+          edition_count: 1,
+          total_copies: 4,
+          total_value: 200000,
+          locked_copies: 2,
+          can_delete: false,
+        },
+      ],
+    });
+    vi.mocked(booksApi.getBookReceiptDetailApi).mockResolvedValue({
+      receipt_id: 20,
+      receipt_date: "2025-10-15",
+      total_copies_created: 4,
+      locked_copies: 2,
+      can_delete: false,
+      items: [
+        {
+          book_title_id: 1,
+          title: "Nhập Môn CNPM",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB ĐHQG",
+          publish_year: 2024,
+          price: 50000,
+          quantity: 4,
+          edition_id: 50,
+          copy_ids: [101, 102, 103, 104],
+          locked_copy_count: 2,
+          removable_copy_count: 2,
+        },
+      ],
+    });
+    vi.mocked(booksApi.updateBookReceiptApi).mockResolvedValue({
+      receipt_id: 20,
+      receipt_date: "2025-10-15",
+      total_copies_created: 5,
+      locked_copies: 2,
+      can_delete: false,
+      items: [
+        {
+          book_title_id: 1,
+          title: "Nhập Môn CNPM",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB ĐHQG",
+          publish_year: 2024,
+          price: 50000,
+          quantity: 5,
+          edition_id: 50,
+          copy_ids: [101, 102, 103, 104, 105],
+          locked_copy_count: 2,
+          removable_copy_count: 3,
+        },
+      ],
+    });
+    vi.mocked(booksApi.deleteBookReceiptApi).mockResolvedValue({
+      message: "Hủy phiếu nhập sách thành công",
+    });
+
+    renderAt("/books/receipts/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butXoaPhieuNhap-20")).toBeInTheDocument();
+    });
+
+    // Receipt #20 has 2 locked copies -> Cancel disabled, Edit enabled.
+    expect(screen.getByTestId("butXoaPhieuNhap-20")).toBeDisabled();
+    expect(screen.getByTestId("butSuaPhieuNhap-20")).not.toBeDisabled();
+
+    // Open Edit modal for Receipt #20, increase quantity 4 -> 5, and save.
+    fireEvent.click(screen.getByTestId("butSuaPhieuNhap-20"));
+    await waitFor(() => {
+      expect(screen.getByTestId("butTangSLSuaNhap-50")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butTangSLSuaNhap-50"));
+    fireEvent.click(screen.getByTestId("butLuuSuaPhieuNhap"));
+
+    await waitFor(() => {
+      expect(booksApi.updateBookReceiptApi).toHaveBeenCalledWith(20, {
+        receipt_date: "2025-10-15",
+        items: [{ edition_id: 50, quantity: 5 }],
+      });
+    });
+
+    // Receipt #21 has 0 locked copies -> Cancel succeeds via confirmation dialog.
+    expect(screen.getByTestId("butXoaPhieuNhap-21")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("butXoaPhieuNhap-21"));
+    await waitFor(() => {
+      expect(screen.getByTestId("butXacNhanXoaPhieuNhap")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butXacNhanXoaPhieuNhap"));
+
+    await waitFor(() => {
+      expect(booksApi.deleteBookReceiptApi).toHaveBeenCalledWith(21);
+    });
   });
 });

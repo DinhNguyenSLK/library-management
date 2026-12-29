@@ -19,6 +19,7 @@ from app.schemas.books import (
     BookReceiptCreateRequest,
     BookReceiptListResponse,
     BookReceiptResponse,
+    BookReceiptUpdateRequest,
     BookTitleCreateRequest,
     BookTitleListResponse,
     BookTitleResponse,
@@ -236,3 +237,25 @@ async def create_book_receipt(
 ) -> BookReceiptResponse:
     """Create a book intake receipt slip with edition reuse & copy generation (MH12, BM4)."""
     return await books_service.create_book_receipt(db, payload)
+
+
+@book_receipts_router.put("/{receipt_id}", response_model=BookReceiptResponse)
+async def update_book_receipt(
+    receipt_id: int,
+    payload: BookReceiptUpdateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BookReceiptResponse:
+    """Update book receipt date and per-edition quantities with historical copy guards (MH12)."""
+    return await books_service.update_book_receipt(db, receipt_id, payload)
+
+
+@book_receipts_router.delete("/{receipt_id}", response_model=MessageResponse)
+async def delete_book_receipt(
+    receipt_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Cancel a book intake receipt when all generated copies are unused & available (MH12)."""
+    message = await books_service.delete_book_receipt(db, receipt_id)
+    return MessageResponse(message=message)

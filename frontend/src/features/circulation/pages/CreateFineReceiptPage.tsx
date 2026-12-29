@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Eye,
+  Lock,
   Printer,
   ReceiptText,
   RotateCcw,
@@ -667,7 +668,13 @@ export function CreateFineReceiptPage() {
         {/* Fine Receipt History Table (`tblLichSuPhieuThu`) */}
         <Card className="overflow-hidden">
           <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
-            <CardTitle className="text-base">{c.fineHistorySectionTitle}</CardTitle>
+            <div className="space-y-1">
+              <CardTitle className="text-base">{c.fineHistorySectionTitle}</CardTitle>
+              <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                <span>{c.immutableFinancialSlipNotice}</span>
+              </p>
+            </div>
             <div className="relative w-full sm:w-64">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"

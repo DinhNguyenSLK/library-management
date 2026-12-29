@@ -82,6 +82,7 @@ from app.schemas.books import (
     BookReceiptListResponse,
     BookReceiptResponse,
     BookReceiptSummaryResponse,
+    BookReceiptUpdateRequest,
     BookTitleCreateRequest,
     BookTitleListResponse,
     BookTitleResponse,
@@ -1251,6 +1252,8 @@ async def create_book_receipt(
                 quantity=line.quantity,
                 edition_id=edition_id,
                 copy_ids=inserted_copy_ids,
+                locked_copy_count=0,
+                removable_copy_count=line.quantity,
             )
         )
 
@@ -1260,6 +1263,8 @@ async def create_book_receipt(
         receipt_id=receipt.id,
         receipt_date=receipt.receipt_date,
         total_copies_created=total_copies_created,
+        locked_copies=0,
+        can_delete=True,
         items=response_items,
     )
 
@@ -1280,6 +1285,22 @@ async def list_book_receipts(db: AsyncSession) -> BookReceiptListResponse:
         .order_by(BookReceiptSlip.id.desc())
     )
     rows = (await db.execute(stmt)).all()
+
+    has_borrow_history = exists(select(1).where(BorrowDetail.copy_id == BookCopy.id))
+    locked_rows = (
+        await db.execute(
+            select(BookCopy.receipt_id, func.count(BookCopy.id))
+            .where(
+                or_(
+                    BookCopy.status != BookCopyStatus.AVAILABLE.value,
+                    has_borrow_history,
+                )
+            )
+            .group_by(BookCopy.receipt_id)
+        )
+    ).all()
+    locked_by_receipt = {int(rid): int(cnt) for rid, cnt in locked_rows}
+
     items = [
         BookReceiptSummaryResponse(
             receipt_id=int(row_id),
@@ -1287,6 +1308,8 @@ async def list_book_receipts(db: AsyncSession) -> BookReceiptListResponse:
             edition_count=int(row_edition_count),
             total_copies=int(row_total_copies),
             total_value=int(row_total_value),
+            locked_copies=locked_by_receipt.get(int(row_id), 0),
+            can_delete=locked_by_receipt.get(int(row_id), 0) == 0,
         )
         for row_id, row_date, row_edition_count, row_total_copies, row_total_value in rows
     ]
@@ -1332,17 +1355,35 @@ async def get_book_receipt_detail(
 
     copy_rows = (
         await db.execute(
-            select(BookCopy.edition_id, BookCopy.id)
+            select(BookCopy.edition_id, BookCopy.id, BookCopy.status)
             .where(BookCopy.receipt_id == receipt.id)
             .order_by(BookCopy.id.asc())
         )
     ).all()
+    all_copy_ids = [int(row[1]) for row in copy_rows]
+    borrowed_copy_ids: set[int] = set()
+    if all_copy_ids:
+        borrowed_rows = (
+            await db.scalars(
+                select(BorrowDetail.copy_id)
+                .where(BorrowDetail.copy_id.in_(all_copy_ids))
+                .distinct()
+            )
+        ).all()
+        borrowed_copy_ids = {int(cid) for cid in borrowed_rows}
+
     copies_by_edition: dict[int, list[int]] = defaultdict(list)
-    for row_edition_id, row_copy_id in copy_rows:
-        copies_by_edition[int(row_edition_id)].append(int(row_copy_id))
+    locked_by_edition: dict[int, int] = defaultdict(int)
+    for row_edition_id, row_copy_id, row_copy_status in copy_rows:
+        eid = int(row_edition_id)
+        cid = int(row_copy_id)
+        copies_by_edition[eid].append(cid)
+        if row_copy_status != BookCopyStatus.AVAILABLE.value or cid in borrowed_copy_ids:
+            locked_by_edition[eid] += 1
 
     items: list[BookReceiptItemResponse] = []
     total_copies_created = 0
+    total_locked_copies = 0
     for (
         row_edition_id,
         row_quantity,
@@ -1353,8 +1394,11 @@ async def get_book_receipt_detail(
         row_title,
         row_genre_name,
     ) in detail_rows:
+        eid = int(row_edition_id)
         qty = int(row_quantity)
+        locked_cnt = locked_by_edition.get(eid, 0)
         total_copies_created += qty
+        total_locked_copies += locked_cnt
         items.append(
             BookReceiptItemResponse(
                 book_title_id=int(row_title_id),
@@ -1365,8 +1409,10 @@ async def get_book_receipt_detail(
                 publish_year=int(row_publish_year),
                 price=int(row_price),
                 quantity=qty,
-                edition_id=int(row_edition_id),
-                copy_ids=copies_by_edition.get(int(row_edition_id), []),
+                edition_id=eid,
+                copy_ids=copies_by_edition.get(eid, []),
+                locked_copy_count=locked_cnt,
+                removable_copy_count=max(0, qty - locked_cnt),
             )
         )
 
@@ -1374,5 +1420,327 @@ async def get_book_receipt_detail(
         receipt_id=receipt.id,
         receipt_date=receipt.receipt_date,
         total_copies_created=total_copies_created,
+        locked_copies=total_locked_copies,
+        can_delete=total_locked_copies == 0,
         items=items,
     )
+
+
+async def _cleanup_orphan_editions(db: AsyncSession, edition_ids: set[int]) -> None:
+    """Remove `SACH` editions no longer referenced by any `CTPHIEUNHAP` row."""
+    if not edition_ids:
+        return
+    referenced_ids = {
+        int(eid)
+        for eid in (
+            await db.scalars(
+                select(BookReceiptDetail.edition_id)
+                .where(BookReceiptDetail.edition_id.in_(edition_ids))
+                .distinct()
+            )
+        ).all()
+    }
+    orphan_ids = edition_ids - referenced_ids
+    if orphan_ids:
+        await db.execute(delete(BookEdition).where(BookEdition.id.in_(orphan_ids)))
+
+
+async def update_book_receipt(
+    db: AsyncSession,
+    receipt_id: int,
+    payload: BookReceiptUpdateRequest,
+) -> BookReceiptResponse:
+    """Adjust intake date and/or per-edition quantities while protecting historical copies."""
+    _validate_positive_int32(receipt_id, Messages.BOOK_RECEIPT_NOT_FOUND)
+
+    today = get_today()
+    if payload.receipt_date > today:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="FUTURE_DATE_NOT_ALLOWED",
+            message=Messages.BOOK_RECEIPT_DATE_FUTURE,
+        )
+
+    if not payload.items:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="EMPTY_RECEIPT_ITEMS",
+            message=Messages.BOOK_RECEIPT_ITEMS_REQUIRED,
+        )
+
+    requested_qty_by_edition: dict[int, int] = {}
+    for idx, item in enumerate(payload.items, start=1):
+        if item.edition_id < 1 or item.edition_id > MAX_PG_INT32:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_EDITION",
+                message=f"Dòng {idx}: {Messages.BOOK_RECEIPT_EDITION_NOT_IN_RECEIPT}",
+            )
+        if item.edition_id in requested_qty_by_edition:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="DUPLICATE_EDITION_IN_RECEIPT",
+                message=Messages.BOOK_RECEIPT_DUPLICATE_EDITION,
+            )
+        if item.quantity < 0 or item.quantity > MAX_PG_INT32:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_QUANTITY",
+                message=f"Dòng {idx}: {Messages.BOOK_RECEIPT_QUANTITY_INVALID}",
+            )
+        requested_qty_by_edition[item.edition_id] = item.quantity
+
+    receipt = await db.scalar(
+        select(BookReceiptSlip).where(BookReceiptSlip.id == receipt_id).with_for_update()
+    )
+    if receipt is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BOOK_RECEIPT_NOT_FOUND,
+        )
+
+    detail_rows = (
+        await db.execute(
+            select(BookReceiptDetail, BookEdition)
+            .join(BookEdition, BookReceiptDetail.edition_id == BookEdition.id)
+            .where(BookReceiptDetail.receipt_id == receipt.id)
+            .order_by(BookReceiptDetail.edition_id.asc())
+        )
+    ).all()
+    details_by_edition: dict[int, tuple[BookReceiptDetail, BookEdition]] = {
+        int(detail.edition_id): (detail, edition) for detail, edition in detail_rows
+    }
+
+    for eid in requested_qty_by_edition:
+        if eid not in details_by_edition:
+            await db.rollback()
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="EDITION_NOT_IN_RECEIPT",
+                message=f"{Messages.BOOK_RECEIPT_EDITION_NOT_IN_RECEIPT} (mã sách: #{eid})",
+            )
+
+    final_qty_by_edition: dict[int, int] = {
+        eid: requested_qty_by_edition.get(eid, int(detail.quantity))
+        for eid, (detail, _edition) in details_by_edition.items()
+    }
+    if not any(qty > 0 for qty in final_qty_by_edition.values()):
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="EMPTY_RECEIPT_ITEMS",
+            message=Messages.BOOK_RECEIPT_ITEMS_REQUIRED,
+        )
+
+    try:
+        params = await get_settings_map(db)
+    except AppError:
+        await db.rollback()
+        raise
+    max_publish_year_gap = int(params[ParamKey.MAX_PUBLISH_YEAR_GAP])
+    receipt_year = payload.receipt_date.year
+
+    for idx, (eid, (_detail, edition)) in enumerate(details_by_edition.items(), start=1):
+        if final_qty_by_edition[eid] > 0:
+            try:
+                validate_publish_year_rule(
+                    publish_year=int(edition.publish_year),
+                    receipt_year=receipt_year,
+                    max_publish_year_gap=max_publish_year_gap,
+                    line_number=idx,
+                )
+            except AppError:
+                await db.rollback()
+                raise
+
+    locked_copies_rows = (
+        await db.scalars(
+            select(BookCopy)
+            .where(BookCopy.receipt_id == receipt.id)
+            .order_by(BookCopy.id.asc())
+            .with_for_update()
+        )
+    ).all()
+
+    all_copy_ids = [int(c.id) for c in locked_copies_rows]
+    borrowed_copy_ids: set[int] = set()
+    earliest_borrow_date: date | None = None
+    if all_copy_ids:
+        borrow_meta_rows = (
+            await db.execute(
+                select(BorrowDetail.copy_id, func.min(BorrowSlip.borrow_date))
+                .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
+                .where(BorrowDetail.copy_id.in_(all_copy_ids))
+                .group_by(BorrowDetail.copy_id)
+            )
+        ).all()
+        for cid, min_borrow_date in borrow_meta_rows:
+            borrowed_copy_ids.add(int(cid))
+            if min_borrow_date is not None and (
+                earliest_borrow_date is None or min_borrow_date < earliest_borrow_date
+            ):
+                earliest_borrow_date = min_borrow_date
+
+    if earliest_borrow_date is not None and payload.receipt_date > earliest_borrow_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="BOOK_RECEIPT_DATE_AFTER_BORROW",
+            message=(
+                f"{Messages.BOOK_RECEIPT_DATE_AFTER_BORROW} "
+                f"({earliest_borrow_date.strftime('%d/%m/%Y')})"
+            ),
+            details={"earliest_borrow_date": earliest_borrow_date.isoformat()},
+        )
+
+    copies_by_edition: dict[int, list[BookCopy]] = defaultdict(list)
+    for copy_obj in locked_copies_rows:
+        copies_by_edition[int(copy_obj.edition_id)].append(copy_obj)
+
+    removed_edition_ids: set[int] = set()
+    for eid, (detail, _edition) in details_by_edition.items():
+        target_qty = final_qty_by_edition[eid]
+        current_qty = int(detail.quantity)
+        edition_copies = copies_by_edition.get(eid, [])
+        removable = sorted(
+            [
+                c
+                for c in edition_copies
+                if c.status == BookCopyStatus.AVAILABLE.value and int(c.id) not in borrowed_copy_ids
+            ],
+            key=lambda c: int(c.id),
+            reverse=True,
+        )
+        locked_count = len(edition_copies) - len(removable)
+
+        if target_qty < locked_count:
+            await db.rollback()
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="BOOK_RECEIPT_QUANTITY_BELOW_LOCKED",
+                message=(
+                    f"Ấn bản #{eid} đã có {locked_count} cuốn phát sinh giao dịch mượn hoặc "
+                    f"ngừng lưu hành, số lượng tối thiểu phải là {locked_count}"
+                ),
+                details={"edition_id": eid, "locked_copy_count": locked_count},
+            )
+
+        if target_qty == 0:
+            to_delete_ids = [int(c.id) for c in removable]
+            if to_delete_ids:
+                await db.execute(delete(BookCopy).where(BookCopy.id.in_(to_delete_ids)))
+            await db.execute(
+                delete(BookReceiptDetail).where(
+                    BookReceiptDetail.receipt_id == receipt.id,
+                    BookReceiptDetail.edition_id == eid,
+                )
+            )
+            removed_edition_ids.add(eid)
+        elif target_qty < current_qty:
+            shrink_count = current_qty - target_qty
+            to_delete_ids = [int(c.id) for c in removable[:shrink_count]]
+            await db.execute(delete(BookCopy).where(BookCopy.id.in_(to_delete_ids)))
+            detail.quantity = target_qty
+        elif target_qty > current_qty:
+            add_count = target_qty - current_qty
+            detail.quantity = target_qty
+            remaining = add_count
+            while remaining > 0:
+                batch_size = min(remaining, BOOK_COPY_INSERT_BATCH_SIZE)
+                batch_rows = [
+                    {
+                        "edition_id": eid,
+                        "receipt_id": receipt.id,
+                        "status": BookCopyStatus.AVAILABLE.value,
+                    }
+                    for _ in range(batch_size)
+                ]
+                await db.execute(insert(BookCopy).values(batch_rows))
+                remaining -= batch_size
+
+    receipt.receipt_date = payload.receipt_date
+    await db.flush()
+    await _cleanup_orphan_editions(db, removed_edition_ids)
+    await db.commit()
+
+    return await get_book_receipt_detail(db, receipt_id)
+
+
+async def delete_book_receipt(db: AsyncSession, receipt_id: int) -> str:
+    """Cancel a book intake receipt when all generated copies are unused & available (MH12)."""
+    _validate_positive_int32(receipt_id, Messages.BOOK_RECEIPT_NOT_FOUND)
+
+    receipt = await db.scalar(
+        select(BookReceiptSlip).where(BookReceiptSlip.id == receipt_id).with_for_update()
+    )
+    if receipt is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BOOK_RECEIPT_NOT_FOUND,
+        )
+
+    copies = (
+        await db.scalars(
+            select(BookCopy)
+            .where(BookCopy.receipt_id == receipt.id)
+            .order_by(BookCopy.id.asc())
+            .with_for_update()
+        )
+    ).all()
+
+    all_copy_ids = [int(c.id) for c in copies]
+    borrowed_copy_ids: set[int] = set()
+    if all_copy_ids:
+        borrowed_rows = (
+            await db.scalars(
+                select(BorrowDetail.copy_id)
+                .where(BorrowDetail.copy_id.in_(all_copy_ids))
+                .distinct()
+            )
+        ).all()
+        borrowed_copy_ids = {int(cid) for cid in borrowed_rows}
+
+    locked_count = sum(
+        1
+        for c in copies
+        if c.status != BookCopyStatus.AVAILABLE.value or int(c.id) in borrowed_copy_ids
+    )
+    if locked_count > 0:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="BOOK_RECEIPT_DELETE_RESTRICTED",
+            message=(
+                f"{Messages.BOOK_RECEIPT_DELETE_RESTRICTED} "
+                f"({locked_count} cuốn đã sử dụng)"
+            ),
+            details={"locked_copies": locked_count},
+        )
+
+    edition_ids = {
+        int(eid)
+        for eid in (
+            await db.scalars(
+                select(BookReceiptDetail.edition_id).where(
+                    BookReceiptDetail.receipt_id == receipt.id
+                )
+            )
+        ).all()
+    }
+
+    await db.execute(delete(BookCopy).where(BookCopy.receipt_id == receipt.id))
+    await db.flush()
+    await db.execute(
+        delete(BookReceiptDetail).where(BookReceiptDetail.receipt_id == receipt.id)
+    )
+    await db.flush()
+    await db.execute(delete(BookReceiptSlip).where(BookReceiptSlip.id == receipt.id))
+    await db.flush()
+    await _cleanup_orphan_editions(db, edition_ids)
+    await db.commit()
+
+    return Messages.BOOK_RECEIPT_DELETE_SUCCESS
