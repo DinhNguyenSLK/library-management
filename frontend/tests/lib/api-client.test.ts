@@ -197,7 +197,7 @@ describe("api-client HTTP wrapper and interceptors", () => {
       const fetchMock = vi
         .fn()
         .mockResolvedValueOnce(
-          new Response(new Blob(["xlsx-1"]), {
+          new Response("xlsx-1", {
             status: 200,
             headers: {
               "content-type":
@@ -207,19 +207,23 @@ describe("api-client HTTP wrapper and interceptors", () => {
           })
         )
         .mockResolvedValueOnce(
-          new Response(new Blob(["xlsx-2"]), {
+          new Response("xlsx-2", {
             status: 200,
             headers: {
               "content-disposition": 'attachment; filename="BM10_2_20_05_2026.xlsx"',
             },
           })
         )
-        .mockResolvedValueOnce(new Response(new Blob(["xlsx-3"]), { status: 200 }));
+        .mockResolvedValueOnce(new Response("xlsx-3", { status: 200 }));
       vi.stubGlobal("fetch", fetchMock);
 
       const first = await apiDownloadBlob("/reports/borrows-by-genre/export");
       expect(first.filename).toBe("Báo_cáo_mượn_sách_05_2026.xlsx");
-      expect(first.blob).toBeInstanceOf(Blob);
+      expect(Object.prototype.toString.call(first.blob)).toBe("[object Blob]");
+      expect(first.blob.size).toBe(6);
+      expect(first.blob.type).toBe(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
       expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe("include");
 
       const second = await apiDownloadBlob("/reports/overdue-books/export");
