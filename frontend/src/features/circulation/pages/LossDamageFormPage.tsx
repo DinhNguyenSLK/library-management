@@ -72,12 +72,31 @@ export function LossDamageFormPage() {
     if (!returnIso || returnIso < loan.borrow_date) {
       return null;
     }
-    return { loan, returnIso, initialCondition: sel.condition as LossBookCondition };
+    return {
+      loan,
+      returnIso,
+      initialCondition: sel.condition as LossBookCondition,
+      initialDamageRate: sel.damageRate ?? null,
+    };
   }, [cond.damaged, cond.lost, draftFlow]);
+
+  const damageLevels = useMemo(
+    () => draftFlow?.context.params.damage_levels ?? [],
+    [draftFlow?.context.params.damage_levels]
+  );
 
   const [selectedCondition, setSelectedCondition] = useState<LossBookCondition>(
     () => draftTargetLoan?.initialCondition ?? cond.lost
   );
+  const [selectedDamageRate, setSelectedDamageRate] = useState<number | null>(() => {
+    if (draftTargetLoan?.initialCondition === cond.damaged) {
+      return (
+        draftTargetLoan.initialDamageRate ??
+        (damageLevels.length > 0 ? damageLevels[0].damage_rate : null)
+      );
+    }
+    return null;
+  });
 
   const savedRecordQuery = useQuery({
     queryKey: ["loss-records", parsedRecordId],
@@ -103,10 +122,45 @@ export function LossDamageFormPage() {
     if (!draftFlow || !draftTargetLoan) {
       return null;
     }
-    const { daily_fine_rate, compensation_rate } = draftFlow.context.params;
+    const {
+      daily_fine_rate,
+      compensation_rate,
+      apply_late_fine = true,
+      apply_compensation = true,
+      damage_levels = [],
+    } = draftFlow.context.params;
+    const effectiveDailyFine = apply_late_fine ? daily_fine_rate : 0;
+    const damageRateMap = new Map(
+      damage_levels.map((lvl) => [lvl.damage_rate, lvl.compensation_rate])
+    );
+
+    const resolveCompRate = (
+      rowCond: string,
+      rowDamageRate: number | null | undefined
+    ): number => {
+      if (!apply_compensation) {
+        return 0;
+      }
+      if (rowCond === cond.lost) {
+        return compensation_rate;
+      }
+      if (rowCond === cond.damaged) {
+        if (
+          rowDamageRate !== undefined &&
+          rowDamageRate !== null &&
+          damageRateMap.has(rowDamageRate)
+        ) {
+          return damageRateMap.get(rowDamageRate)!;
+        }
+        return compensation_rate;
+      }
+      return 0;
+    };
+
+    const activeCompRate = resolveCompRate(selectedCondition, selectedDamageRate);
     const compAmount = calculateCompensationVnd(
       draftTargetLoan.loan.price,
-      compensation_rate
+      activeCompRate
     );
 
     let totalPeriodFine = 0;
@@ -117,14 +171,16 @@ export function LossDamageFormPage() {
       }
       const rawLate = diffDaysIso(loan.due_date, draftTargetLoan.returnIso);
       const lateDays = rawLate !== null ? Math.max(0, rawLate) : 0;
-      totalPeriodFine += lateDays * daily_fine_rate;
+      totalPeriodFine += lateDays * effectiveDailyFine;
 
-      const rowCond =
-        loan.copy_id === draftTargetLoan.loan.copy_id
-          ? selectedCondition
-          : sel.condition;
+      const isActiveLoan = loan.copy_id === draftTargetLoan.loan.copy_id;
+      const rowCond = isActiveLoan ? selectedCondition : sel.condition;
+      const rowDamage = isActiveLoan ? selectedDamageRate : sel.damageRate;
       if (rowCond === cond.lost || rowCond === cond.damaged) {
-        totalPeriodFine += calculateCompensationVnd(loan.price, compensation_rate);
+        totalPeriodFine += calculateCompensationVnd(
+          loan.price,
+          resolveCompRate(rowCond, rowDamage)
+        );
       }
     }
 
@@ -134,11 +190,19 @@ export function LossDamageFormPage() {
       returnDateIso: draftTargetLoan.returnIso,
       readerFullName: draftFlow.context.reader.full_name,
       price: draftTargetLoan.loan.price,
-      compRate: compensation_rate,
+      compRate: activeCompRate,
+      damageRate: selectedCondition === cond.damaged ? selectedDamageRate : null,
       compAmount,
       projectedNewDebt: draftFlow.context.reader.total_debt + totalPeriodFine,
     };
-  }, [cond.damaged, cond.lost, draftFlow, draftTargetLoan, selectedCondition]);
+  }, [
+    cond.damaged,
+    cond.lost,
+    draftFlow,
+    draftTargetLoan,
+    selectedCondition,
+    selectedDamageRate,
+  ]);
 
   // Missing pre-save draft or invalid `:recordId` -> auto-redirect to MH14 (Table 5.31 #1).
   if (isPostSaveMode && parsedRecordId === null) {
@@ -158,6 +222,7 @@ export function LossDamageFormPage() {
           title: savedRecord.title,
           returnDateIso: savedRecord.return_date,
           bookCondition: savedRecord.book_condition,
+          appliedDamageRate: savedRecord.applied_damage_rate ?? null,
           readerFullName: savedRecord.reader_full_name,
           appliedPrice: savedRecord.applied_price,
           appliedCompRate: savedRecord.applied_comp_rate,
@@ -172,6 +237,7 @@ export function LossDamageFormPage() {
           title: preSaveComputed.title,
           returnDateIso: preSaveComputed.returnDateIso,
           bookCondition: selectedCondition,
+          appliedDamageRate: preSaveComputed.damageRate,
           readerFullName: preSaveComputed.readerFullName,
           appliedPrice: preSaveComputed.price,
           appliedCompRate: preSaveComputed.compRate,
@@ -184,7 +250,11 @@ export function LossDamageFormPage() {
     if (isPostSaveMode || !draftTargetLoan) {
       return;
     }
-    updateDraftLossCondition(draftTargetLoan.loan.copy_id, selectedCondition);
+    updateDraftLossCondition(
+      draftTargetLoan.loan.copy_id,
+      selectedCondition,
+      selectedCondition === cond.damaged ? selectedDamageRate : null
+    );
     navigate("/circulation/returns/new");
   }
 
@@ -318,13 +388,53 @@ export function LossDamageFormPage() {
                       disabled={isPostSaveMode}
                       className="disabled:border-slate-200/85 disabled:bg-slate-50/80 disabled:font-semibold disabled:text-slate-900 disabled:opacity-100"
                       value={displayData.bookCondition}
-                      onChange={(e) =>
-                        setSelectedCondition(e.target.value as LossBookCondition)
-                      }
+                      onChange={(e) => {
+                        const nextCond = e.target.value as LossBookCondition;
+                        setSelectedCondition(nextCond);
+                        if (nextCond === cond.damaged) {
+                          setSelectedDamageRate((prev) =>
+                            prev ?? (damageLevels.length > 0 ? damageLevels[0].damage_rate : null)
+                          );
+                        } else {
+                          setSelectedDamageRate(null);
+                        }
+                      }}
                     >
                       <option value={cond.lost}>{cond.lost}</option>
                       <option value={cond.damaged}>{cond.damaged}</option>
                     </Select>
+                    {!isPostSaveMode &&
+                    displayData.bookCondition === cond.damaged &&
+                    damageLevels.length > 0 ? (
+                      <Select
+                        id="cboMucHuHong"
+                        data-testid="cboMucHuHong"
+                        aria-label={c.damageLevelSelectLabel}
+                        className="mt-1.5 h-9 border-amber-200/90 bg-amber-50/50 text-xs font-medium text-amber-900"
+                        value={String(
+                          selectedDamageRate ?? damageLevels[0].damage_rate
+                        )}
+                        onChange={(e) => setSelectedDamageRate(Number(e.target.value))}
+                      >
+                        {damageLevels.map((lvl) => (
+                          <option key={lvl.id} value={String(lvl.damage_rate)}>
+                            {c.damageLevelOptionLabel(
+                              lvl.damage_rate,
+                              formatCompensationRatePercent(lvl.compensation_rate),
+                              lvl.description
+                            )}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : isPostSaveMode && displayData.appliedDamageRate !== null ? (
+                      <p
+                        id="lblMucHuHongApDung"
+                        data-testid="lblMucHuHongApDung"
+                        className="text-xs font-medium text-amber-800"
+                      >
+                        {c.damageLevelSelectLabel}: {displayData.appliedDamageRate}%
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="space-y-1.5 sm:col-span-4">

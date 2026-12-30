@@ -101,6 +101,8 @@ async def test_settings_get_and_put_permissions_validation_and_no_change(
         "SoNgayMuonToiDa": 4,
         "MucPhatMoiNgay": 1000,
         "TiLeBoiThuong": 1.0,
+        "ApDungPhatTraTre": True,
+        "ApDungBoiThuong": True,
     }
     lib_put = await client.put("/api/v1/settings", json={"ThoiHanThe": 12})
     assert lib_put.status_code == 403
@@ -290,3 +292,161 @@ async def test_genres_and_authors_crud_search_and_restrict(
     assert await db_session.get(Genre, genre_id) is not None
     assert await db_session.get(Author, author_id) is not None
     assert await db_session.get(ReaderType, 1) is not None
+
+
+async def test_policy_toggles_and_damage_levels_end_to_end_on_return(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify fine/compensation toggles, damage tier CRUD, and BM9 historical snapshot."""
+    from datetime import timedelta
+
+    from app.core.constants import ReturnCondition
+    from app.core.timezone import get_today
+
+    # Librarian can read damage levels but gets 403 on write operations.
+    await _create_and_login_librarian(client, db_session)
+    lib_list = await client.get("/api/v1/settings/damage-levels")
+    assert lib_list.status_code == 200
+    assert [item["damage_rate"] for item in lib_list.json()["items"]] == [25, 50, 75, 100]
+    assert (
+        await client.post(
+            "/api/v1/settings/damage-levels",
+            json={"damage_rate": 30, "compensation_rate": 0.4, "description": "Rách nhẹ"},
+        )
+    ).status_code == 403
+
+    await _login_admin(client)
+
+    # Create a custom damage tier (30% -> 45% compensation) & verify duplicate guard.
+    create_lvl = await client.post(
+        "/api/v1/settings/damage-levels",
+        json={"damage_rate": 30, "compensation_rate": 0.45, "description": "Rách mép trang"},
+    )
+    assert create_lvl.status_code == 201
+    custom_level_id = create_lvl.json()["id"]
+    assert create_lvl.json()["damage_rate"] == 30
+    assert create_lvl.json()["compensation_rate"] == 0.45
+
+    dup_lvl = await client.post(
+        "/api/v1/settings/damage-levels",
+        json={"damage_rate": 30, "compensation_rate": 0.5, "description": "Trùng"},
+    )
+    assert dup_lvl.status_code == 409
+
+    # Update custom tier description.
+    upd_lvl = await client.put(
+        f"/api/v1/settings/damage-levels/{custom_level_id}",
+        json={"damage_rate": 30, "compensation_rate": 0.45, "description": "Hư nhẹ 30%"},
+    )
+    assert upd_lvl.status_code == 200
+    assert upd_lvl.json()["description"] == "Hư nhẹ 30%"
+
+    # Seed reader + 2 copies (price = 100.000) and borrow 10 days ago (6 days overdue today).
+    today = get_today()
+    reader = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Nguyễn Thị Bồi Thường",
+                "reader_type_id": 1,
+                "birth_date": (today - timedelta(days=24 * 365)).isoformat(),
+                "address": "TP.HCM",
+                "email": "damage_tier_test@example.com",
+                "card_created_date": (today - timedelta(days=20)).isoformat(),
+            },
+        )
+    ).json()
+    title = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Kiểm Thử Phần Mềm", "genre_id": 1, "author_ids": [1]},
+        )
+    ).json()
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": (today - timedelta(days=15)).isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title["id"],
+                        "publisher": "NXB Khoa Học",
+                        "publish_year": today.year,
+                        "price": 100000,
+                        "quantity": 2,
+                    }
+                ],
+            },
+        )
+    ).json()
+    c1, c2 = receipt["items"][0]["copy_ids"]
+
+    borrow_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": (today - timedelta(days=10)).isoformat(),
+            "copy_ids": [c1, c2],
+        },
+    )
+    assert borrow_res.status_code == 201
+
+    # Turn OFF late fine while keeping compensation ON.
+    toggle_off_late = await client.put(
+        "/api/v1/settings",
+        json={"ApDungPhatTraTre": False},
+    )
+    assert toggle_off_late.status_code == 200
+    assert toggle_off_late.json()["settings"]["ApDungPhatTraTre"] is False
+    assert toggle_off_late.json()["settings"]["MucPhatMoiNgay"] == 1000
+
+    # Return c1 as DAMAGED at custom 30% tier: late_fine=0 (toggled off), comp=45.000 (45% of 100k).
+    ret1 = await client.post(
+        "/api/v1/returns",
+        json={
+            "reader_id": reader["id"],
+            "return_date": today.isoformat(),
+            "items": [
+                {
+                    "copy_id": c1,
+                    "return_condition": ReturnCondition.DAMAGED.value,
+                    "damage_rate": 30,
+                }
+            ],
+        },
+    )
+    assert ret1.status_code == 201
+    r1_data = ret1.json()
+    assert r1_data["applied_fine_rate"] == 0
+    assert r1_data["items"][0]["late_fine"] == 0
+    assert r1_data["items"][0]["applied_damage_rate"] == 30
+    assert r1_data["items"][0]["compensation_amount"] == 45000
+    loss_id_1 = r1_data["items"][0]["loss_record_id"]
+    assert loss_id_1 is not None
+
+    # Deleting the 30% damage tier does NOT alter historical BM9 snapshot.
+    assert (
+        await client.delete(f"/api/v1/settings/damage-levels/{custom_level_id}")
+    ).status_code == 200
+    bm9_1 = (await client.get(f"/api/v1/loss-records/{loss_id_1}")).json()
+    assert bm9_1["applied_damage_rate"] == 30
+    assert bm9_1["applied_comp_rate"] == 0.45
+    assert bm9_1["compensation_amount"] == 45000
+
+    # Turn OFF compensation too and return c2 as LOST -> both late fine and compensation = 0!
+    assert (
+        await client.put("/api/v1/settings", json={"ApDungBoiThuong": False})
+    ).status_code == 200
+    ret2 = await client.post(
+        "/api/v1/returns",
+        json={
+            "reader_id": reader["id"],
+            "return_date": today.isoformat(),
+            "items": [{"copy_id": c2, "return_condition": ReturnCondition.LOST.value}],
+        },
+    )
+    assert ret2.status_code == 201
+    assert ret2.json()["items"][0]["late_fine"] == 0
+    assert ret2.json()["items"][0]["compensation_amount"] == 0
+    assert ret2.json()["new_total_debt"] == 45000

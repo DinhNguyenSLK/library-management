@@ -9,10 +9,52 @@ export type BookCopyStatus = "Có thể mượn" | "Đang được mượn" | "N
 
 export interface BookCopySearchParams {
   copy_id?: number;
+  edition_id?: number;
   title?: string;
   genre_id?: number;
   author_id?: number;
   status?: BookCopyStatus;
+}
+
+export type BookStockStatusFilter = "in_stock" | "out_of_stock";
+
+export interface BookEditionSearchParams {
+  edition_id?: number;
+  title?: string;
+  genre_id?: number;
+  author_id?: number;
+  stock_status?: BookStockStatusFilter;
+}
+
+export interface BookEditionInventoryItem {
+  edition_id: number;
+  book_title_id: number;
+  title: string;
+  genre_name: string;
+  authors: string[];
+  publisher: string;
+  publish_year: number;
+  price: number;
+  total_copies: number;
+  available_copies: number;
+  borrowed_copies: number;
+  retired_copies: number;
+  earliest_receipt_date?: string | null;
+}
+
+export interface BookEditionInventoryListResponse {
+  items: BookEditionInventoryItem[];
+  total_editions: number;
+  total_copies: number;
+  total_available: number;
+  total_borrowed: number;
+  total_retired: number;
+}
+
+export interface BookEditionUpdatePayload {
+  publisher: string;
+  publish_year: number;
+  price: number;
 }
 
 export interface BookCopySummary {
@@ -200,6 +242,7 @@ export interface BookReceiptListResponse {
 }
 
 export const BOOK_COPIES_QUERY_KEY = ["books", "copies"] as const;
+export const BOOK_EDITIONS_QUERY_KEY = ["books", "editions"] as const;
 export const BOOK_TITLES_QUERY_KEY = ["book-titles"] as const;
 export const BOOK_RECEIPTS_QUERY_KEY = ["book-receipts"] as const;
 
@@ -215,6 +258,9 @@ function buildBookCopyFilterQueryString(filters: BookCopySearchParams): string {
   const params = new URLSearchParams();
   if (filters.copy_id !== undefined) {
     params.set("copy_id", String(filters.copy_id));
+  }
+  if (filters.edition_id !== undefined) {
+    params.set("edition_id", String(filters.edition_id));
   }
   if (filters.title) {
     const normalizedTitle = normalizeTrimmedText(filters.title);
@@ -240,6 +286,45 @@ export function searchBookCopiesApi(
   const qs = buildBookCopyFilterQueryString(filters);
   return apiRequest<BookCopyListResponse>(`/books/copies${qs ? `?${qs}` : ""}`, {
     method: "GET",
+  });
+}
+
+export function listBookEditionsApi(
+  filters: BookEditionSearchParams = {}
+): Promise<BookEditionInventoryListResponse> {
+  const params = new URLSearchParams();
+  if (filters.edition_id !== undefined) {
+    params.set("edition_id", String(filters.edition_id));
+  }
+  if (filters.title) {
+    const normalizedTitle = normalizeTrimmedText(filters.title);
+    if (normalizedTitle) {
+      params.set("title", normalizedTitle);
+    }
+  }
+  if (filters.genre_id !== undefined) {
+    params.set("genre_id", String(filters.genre_id));
+  }
+  if (filters.author_id !== undefined) {
+    params.set("author_id", String(filters.author_id));
+  }
+  if (filters.stock_status) {
+    params.set("stock_status", filters.stock_status);
+  }
+  const qs = params.toString();
+  return apiRequest<BookEditionInventoryListResponse>(
+    `/books/editions${qs ? `?${qs}` : ""}`,
+    { method: "GET" }
+  );
+}
+
+export function updateBookEditionApi(
+  editionId: number,
+  payload: BookEditionUpdatePayload
+): Promise<BookEditionInventoryItem> {
+  return apiRequest<BookEditionInventoryItem>(`/books/editions/${editionId}`, {
+    method: "PUT",
+    body: payload,
   });
 }
 

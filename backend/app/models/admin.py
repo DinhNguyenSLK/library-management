@@ -18,6 +18,27 @@ class SystemParameter(Base):
     value: Mapped[Decimal] = mapped_column("giatri", Numeric(12, 2), nullable=False)
 
 
+class DamageLevel(Base):
+    """`MUCHUHONG` — Configurable book damage percentage -> compensation rate mapping (MH19)."""
+
+    __tablename__ = "muchuhong"
+    __table_args__ = (
+        CheckConstraint("tilehuhong >= 1 AND tilehuhong <= 100", name="tilehuhong_range"),
+        CheckConstraint("tileboithuong >= 0", name="muchuhong_tileboithuong_nonneg"),
+    )
+
+    id: Mapped[int] = mapped_column(
+        "mamuchuhong", Integer, Identity(always=False), primary_key=True
+    )
+    damage_rate: Mapped[int] = mapped_column("tilehuhong", Integer, nullable=False, unique=True)
+    compensation_rate: Mapped[Decimal] = mapped_column(
+        "tileboithuong", Numeric(5, 2), nullable=False
+    )
+    description: Mapped[str] = mapped_column(
+        "mota", String(100), nullable=False, server_default=text("''")
+    )
+
+
 class UserGroup(Base):
     """Table 4.19: `NHOMNGUOIDUNG` — User groups (`"Quản trị viên"`, `"Thủ thư"`, etc.)."""
 

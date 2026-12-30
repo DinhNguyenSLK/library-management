@@ -1821,3 +1821,150 @@ async def test_update_and_delete_book_receipt_with_historical_copy_guards(
         )
     ).status_code == 403
     assert (await client.delete(f"/api/v1/book-receipts/{receipt1_id}")).status_code == 403
+
+
+async def test_book_edition_inventory_filters_and_update_guards(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify GET /books/editions stock aggregation, filters, and PUT /books/editions/{id}."""
+    await _login_admin(client)
+    today = get_today()
+
+    title_id = (
+        await client.post(
+            "/api/v1/book-titles",
+            json={"title": "Thiết Kế Hệ Thống", "genre_id": 1, "author_ids": [1]},
+        )
+    ).json()["id"]
+
+    # Create 2 editions of the same title: Edition 1 (3 copies), Edition 2 (1 copy).
+    receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": today.isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title_id,
+                        "publisher": "NXB Khoa Học",
+                        "publish_year": today.year,
+                        "price": 80000,
+                        "quantity": 3,
+                    },
+                    {
+                        "book_title_id": title_id,
+                        "publisher": "NXB Trẻ",
+                        "publish_year": today.year,
+                        "price": 90000,
+                        "quantity": 1,
+                    },
+                ],
+            },
+        )
+    ).json()
+    ed1 = receipt["items"][0]
+    ed2 = receipt["items"][1]
+    ed1_id, ed2_id = ed1["edition_id"], ed2["edition_id"]
+
+    # Borrow 1 copy of ed1, retire 1 copy of ed1 (leaves 1 available); retire the only copy of ed2.
+    reader_id = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Trần Văn Tồn Kho",
+                "reader_type_id": 1,
+                "birth_date": (today - timedelta(days=23 * 365)).isoformat(),
+                "address": "TP.HCM",
+                "email": "edition_stock_test@example.com",
+                "card_created_date": (today - timedelta(days=5)).isoformat(),
+            },
+        )
+    ).json()["id"]
+    assert (
+        await client.post(
+            "/api/v1/borrows",
+            json={
+                "reader_id": reader_id,
+                "borrow_date": today.isoformat(),
+                "copy_ids": [ed1["copy_ids"][0]],
+            },
+        )
+    ).status_code == 201
+    assert (
+        await client.patch(f"/api/v1/books/copies/{ed1['copy_ids'][1]}/retire")
+    ).status_code == 200
+    assert (
+        await client.patch(f"/api/v1/books/copies/{ed2['copy_ids'][0]}/retire")
+    ).status_code == 200
+
+    # Check aggregated stock counts.
+    inv_res = await client.get("/api/v1/books/editions")
+    assert inv_res.status_code == 200
+    inv = inv_res.json()
+    assert inv["total_editions"] == 2
+    assert inv["total_copies"] == 4
+    assert inv["total_available"] == 1
+    assert inv["total_borrowed"] == 1
+    assert inv["total_retired"] == 2
+
+    by_ed = {item["edition_id"]: item for item in inv["items"]}
+    assert by_ed[ed1_id]["available_copies"] == 1
+    assert by_ed[ed1_id]["borrowed_copies"] == 1
+    assert by_ed[ed1_id]["retired_copies"] == 1
+    assert by_ed[ed2_id]["available_copies"] == 0
+    assert by_ed[ed2_id]["retired_copies"] == 1
+
+    # Filter stock_status=in_stock and out_of_stock.
+    in_stock = (
+        await client.get("/api/v1/books/editions", params={"stock_status": "in_stock"})
+    ).json()["items"]
+    assert [item["edition_id"] for item in in_stock] == [ed1_id]
+
+    out_stock = (
+        await client.get("/api/v1/books/editions", params={"stock_status": "out_of_stock"})
+    ).json()["items"]
+    assert [item["edition_id"] for item in out_stock] == [ed2_id]
+
+    # Filter /books/copies by edition_id returns exact copies of that edition.
+    ed1_copies = (
+        await client.get("/api/v1/books/copies", params={"edition_id": ed1_id})
+    ).json()["items"]
+    assert sorted(c["copy_id"] for c in ed1_copies) == sorted(ed1["copy_ids"])
+
+    # Update ed1 metadata -> succeeds; duplicate tuple -> 409; QĐ4 gap -> 400.
+    upd_ok = await client.put(
+        f"/api/v1/books/editions/{ed1_id}",
+        json={"publisher": "NXB ĐHQG TP.HCM", "publish_year": today.year - 1, "price": 85000},
+    )
+    assert upd_ok.status_code == 200
+    assert upd_ok.json()["publisher"] == "NXB ĐHQG TP.HCM"
+    assert upd_ok.json()["price"] == 85000
+
+    dup_ed = await client.put(
+        f"/api/v1/books/editions/{ed1_id}",
+        json={"publisher": "nxb trẻ", "publish_year": today.year, "price": 90000},
+    )
+    assert dup_ed.status_code == 409
+
+    bad_gap = await client.put(
+        f"/api/v1/books/editions/{ed1_id}",
+        json={"publisher": "NXB ĐHQG TP.HCM", "publish_year": today.year - 20, "price": 85000},
+    )
+    assert bad_gap.status_code == 400
+
+    # YC5-only user can read /books/editions but gets 403 on PUT /books/editions/{id}.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc5_editions_only",
+        group_name="Chỉ tra cứu tồn ấn bản",
+        function_ids=[FunctionId.SEARCH_BOOKS],
+    )
+    assert (await client.get("/api/v1/books/editions")).status_code == 200
+    assert (
+        await client.put(
+            f"/api/v1/books/editions/{ed1_id}",
+            json={"publisher": "NXB Mới", "publish_year": today.year, "price": 85000},
+        )
+    ).status_code == 403

@@ -6,7 +6,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import (
@@ -20,13 +21,29 @@ from app.core.constants import (
     ParamKey,
 )
 from app.core.errors import AppError
-from app.core.text_utils import reject_control_chars
-from app.models import SystemParameter
-from app.schemas.settings import SettingsUpdateRequest, SettingsUpdateResponse, SettingsValues
+from app.core.text_utils import normalize_collapsed, reject_control_chars
+from app.db.errors import PG_UNIQUE_VIOLATION, get_pg_error_code
+from app.models import DamageLevel, SystemParameter
+from app.schemas.settings import (
+    DamageLevelListResponse,
+    DamageLevelResponse,
+    DamageLevelUpsertRequest,
+    SettingsUpdateRequest,
+    SettingsUpdateResponse,
+    SettingsValues,
+)
 
 _INTEGER_PATTERN = re.compile(r"^[+-]?\d+$", re.ASCII)
 _ZERO = Decimal("0")
+_ONE = Decimal("1")
 _TWO_DECIMALS = Decimal("0.01")
+_TOGGLE_KEYS: frozenset[ParamKey] = frozenset(
+    {ParamKey.APPLY_LATE_FINE, ParamKey.APPLY_COMPENSATION}
+)
+_CORE_REQUIRED_KEYS: tuple[ParamKey, ...] = tuple(
+    key for key in DEFAULT_PARAMETERS if key not in _TOGGLE_KEYS
+)
+_MAX_DAMAGE_DESC_LENGTH = 100
 
 
 def parse_strict_integer(raw: Any, *, error_message: str) -> int:
@@ -150,6 +167,21 @@ def parse_compensation_rate(raw: Any) -> Decimal:
     return Decimal("0.00") if result == _ZERO else result
 
 
+def parse_toggle_flag(raw: Any) -> Decimal:
+    """Parse boolean policy toggle (`ApDungPhatTraTre` / `ApDungBoiThuong`) into `0` or `1`."""
+    if isinstance(raw, bool):
+        return _ONE if raw else _ZERO
+    if isinstance(raw, int) and raw in (0, 1):
+        return Decimal(raw)
+    if isinstance(raw, Decimal) and raw in (_ZERO, _ONE):
+        return _ONE if raw == _ONE else _ZERO
+    raise AppError(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        code="INVALID_PARAMETER_VALUE",
+        message=Messages.SETTINGS_TOGGLE_INVALID,
+    )
+
+
 def validate_merged_settings(values: dict[ParamKey, Decimal]) -> None:
     """Validate all 8 regulation constraints from Table 2.16, Table 4.18, and Table 5.38."""
     min_age = parse_strict_integer(
@@ -176,6 +208,10 @@ def validate_merged_settings(values: dict[ParamKey, Decimal]) -> None:
         values[ParamKey.DAILY_FINE_RATE], error_message=Messages.SETTINGS_DAILY_FINE_INVALID
     )
     parse_compensation_rate(values[ParamKey.COMPENSATION_RATE])
+    if ParamKey.APPLY_LATE_FINE in values:
+        parse_toggle_flag(values[ParamKey.APPLY_LATE_FINE])
+    if ParamKey.APPLY_COMPENSATION in values:
+        parse_toggle_flag(values[ParamKey.APPLY_COMPENSATION])
 
     if min_age < 0 or min_age > MAX_PG_INT32:
         raise AppError(
@@ -248,11 +284,13 @@ def _rows_to_settings_values(rows_by_key: dict[ParamKey, Decimal]) -> SettingsVa
         SoNgayMuonToiDa=int(rows_by_key[ParamKey.MAX_BORROW_DAYS]),
         MucPhatMoiNgay=int(rows_by_key[ParamKey.DAILY_FINE_RATE]),
         TiLeBoiThuong=float(rows_by_key[ParamKey.COMPENSATION_RATE].quantize(_TWO_DECIMALS)),
+        ApDungPhatTraTre=rows_by_key.get(ParamKey.APPLY_LATE_FINE, _ONE) != _ZERO,
+        ApDungBoiThuong=rows_by_key.get(ParamKey.APPLY_COMPENSATION, _ONE) != _ZERO,
     )
 
 
 async def get_settings_map(db: AsyncSession) -> dict[ParamKey, Decimal]:
-    """Load all 8 live regulation parameter values from PostgreSQL `thamso`."""
+    """Load live regulation parameter values and policy toggles from PostgreSQL `thamso`."""
     stmt = select(SystemParameter).order_by(SystemParameter.key.asc())
     rows = (await db.scalars(stmt)).all()
     by_key: dict[ParamKey, Decimal] = {}
@@ -263,7 +301,7 @@ async def get_settings_map(db: AsyncSession) -> dict[ParamKey, Decimal]:
             continue
         by_key[key] = Decimal(row.value)
 
-    missing = [key.value for key in DEFAULT_PARAMETERS if key not in by_key]
+    missing = [key.value for key in _CORE_REQUIRED_KEYS if key not in by_key]
     if missing:
         raise AppError(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -271,11 +309,13 @@ async def get_settings_map(db: AsyncSession) -> dict[ParamKey, Decimal]:
             message=Messages.INTERNAL_SERVER_ERROR,
             details={"missing_keys": missing},
         )
+    for toggle_key in _TOGGLE_KEYS:
+        by_key.setdefault(toggle_key, DEFAULT_PARAMETERS[toggle_key])
     return by_key
 
 
 async def get_settings(db: AsyncSession) -> SettingsValues:
-    """Return the 8 live regulation parameters as structured response DTO."""
+    """Return all live regulation parameters and toggles as structured response DTO."""
     by_key = await get_settings_map(db)
     return _rows_to_settings_values(by_key)
 
@@ -294,6 +334,8 @@ async def update_settings(
         raw_val = getattr(payload, field_name)
         if key == ParamKey.COMPENSATION_RATE:
             parsed_updates[key] = parse_compensation_rate(raw_val)
+        elif key in _TOGGLE_KEYS:
+            parsed_updates[key] = parse_toggle_flag(raw_val)
         else:
             parsed_int = parse_strict_integer(raw_val, error_message=_INT_FIELD_ERRORS[key])
             parsed_updates[key] = Decimal(parsed_int)
@@ -311,7 +353,7 @@ async def update_settings(
         row_by_key[key] = row
         current_values[key] = Decimal(row.value)
 
-    missing = [key.value for key in DEFAULT_PARAMETERS if key not in current_values]
+    missing = [key.value for key in _CORE_REQUIRED_KEYS if key not in current_values]
     if missing:
         await db.rollback()
         raise AppError(
@@ -320,6 +362,8 @@ async def update_settings(
             message=Messages.INTERNAL_SERVER_ERROR,
             details={"missing_keys": missing},
         )
+    for toggle_key in _TOGGLE_KEYS:
+        current_values.setdefault(toggle_key, DEFAULT_PARAMETERS[toggle_key])
 
     merged_values = dict(current_values)
     merged_values.update(parsed_updates)
@@ -346,7 +390,10 @@ async def update_settings(
         )
 
     for key in changed_keys:
-        row_by_key[key].value = merged_values[key]
+        if key in row_by_key:
+            row_by_key[key].value = merged_values[key]
+        else:
+            db.add(SystemParameter(key=key.value, value=merged_values[key]))
 
     await db.commit()
     return SettingsUpdateResponse(
@@ -354,3 +401,163 @@ async def update_settings(
         message=Messages.SETTINGS_UPDATE_SUCCESS,
         settings=_rows_to_settings_values(merged_values),
     )
+
+
+# --- Configurable Damage Tiers (`MUCHUHONG`, MH19 & MH14/MH15) ---
+
+
+def _to_damage_level_response(level: DamageLevel) -> DamageLevelResponse:
+    return DamageLevelResponse(
+        id=int(level.id),
+        damage_rate=int(level.damage_rate),
+        compensation_rate=float(Decimal(level.compensation_rate).quantize(_TWO_DECIMALS)),
+        description=level.description,
+    )
+
+
+def _validate_damage_level_payload(payload: DamageLevelUpsertRequest) -> tuple[int, Decimal, str]:
+    if payload.damage_rate < 1 or payload.damage_rate > 100:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_DAMAGE_RATE",
+            message=Messages.DAMAGE_LEVEL_RATE_INVALID,
+        )
+    comp_rate = parse_compensation_rate(payload.compensation_rate)
+    desc = normalize_collapsed(payload.description)
+    if len(desc) > _MAX_DAMAGE_DESC_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_DAMAGE_DESCRIPTION",
+            message=Messages.DAMAGE_LEVEL_DESC_INVALID,
+        )
+    return int(payload.damage_rate), comp_rate, desc
+
+
+async def list_damage_levels(db: AsyncSession) -> DamageLevelListResponse:
+    """List all configured damage percentage -> compensation tiers ordered by `damage_rate ASC`."""
+    rows = (
+        await db.scalars(select(DamageLevel).order_by(DamageLevel.damage_rate.asc()))
+    ).all()
+    return DamageLevelListResponse(items=[_to_damage_level_response(row) for row in rows])
+
+
+async def create_damage_level(
+    db: AsyncSession,
+    payload: DamageLevelUpsertRequest,
+) -> DamageLevelResponse:
+    """Insert a new damage percentage -> compensation rate tier (MH19, YC11)."""
+    damage_rate, comp_rate, desc = _validate_damage_level_payload(payload)
+
+    existing = await db.scalar(
+        select(DamageLevel.id).where(DamageLevel.damage_rate == damage_rate)
+    )
+    if existing is not None:
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="DUPLICATE_DAMAGE_RATE",
+            message=Messages.DAMAGE_LEVEL_DUPLICATE,
+            details={"damage_rate": damage_rate},
+        )
+
+    level = DamageLevel(
+        damage_rate=damage_rate,
+        compensation_rate=comp_rate,
+        description=desc,
+    )
+    db.add(level)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_UNIQUE_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="DUPLICATE_DAMAGE_RATE",
+                message=Messages.DAMAGE_LEVEL_DUPLICATE,
+                details={"damage_rate": damage_rate},
+            ) from exc
+        raise
+    await db.refresh(level)
+    return _to_damage_level_response(level)
+
+
+async def update_damage_level(
+    db: AsyncSession,
+    level_id: int,
+    payload: DamageLevelUpsertRequest,
+) -> DamageLevelResponse:
+    """Update an existing damage tier while preserving historical `PHIEUXULY` snapshots."""
+    if level_id < 1 or level_id > MAX_PG_INT32:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.DAMAGE_LEVEL_NOT_FOUND,
+        )
+    damage_rate, comp_rate, desc = _validate_damage_level_payload(payload)
+
+    level = await db.scalar(
+        select(DamageLevel).where(DamageLevel.id == level_id).with_for_update()
+    )
+    if level is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.DAMAGE_LEVEL_NOT_FOUND,
+        )
+
+    duplicate = await db.scalar(
+        select(DamageLevel.id).where(
+            DamageLevel.damage_rate == damage_rate,
+            DamageLevel.id != level_id,
+        )
+    )
+    if duplicate is not None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="DUPLICATE_DAMAGE_RATE",
+            message=Messages.DAMAGE_LEVEL_DUPLICATE,
+            details={"damage_rate": damage_rate},
+        )
+
+    level.damage_rate = damage_rate
+    level.compensation_rate = comp_rate
+    level.description = desc
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_UNIQUE_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="DUPLICATE_DAMAGE_RATE",
+                message=Messages.DAMAGE_LEVEL_DUPLICATE,
+                details={"damage_rate": damage_rate},
+            ) from exc
+        raise
+    await db.refresh(level)
+    return _to_damage_level_response(level)
+
+
+async def delete_damage_level(db: AsyncSession, level_id: int) -> str:
+    """Delete a configured damage tier without affecting persisted historical BM9 records."""
+    if level_id < 1 or level_id > MAX_PG_INT32:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.DAMAGE_LEVEL_NOT_FOUND,
+        )
+    level = await db.scalar(
+        select(DamageLevel).where(DamageLevel.id == level_id).with_for_update()
+    )
+    if level is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.DAMAGE_LEVEL_NOT_FOUND,
+        )
+    await db.execute(delete(DamageLevel).where(DamageLevel.id == level_id))
+    await db.commit()
+    return Messages.DAMAGE_LEVEL_DELETE_SUCCESS

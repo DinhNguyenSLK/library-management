@@ -499,6 +499,45 @@ export const UI_STRINGS = {
     colStatus: "Tình Trạng",
     bm5PrintTitle: "Danh Sách Sách",
 
+    // MH09 Tab 2 — Book Edition Stock Inventory (`SACH`)
+    viewModeCopiesTab: "Danh sách cuốn sách (BM5)",
+    viewModeEditionsTab: "Tồn kho theo sách (ấn bản)",
+    filterEditionIdLabel: "Mã sách (ấn bản)",
+    filterEditionIdPlaceholder: "Nhập mã sách (VD: 1, MS001)...",
+    filterStockStatusLabel: "Tình trạng tồn kho",
+    stockStatusInStock: "Còn sách cho mượn",
+    stockStatusOutOfStock: "Hết sách sẵn có",
+    editionInventorySummary: (editions: string, available: string, total: string) =>
+      `Tìm thấy ${editions} sách (ấn bản) · Tồn sẵn: ${available}/${total} cuốn`,
+    editionInventoryEmpty: "Không tìm thấy sách (ấn bản) phù hợp",
+    editionKpiEditions: "Số ấn bản",
+    editionKpiTotal: "Tổng cuốn",
+    editionKpiAvailable: "Có thể mượn",
+    editionKpiBorrowed: "Đang mượn",
+    editionKpiRetired: "Ngừng lưu hành",
+    colEditionIdShort: "Mã Sách",
+    colPubAndYear: "NXB / Năm XB",
+    colStockTotal: "Tổng",
+    colStockAvailable: "Còn sẵn",
+    colStockBorrowed: "Đang mượn",
+    colStockRetired: "Ngừng LH",
+    outOfStockBadge: "Hết sách",
+    viewEditionCopiesButton: "Xem cuốn",
+    editEditionButton: "Sửa",
+    restockEditionButton: "Nhập thêm",
+    activeEditionFilterBanner: (editionId: number, title: string) =>
+      `Đang lọc các cuốn sách thuộc Mã sách (ấn bản) #${editionId} – ${title}`,
+    clearEditionFilterButton: "Xem tất cả cuốn sách",
+    editEditionModalTitle: (id: number) => `Sửa thông tin sách (ấn bản) #${id}`,
+    editEditionModalDescription:
+      "Cập nhật nhà xuất bản, năm xuất bản hoặc trị giá của ấn bản. Các biên bản bồi thường đã lập trước đó vẫn giữ nguyên trị giá lịch sử.",
+    editEditionEarliestReceiptLabel: "Ngày nhập đầu tiên",
+    editEditionNoChange: "Không có thay đổi nào để lưu",
+    editEditionSaveButton: "Lưu thay đổi",
+    editEditionSavingButton: "Đang cập nhật...",
+    editEditionSuccessMessage: (id: number) =>
+      `Đã cập nhật thông tin sách (ấn bản) #${id} thành công`,
+
     // MH10 — Retire Damaged Book in Stock ("QĐ9" without PHIEUXULY)
     retireTitle: "Ghi nhận sách ngừng lưu hành trong kho",
     retireSubtitle:
@@ -786,6 +825,17 @@ export const UI_STRINGS = {
       "Nhận trả sách, tự động tính tiền phạt trả trễ và tiền bồi thường sách mất/hư hỏng",
     returnPolicyHint: (dailyFineVN: string, compRatePercent: string) =>
       `Quy định hiện hành: Mức phạt trả trễ ${dailyFineVN}/ngày; tỉ lệ bồi thường sách mất/hư hỏng ${compRatePercent} trị giá sách.`,
+    returnPolicyDisabledLateFine: "Phạt trả trễ: Không áp dụng (0 đồng/ngày)",
+    returnPolicyDisabledCompensation: "Bồi thường mất/hư hỏng: Không áp dụng (0 đồng)",
+    damageLevelSelectLabel: "Mức độ hư hỏng",
+    damageLevelOptionLabel: (damageRate: number, compPercent: string, desc: string) =>
+      desc
+        ? `Hư hỏng ${damageRate}% → Đền ${compPercent} (${desc})`
+        : `Hư hỏng ${damageRate}% → Đền ${compPercent}`,
+    damageLevelShortOption: (damageRate: number, compPercent: string) =>
+      `Hư ${damageRate}% (Đền ${compPercent})`,
+    conditionWithDamageRate: (condition: string, damageRate: number) =>
+      `${condition} (${damageRate}%)`,
     returnSlipIdLabel: "Mã phiếu trả",
     returnDateLabel: "Ngày trả",
     currentDebtLabel: "Tổng nợ hiện tại",
@@ -1040,11 +1090,43 @@ export const UI_STRINGS = {
     maxBorrowDaysUnit: "ngày",
     dailyFineLabel: "Mức phạt trả trễ mỗi ngày",
     dailyFineUnit: "đồng/ngày",
-    compensationRateLabel: "Tỉ lệ bồi thường sách mất, hư hỏng",
+    applyLateFineLabel: "Áp dụng quy định phạt trả trễ",
+    applyCompensationLabel: "Áp dụng quy định bồi thường mất/hư hỏng",
+    policyActiveBadge: "Đang áp dụng",
+    policyInactiveBadge: "Không áp dụng",
+    lateFineDisabledHint:
+      "Đang tắt quy định phạt trả trễ — các phiếu trả mới sẽ tính tiền phạt trễ bằng 0 đồng (giá trị cũ vẫn được giữ lại).",
+    compensationDisabledHint:
+      "Đang tắt quy định bồi thường — các phiếu ghi nhận mất/hư hỏng mới sẽ tính tiền bồi thường bằng 0 đồng (cấu hình cũ vẫn được giữ lại).",
+    compensationRateLabel: "Tỉ lệ bồi thường sách mất (và mặc định)",
     compensationRateHint: "Biểu diễn thập phân: 1 = 100%, 1,5 = 150% (tối đa 2 chữ số thập phân)",
     dailyFinePreview: (fineVN: string) => `Hiển thị: ${fineVN}/ngày`,
     compensationPreview: (percentVN: string) =>
       `Tương đương mức bồi thường: ${percentVN} trị giá sách`,
+    damageTableTitle: "Bảng tỉ lệ hư hỏng & tỉ lệ bồi thường tương ứng",
+    damageTableSubtitle:
+      "Cấu hình các mức độ hư hỏng (%) và tỉ lệ bồi thường (%) tương ứng khi độc giả làm hư hỏng sách. Người dùng có thể thêm, sửa hoặc xóa tùy ý.",
+    damageRateCol: "Tỉ lệ hư hỏng (%)",
+    damageCompRateCol: "Tỉ lệ bồi thường (%)",
+    damageDescCol: "Mô tả mức độ",
+    damageRatePlaceholder: "VD: 30",
+    damageCompPercentPlaceholder: "VD: 40",
+    damageDescPlaceholder: "VD: Rách bìa, quăn trang (tùy chọn)",
+    damageAddButton: "Thêm mức",
+    damageAddingButton: "Đang thêm...",
+    damageEditButton: "Sửa",
+    damageSaveRowButton: "Lưu",
+    damageDeleteButton: "Xóa",
+    damageEmptyMessage:
+      "Chưa có mức hư hỏng riêng nào. Khi trả sách hư hỏng, hệ thống sẽ dùng tỉ lệ bồi thường mặc định ở trên.",
+    damageAddSuccess: (damageRate: number, compPercent: string) =>
+      `Đã thêm mức hư hỏng ${damageRate}% → bồi thường ${compPercent}`,
+    damageUpdateSuccess: (damageRate: number, compPercent: string) =>
+      `Đã cập nhật mức hư hỏng ${damageRate}% → bồi thường ${compPercent}`,
+    damageDeleteSuccess: "Xóa mức hư hỏng thành công",
+    damageRateInvalid: "Tỉ lệ hư hỏng phải là số nguyên từ 1 đến 100 (%)",
+    damageCompPercentInvalid:
+      "Tỉ lệ bồi thường phải là số không âm hợp lệ (tối đa 99.999%)",
     saveButton: "Lưu tham số",
     savingButton: "Đang lưu...",
     resetButton: "Hủy thay đổi",

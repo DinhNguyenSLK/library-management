@@ -4,8 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RotateCcw, Save, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RequiredFieldsLegend } from "@/components/ui/required-legend";
@@ -17,6 +19,7 @@ import {
   type SystemSettings,
   type SystemSettingsUpdatePayload,
 } from "@/features/settings/api/settings-api";
+import { DamageLevelsSection } from "@/features/settings/components/DamageLevelsSection";
 import { ApiError } from "@/lib/api-client";
 import {
   formatCompensationRatePercent,
@@ -40,6 +43,8 @@ interface FormValues {
   SoNgayMuonToiDa: string;
   MucPhatMoiNgay: string;
   TiLeBoiThuong: string;
+  ApDungPhatTraTre: boolean;
+  ApDungBoiThuong: boolean;
 }
 
 interface BannerState {
@@ -56,6 +61,8 @@ const EMPTY_FORM: FormValues = {
   SoNgayMuonToiDa: "",
   MucPhatMoiNgay: "",
   TiLeBoiThuong: "",
+  ApDungPhatTraTre: true,
+  ApDungBoiThuong: true,
 };
 
 function settingsToForm(settings: SystemSettings): FormValues {
@@ -68,6 +75,8 @@ function settingsToForm(settings: SystemSettings): FormValues {
     SoNgayMuonToiDa: String(settings.SoNgayMuonToiDa),
     MucPhatMoiNgay: String(settings.MucPhatMoiNgay),
     TiLeBoiThuong: String(settings.TiLeBoiThuong),
+    ApDungPhatTraTre: settings.ApDungPhatTraTre ?? true,
+    ApDungBoiThuong: settings.ApDungBoiThuong ?? true,
   };
 }
 
@@ -109,7 +118,7 @@ export function ParametersPage() {
         }
       : null;
 
-  function updateField(field: keyof FormValues, value: string) {
+  function updateField<K extends keyof FormValues>(field: K, value: FormValues[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
     setBanner(null);
   }
@@ -128,7 +137,17 @@ export function ParametersPage() {
     }
 
     const s = UI_STRINGS.settingsParams;
-    const allFilled = Object.values(form).every((v) => v.trim() !== "");
+    const textFields = [
+      form.TuoiToiThieu,
+      form.TuoiToiDa,
+      form.ThoiHanThe,
+      form.KhoangCachNamXuatBanToiDa,
+      form.SoSachMuonToiDa,
+      form.SoNgayMuonToiDa,
+      form.MucPhatMoiNgay,
+      form.TiLeBoiThuong,
+    ];
+    const allFilled = textFields.every((v) => v.trim() !== "");
     if (!allFilled) {
       setBanner({ variant: "error", message: s.errors.requiredAll });
       return;
@@ -189,14 +208,31 @@ export function ParametersPage() {
       SoNgayMuonToiDa: maxDays,
       MucPhatMoiNgay: dailyFine,
       TiLeBoiThuong: compRate,
+      ApDungPhatTraTre: form.ApDungPhatTraTre,
+      ApDungBoiThuong: form.ApDungBoiThuong,
     };
 
     const diff: SystemSettingsUpdatePayload = {};
-    const keys = Object.keys(parsed) as (keyof SystemSettings)[];
-    for (const key of keys) {
+    const numericKeys = [
+      "TuoiToiThieu",
+      "TuoiToiDa",
+      "ThoiHanThe",
+      "KhoangCachNamXuatBanToiDa",
+      "SoSachMuonToiDa",
+      "SoNgayMuonToiDa",
+      "MucPhatMoiNgay",
+      "TiLeBoiThuong",
+    ] as const;
+    for (const key of numericKeys) {
       if (parsed[key] !== snapshot[key]) {
         diff[key] = parsed[key];
       }
+    }
+    if (form.ApDungPhatTraTre !== (snapshot.ApDungPhatTraTre ?? true)) {
+      diff.ApDungPhatTraTre = form.ApDungPhatTraTre;
+    }
+    if (form.ApDungBoiThuong !== (snapshot.ApDungBoiThuong ?? true)) {
+      diff.ApDungBoiThuong = form.ApDungBoiThuong;
     }
 
     if (Object.keys(diff).length === 0) {
@@ -390,14 +426,43 @@ export function ParametersPage() {
           </Card>
         </div>
 
-        {/* "QĐ7" & "QĐ9" — Fine Rate & Compensation Rate */}
+        {/* "QĐ7" & "QĐ9" — Fine Rate & Compensation Rate with Independent Policy Toggles */}
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">{s.sectionFineComp}</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="numMucPhatMoiNgay" required>
+            {/* Late Fine Policy Toggle + Input */}
+            <div
+              className={`space-y-2.5 rounded-xl border p-3.5 transition-colors ${
+                form.ApDungPhatTraTre
+                  ? "border-slate-200/90 bg-white"
+                  : "border-slate-200/70 bg-slate-50/75"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="chkApDungPhatTraTre"
+                  className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800"
+                >
+                  <Checkbox
+                    id="chkApDungPhatTraTre"
+                    data-testid="chkApDungPhatTraTre"
+                    checked={form.ApDungPhatTraTre}
+                    disabled={isLoading || isError || isSaving}
+                    onChange={(e) =>
+                      updateField("ApDungPhatTraTre", e.target.checked)
+                    }
+                  />
+                  <span>{s.applyLateFineLabel}</span>
+                </label>
+                <Badge variant={form.ApDungPhatTraTre ? "available" : "secondary"}>
+                  {form.ApDungPhatTraTre
+                    ? s.policyActiveBadge
+                    : s.policyInactiveBadge}
+                </Badge>
+              </div>
+              <Label htmlFor="numMucPhatMoiNgay" required={form.ApDungPhatTraTre}>
                 {s.dailyFineLabel} ({s.dailyFineUnit})
               </Label>
               <Input
@@ -406,19 +471,51 @@ export function ParametersPage() {
                 type="text"
                 inputMode="numeric"
                 className="tabular-nums"
-                disabled={isLoading || isError || isSaving}
+                disabled={isLoading || isError || isSaving || !form.ApDungPhatTraTre}
                 value={form.MucPhatMoiNgay}
                 onKeyDown={(e) => preventNonIntegerKeyDown(e)}
                 onChange={(e) => updateField("MucPhatMoiNgay", e.target.value)}
               />
-              {dailyFinePreview !== null ? (
+              {!form.ApDungPhatTraTre ? (
+                <p className="text-xs text-amber-700">{s.lateFineDisabledHint}</p>
+              ) : dailyFinePreview !== null ? (
                 <p className="text-xs font-medium text-[#2D7A62] tabular-nums">
                   {s.dailyFinePreview(formatCurrencyVND(dailyFinePreview))}
                 </p>
               ) : null}
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="numTiLeBoiThuong" required>
+
+            {/* Loss / Damage Compensation Policy Toggle + Input */}
+            <div
+              className={`space-y-2.5 rounded-xl border p-3.5 transition-colors ${
+                form.ApDungBoiThuong
+                  ? "border-slate-200/90 bg-white"
+                  : "border-slate-200/70 bg-slate-50/75"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="chkApDungBoiThuong"
+                  className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800"
+                >
+                  <Checkbox
+                    id="chkApDungBoiThuong"
+                    data-testid="chkApDungBoiThuong"
+                    checked={form.ApDungBoiThuong}
+                    disabled={isLoading || isError || isSaving}
+                    onChange={(e) =>
+                      updateField("ApDungBoiThuong", e.target.checked)
+                    }
+                  />
+                  <span>{s.applyCompensationLabel}</span>
+                </label>
+                <Badge variant={form.ApDungBoiThuong ? "available" : "secondary"}>
+                  {form.ApDungBoiThuong
+                    ? s.policyActiveBadge
+                    : s.policyInactiveBadge}
+                </Badge>
+              </div>
+              <Label htmlFor="numTiLeBoiThuong" required={form.ApDungBoiThuong}>
                 {s.compensationRateLabel}
               </Label>
               <Input
@@ -427,18 +524,24 @@ export function ParametersPage() {
                 type="text"
                 inputMode="decimal"
                 className="tabular-nums"
-                disabled={isLoading || isError || isSaving}
+                disabled={isLoading || isError || isSaving || !form.ApDungBoiThuong}
                 value={form.TiLeBoiThuong}
                 onKeyDown={(e) => preventNonDecimalKeyDown(e)}
                 onChange={(e) => updateField("TiLeBoiThuong", e.target.value)}
               />
-              <p className="text-xs text-slate-500">
-                {compRatePreview !== null
-                  ? s.compensationPreview(
-                      formatCompensationRatePercent(compRatePreview)
-                    )
-                  : s.compensationRateHint}
-              </p>
+              {!form.ApDungBoiThuong ? (
+                <p className="text-xs text-amber-700">
+                  {s.compensationDisabledHint}
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  {compRatePreview !== null
+                    ? s.compensationPreview(
+                        formatCompensationRatePercent(compRatePreview)
+                      )
+                    : s.compensationRateHint}
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -466,6 +569,9 @@ export function ParametersPage() {
           </Button>
         </div>
       </form>
+
+      {/* Configurable Damage Percentage -> Compensation Table (`MUCHUHONG`) */}
+      <DamageLevelsSection compensationEnabled={form.ApDungBoiThuong} />
     </div>
   );
 }

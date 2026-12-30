@@ -108,9 +108,19 @@ export interface ReturnContextActiveLoan {
   price: number;
 }
 
+export interface ReturnDamageLevelOption {
+  id: number;
+  damage_rate: number;
+  compensation_rate: number;
+  description: string;
+}
+
 export interface ReturnPolicyParams {
   daily_fine_rate: number;
   compensation_rate: number;
+  apply_late_fine?: boolean;
+  apply_compensation?: boolean;
+  damage_levels?: ReturnDamageLevelOption[];
 }
 
 export interface ReturnContextResponse {
@@ -122,6 +132,7 @@ export interface ReturnContextResponse {
 export interface ReturnItemPayload {
   copy_id: number;
   return_condition: ReturnCondition;
+  damage_rate?: number | null;
 }
 
 export interface ReturnCreatePayload {
@@ -139,6 +150,8 @@ export interface ReturnSlipItem {
   borrow_days: number;
   late_days: number;
   return_condition: ReturnCondition;
+  applied_damage_rate?: number | null;
+  applied_comp_rate?: number | null;
   late_fine: number;
   compensation_amount: number;
   loss_record_id: number | null;
@@ -178,6 +191,7 @@ export interface LossRecordResponse {
   title: string;
   return_date: string;
   book_condition: LossBookCondition;
+  applied_damage_rate?: number | null;
   reader_full_name: string;
   applied_price: number;
   applied_comp_rate: number;

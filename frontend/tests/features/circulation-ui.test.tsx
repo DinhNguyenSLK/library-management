@@ -1453,4 +1453,98 @@ describe("Phase 5 Circulation, Loss Handling & Fine Collection screens (MH13–M
       expect(circulationApi.deleteBorrowSlipApi).toHaveBeenCalledWith(80);
     });
   });
+
+  it("MH14 applies disabled late-fine toggle and custom damage tier rate when returning a damaged copy", async () => {
+    vi.mocked(circulationApi.getReturnContextApi).mockResolvedValue({
+      reader: { id: 9, full_name: "Phạm Thị Hư Hỏng", total_debt: 0 },
+      active_loans: [
+        {
+          borrow_detail_id: 701,
+          copy_id: 88,
+          title: "Kỹ Thuật Phần Mềm",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+          price: 100000,
+        },
+      ],
+      params: {
+        daily_fine_rate: 1000,
+        compensation_rate: 1,
+        apply_late_fine: false,
+        apply_compensation: true,
+        damage_levels: [
+          {
+            id: 1,
+            damage_rate: 25,
+            compensation_rate: 0.3,
+            description: "Hư hỏng nhẹ",
+          },
+          {
+            id: 2,
+            damage_rate: 50,
+            compensation_rate: 0.5,
+            description: "Hư hỏng trung bình",
+          },
+        ],
+      },
+    });
+    vi.mocked(circulationApi.createReturnSlipApi).mockResolvedValue({
+      return_slip_id: 120,
+      reader_id: 9,
+      full_name: "Phạm Thị Hư Hỏng",
+      return_date: todayIso,
+      applied_fine_rate: 0,
+      period_fine_total: 50000,
+      new_total_debt: 50000,
+      items: [
+        {
+          borrow_detail_id: 701,
+          copy_id: 88,
+          title: "Kỹ Thuật Phần Mềm",
+          borrow_date: borrowPastIso,
+          due_date: duePastIso,
+          borrow_days: 10,
+          late_days: 6,
+          return_condition: "Hư hỏng",
+          applied_damage_rate: 50,
+          applied_comp_rate: 0.5,
+          late_fine: 0,
+          compensation_amount: 50000,
+          loss_record_id: 41,
+        },
+      ],
+    });
+
+    renderAt("/circulation/returns/new?readerId=9");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("chkChonTra-88")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("chkChonTra-88"));
+    fireEvent.change(screen.getByTestId("cboTinhTrangTra-88"), {
+      target: { value: "Hư hỏng" },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cboMucHuHong-88")).toBeInTheDocument();
+    });
+    // Default tier 25% -> 30.000đ (late fine is 0 because apply_late_fine=false).
+    expect(screen.getByTestId("lblTienPhatKyNay")).toHaveTextContent("30.000 đồng");
+
+    // Switch to 50% tier -> 50.000đ and submit with damage_rate=50.
+    fireEvent.change(screen.getByTestId("cboMucHuHong-88"), {
+      target: { value: "50" },
+    });
+    expect(screen.getByTestId("lblTienPhatKyNay")).toHaveTextContent("50.000 đồng");
+
+    fireEvent.click(screen.getByTestId("butLapPhieuTra"));
+    await waitFor(() => {
+      expect(circulationApi.createReturnSlipApi).toHaveBeenCalledWith({
+        reader_id: 9,
+        return_date: todayIso,
+        items: [{ copy_id: 88, return_condition: "Hư hỏng", damage_rate: 50 }],
+      });
+    });
+  });
 });

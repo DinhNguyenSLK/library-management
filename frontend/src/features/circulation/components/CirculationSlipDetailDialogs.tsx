@@ -387,7 +387,13 @@ export function ReturnSlipDetailDialog({
                               : "danger"
                           }
                         >
-                          {item.return_condition}
+                          {item.applied_damage_rate !== null &&
+                          item.applied_damage_rate !== undefined
+                            ? c.conditionWithDamageRate(
+                                item.return_condition,
+                                item.applied_damage_rate
+                              )
+                            : item.return_condition}
                         </Badge>
                       </TableCell>
                       <TableCell className="px-2.5 py-2.5 text-right text-xs tabular-nums whitespace-nowrap text-slate-800">

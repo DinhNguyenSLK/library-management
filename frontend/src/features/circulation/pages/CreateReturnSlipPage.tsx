@@ -210,16 +210,38 @@ export function CreateReturnSlipPage() {
 
   const activeParams = useMemo(() => {
     if (context) {
-      return context.params;
+      return {
+        daily_fine_rate: context.params.daily_fine_rate,
+        compensation_rate: context.params.compensation_rate,
+        apply_late_fine: context.params.apply_late_fine ?? true,
+        apply_compensation: context.params.apply_compensation ?? true,
+        damage_levels: context.params.damage_levels ?? [],
+      };
     }
     if (settings) {
       return {
         daily_fine_rate: settings.MucPhatMoiNgay,
         compensation_rate: settings.TiLeBoiThuong,
+        apply_late_fine: settings.ApDungPhatTraTre ?? true,
+        apply_compensation: settings.ApDungBoiThuong ?? true,
+        damage_levels: [],
       };
     }
     return null;
   }, [context, settings]);
+
+  const damageLevels = useMemo(
+    () => activeParams?.damage_levels ?? [],
+    [activeParams?.damage_levels]
+  );
+
+  const damageCompMap = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const lvl of damageLevels) {
+      map.set(lvl.damage_rate, lvl.compensation_rate);
+    }
+    return map;
+  }, [damageLevels]);
 
   const settingsError = settingsQuery.isError
     ? settingsQuery.error instanceof ApiError
@@ -293,8 +315,11 @@ export function CreateReturnSlipPage() {
       return map;
     }
 
-    const dailyFineRate = activeParams?.daily_fine_rate ?? 0;
-    const compRate = activeParams?.compensation_rate ?? 0;
+    const effectiveDailyFineRate = activeParams?.apply_late_fine
+      ? activeParams.daily_fine_rate
+      : 0;
+    const applyComp = activeParams?.apply_compensation ?? true;
+    const defaultCompRate = applyComp ? (activeParams?.compensation_rate ?? 0) : 0;
 
     for (const loan of activeLoans) {
       const selection = rowSelections[loan.copy_id];
@@ -312,11 +337,29 @@ export function CreateReturnSlipPage() {
       const borrowDays = diffDaysIso(loan.borrow_date, parsedReturnIso);
       const rawLateDays = diffDaysIso(loan.due_date, parsedReturnIso);
       const lateDays = rawLateDays !== null ? Math.max(0, rawLateDays) : 0;
-      const lateFine = lateDays * dailyFineRate;
+      const lateFine = lateDays * effectiveDailyFineRate;
       const isLossOrDamaged =
         selection.condition === cond.lost || selection.condition === cond.damaged;
+
+      let lineCompRate = 0;
+      if (selection.condition === cond.lost) {
+        lineCompRate = defaultCompRate;
+      } else if (selection.condition === cond.damaged) {
+        if (!applyComp) {
+          lineCompRate = 0;
+        } else if (
+          selection.damageRate !== undefined &&
+          selection.damageRate !== null &&
+          damageCompMap.has(selection.damageRate)
+        ) {
+          lineCompRate = damageCompMap.get(selection.damageRate)!;
+        } else {
+          lineCompRate = defaultCompRate;
+        }
+      }
+
       const compensationAmount = isLossOrDamaged
-        ? calculateCompensationVnd(loan.price, compRate)
+        ? calculateCompensationVnd(loan.price, lineCompRate)
         : 0;
 
       map.set(loan.copy_id, {
@@ -333,6 +376,7 @@ export function CreateReturnSlipPage() {
     activeParams,
     cond.damaged,
     cond.lost,
+    damageCompMap,
     parsedReturnIso,
     returnDateError,
     rowSelections,
@@ -575,16 +619,39 @@ export function CreateReturnSlipPage() {
     if (!current?.checked) {
       return;
     }
+    const nextDamageRate =
+      nextCondition === cond.damaged
+        ? current.damageRate ??
+          (damageLevels.length > 0 ? damageLevels[0].damage_rate : null)
+        : null;
     const nextSelections: Record<number, ReturnRowSelection> = {
       ...rowSelections,
       [copyId]: {
         checked: true,
         condition: nextCondition,
+        damageRate: nextDamageRate,
       },
     };
     setRowSelections(nextSelections);
     const errMsg = validateDateAgainstSelections(returnDateText, nextSelections);
     setFeedback(errMsg ? { type: "error", message: errMsg } : null);
+  }
+
+  function handleDamageRateChange(copyId: number, damageRate: number) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    const current = rowSelections[copyId];
+    if (!current?.checked || current.condition !== cond.damaged) {
+      return;
+    }
+    setRowSelections((prev) => ({
+      ...prev,
+      [copyId]: {
+        ...current,
+        damageRate,
+      },
+    }));
   }
 
   function handleOpenBM9(copyId: number) {
@@ -628,11 +695,19 @@ export function CreateReturnSlipPage() {
       const created = await createReturnSlipApi({
         reader_id: context.reader.id,
         return_date: parsedReturnIso,
-        items: checkedLoans.map((loan) => ({
-          copy_id: loan.copy_id,
-          return_condition:
-            rowSelections[loan.copy_id]?.condition ?? cond.normal,
-        })),
+        items: checkedLoans.map((loan) => {
+          const sel = rowSelections[loan.copy_id];
+          const condition = sel?.condition ?? cond.normal;
+          const damageRate =
+            condition === cond.damaged &&
+            sel?.damageRate !== undefined &&
+            sel?.damageRate !== null
+              ? sel.damageRate
+              : undefined;
+          return damageRate !== undefined
+            ? { copy_id: loan.copy_id, return_condition: condition, damage_rate: damageRate }
+            : { copy_id: loan.copy_id, return_condition: condition };
+        }),
       });
 
       setSavedSlip(created);
@@ -722,10 +797,30 @@ export function CreateReturnSlipPage() {
 
         {activeParams ? (
           <Alert variant="info">
-            {c.returnPolicyHint(
-              formatCurrencyVND(activeParams.daily_fine_rate),
-              formatCompensationRatePercent(activeParams.compensation_rate)
-            )}
+            <div className="space-y-1">
+              <div>
+                {c.returnPolicyHint(
+                  formatCurrencyVND(
+                    activeParams.apply_late_fine ? activeParams.daily_fine_rate : 0
+                  ),
+                  formatCompensationRatePercent(
+                    activeParams.apply_compensation
+                      ? activeParams.compensation_rate
+                      : 0
+                  )
+                )}
+              </div>
+              {!activeParams.apply_late_fine || !activeParams.apply_compensation ? (
+                <div className="flex flex-wrap gap-2 text-xs font-medium text-amber-800">
+                  {!activeParams.apply_late_fine ? (
+                    <span>• {c.returnPolicyDisabledLateFine}</span>
+                  ) : null}
+                  {!activeParams.apply_compensation ? (
+                    <span>• {c.returnPolicyDisabledCompensation}</span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </Alert>
         ) : null}
 
@@ -1075,34 +1170,67 @@ export function CreateReturnSlipPage() {
                         <TableCell className="px-2 py-3 text-right text-sm tabular-nums whitespace-nowrap">
                           {metrics.borrowDays !== null ? metrics.borrowDays : "—"}
                         </TableCell>
-                        <TableCell className="min-w-[136px] px-2.5 py-3">
-                          <Select
-                            id={`cboTinhTrangTra-${loan.copy_id}`}
-                            data-testid={`cboTinhTrangTra-${loan.copy_id}`}
-                            className="h-8 min-w-[126px] pl-2.5 pr-8 text-xs"
-                            disabled={!sel.checked || isLocked || isSubmitting}
-                            title={
-                              !canHandleLostDamaged ? c.yc9RequiredTooltip : undefined
-                            }
-                            value={sel.condition}
-                            onChange={(e) =>
-                              handleConditionChange(
-                                loan.copy_id,
-                                e.target.value as ReturnCondition
-                              )
-                            }
-                          >
-                            <option value={cond.normal}>{cond.normal}</option>
-                            <option value={cond.lost} disabled={!canHandleLostDamaged}>
-                              {cond.lost}
-                            </option>
-                            <option
-                              value={cond.damaged}
-                              disabled={!canHandleLostDamaged}
+                        <TableCell className="min-w-[152px] px-2.5 py-3">
+                          <div className="space-y-1.5">
+                            <Select
+                              id={`cboTinhTrangTra-${loan.copy_id}`}
+                              data-testid={`cboTinhTrangTra-${loan.copy_id}`}
+                              className="h-8 min-w-[136px] pl-2.5 pr-8 text-xs"
+                              disabled={!sel.checked || isLocked || isSubmitting}
+                              title={
+                                !canHandleLostDamaged ? c.yc9RequiredTooltip : undefined
+                              }
+                              value={sel.condition}
+                              onChange={(e) =>
+                                handleConditionChange(
+                                  loan.copy_id,
+                                  e.target.value as ReturnCondition
+                                )
+                              }
                             >
-                              {cond.damaged}
-                            </option>
-                          </Select>
+                              <option value={cond.normal}>{cond.normal}</option>
+                              <option value={cond.lost} disabled={!canHandleLostDamaged}>
+                                {cond.lost}
+                              </option>
+                              <option
+                                value={cond.damaged}
+                                disabled={!canHandleLostDamaged}
+                              >
+                                {cond.damaged}
+                              </option>
+                            </Select>
+                            {sel.checked &&
+                            sel.condition === cond.damaged &&
+                            damageLevels.length > 0 ? (
+                              <Select
+                                id={`cboMucHuHong-${loan.copy_id}`}
+                                data-testid={`cboMucHuHong-${loan.copy_id}`}
+                                aria-label={`${c.damageLevelSelectLabel} ${loan.copy_id}`}
+                                className="h-7 min-w-[136px] border-amber-200/90 bg-amber-50/50 pl-2 pr-7 text-[11px] font-medium text-amber-900"
+                                disabled={isLocked || isSubmitting}
+                                value={String(
+                                  sel.damageRate ?? damageLevels[0].damage_rate
+                                )}
+                                onChange={(e) =>
+                                  handleDamageRateChange(
+                                    loan.copy_id,
+                                    Number(e.target.value)
+                                  )
+                                }
+                              >
+                                {damageLevels.map((lvl) => (
+                                  <option key={lvl.id} value={String(lvl.damage_rate)}>
+                                    {c.damageLevelShortOption(
+                                      lvl.damage_rate,
+                                      formatCompensationRatePercent(
+                                        lvl.compensation_rate
+                                      )
+                                    )}
+                                  </option>
+                                ))}
+                              </Select>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell className="px-2 py-3 text-right text-xs font-medium tabular-nums whitespace-nowrap text-slate-800">
                           {formatCurrencyVND(metrics.lateFine)}

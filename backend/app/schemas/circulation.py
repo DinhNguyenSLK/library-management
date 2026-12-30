@@ -139,11 +139,23 @@ class ReturnContextActiveLoan(BaseModel):
     price: int
 
 
+class ReturnDamageLevelOption(BaseModel):
+    """Single configurable damage tier available when returning a damaged copy on MH14."""
+
+    id: int
+    damage_rate: int
+    compensation_rate: float
+    description: str
+
+
 class ReturnPolicyParams(BaseModel):
-    """Live "QĐ7" & "QĐ9" parameters loaded from `THAMSO`."""
+    """Live "QĐ7" & "QĐ9" parameters, policy toggles, and damage tiers loaded from DB."""
 
     daily_fine_rate: int
     compensation_rate: float
+    apply_late_fine: bool = True
+    apply_compensation: bool = True
+    damage_levels: list[ReturnDamageLevelOption] = []
 
 
 class ReturnContextResponse(BaseModel):
@@ -159,6 +171,7 @@ class ReturnItemRequest(BaseModel):
 
     copy_id: StrictJsonInt
     return_condition: NfcText
+    damage_rate: StrictJsonInt | None = None
 
 
 class ReturnCreateRequest(BaseModel):
@@ -180,6 +193,8 @@ class ReturnSlipItemResponse(BaseModel):
     borrow_days: int
     late_days: int
     return_condition: str
+    applied_damage_rate: int | None = None
+    applied_comp_rate: float | None = None
     late_fine: int
     compensation_amount: int
     loss_record_id: int | None
@@ -228,6 +243,7 @@ class LossRecordResponse(BaseModel):
     title: str
     return_date: date
     book_condition: str
+    applied_damage_rate: int | None = None
     reader_full_name: str
     applied_price: int
     applied_comp_rate: float

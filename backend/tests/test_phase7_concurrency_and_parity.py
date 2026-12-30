@@ -803,6 +803,8 @@ async def test_full_e2e_13_formulas_immutability_live_rbac_and_excel_parity(
             "SoNgayMuonToiDa": 4,
             "MucPhatMoiNgay": 1000,
             "TiLeBoiThuong": 1.0,
+            "ApDungPhatTraTre": True,
+            "ApDungBoiThuong": True,
         }
         assert len((await admin_cli.get("/api/v1/catalogs/reader-types")).json()["items"]) == 2
         assert len((await admin_cli.get("/api/v1/catalogs/genres")).json()["items"]) == 3

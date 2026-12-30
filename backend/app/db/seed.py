@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.constants import (
+    DEFAULT_DAMAGE_LEVELS,
     DEFAULT_GENRES,
     DEFAULT_PARAMETERS,
     DEFAULT_READER_TYPES,
@@ -24,6 +25,7 @@ from app.core.text_utils import contains_disallowed_control_chars, normalize_nfc
 from app.db.session import AsyncSessionLocal, engine
 from app.models import (
     Author,
+    DamageLevel,
     Genre,
     GroupPermission,
     ReaderType,
@@ -186,7 +188,7 @@ async def seed_database(session: AsyncSession) -> None:
     if not admin_full_name or len(admin_full_name) > MAX_FULL_NAME_LENGTH:
         raise ValueError("DEFAULT_ADMIN_FULL_NAME must be between 1 and 100 characters.")
 
-    # 1. THAMSO (exact 8 regulation parameters — Table 4.23)
+    # 1. THAMSO (regulation parameters + policy toggles)
     await session.execute(
         pg_insert(SystemParameter)
         .values(
@@ -194,6 +196,23 @@ async def seed_database(session: AsyncSession) -> None:
         )
         .on_conflict_do_nothing(index_elements=["tenthamso"])
     )
+
+    # 1b. MUCHUHONG (default damage percentage -> compensation tiers when table is empty)
+    if await session.scalar(select(DamageLevel.id).limit(1)) is None:
+        await session.execute(
+            pg_insert(DamageLevel)
+            .values(
+                [
+                    {
+                        "tilehuhong": damage_rate,
+                        "tileboithuong": comp_rate,
+                        "mota": desc,
+                    }
+                    for damage_rate, comp_rate, desc in DEFAULT_DAMAGE_LEVELS
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=["tilehuhong"])
+        )
 
     # 2. LOAIDOCGIA ("X", "Y" — "QĐ1")
     await session.execute(

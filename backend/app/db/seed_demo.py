@@ -81,6 +81,7 @@ ALL_21_TABLES: tuple[str, ...] = (
     "phieutra",
     "phieuthu",
     "phieuxuly",
+    "muchuhong",
     "thamso",
     "nhomnguoidung",
     "chucnang",

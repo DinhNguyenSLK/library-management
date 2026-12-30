@@ -1,6 +1,7 @@
 """Re-export all 21 Chapter 4 ORM models for Alembic metadata discovery."""
 
 from app.models.admin import (
+    DamageLevel,
     GroupPermission,
     SystemFunction,
     SystemParameter,
@@ -37,6 +38,7 @@ __all__ = [
     "BorrowDetail",
     "BorrowSlip",
     "CardRenewalSlip",
+    "DamageLevel",
     "FineReceipt",
     "Genre",
     "GroupPermission",

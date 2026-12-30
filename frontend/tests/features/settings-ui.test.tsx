@@ -15,6 +15,10 @@ vi.mock("@/features/settings/api/settings-api", async (importOriginal) => {
     ...actual,
     getSettingsApi: vi.fn(),
     updateSettingsApi: vi.fn(),
+    listDamageLevelsApi: vi.fn(),
+    createDamageLevelApi: vi.fn(),
+    updateDamageLevelApi: vi.fn(),
+    deleteDamageLevelApi: vi.fn(),
     listCatalogApi: vi.fn(),
     getCatalogItemApi: vi.fn(),
     createCatalogItemApi: vi.fn(),
@@ -50,6 +54,7 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(authApi.getMeApi).mockResolvedValue(ADMIN_USER);
+    vi.mocked(settingsApi.listDamageLevelsApi).mockResolvedValue({ items: [] });
   });
 
   it("MH19 loads 8 parameters, enforces bounds/no-change, and submits only modified fields", async () => {
@@ -455,6 +460,90 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
         "Xóa tác giả thành công"
       );
+    });
+  });
+
+  it("MH19 supports independent fine/compensation toggles and custom damage tier CRUD", async () => {
+    const initial: settingsApi.SystemSettings = {
+      TuoiToiThieu: 18,
+      TuoiToiDa: 55,
+      ThoiHanThe: 6,
+      KhoangCachNamXuatBanToiDa: 8,
+      SoSachMuonToiDa: 5,
+      SoNgayMuonToiDa: 4,
+      MucPhatMoiNgay: 1000,
+      TiLeBoiThuong: 1,
+      ApDungPhatTraTre: true,
+      ApDungBoiThuong: true,
+    };
+    vi.mocked(settingsApi.getSettingsApi).mockResolvedValue(initial);
+    vi.mocked(settingsApi.updateSettingsApi).mockResolvedValue({
+      changed: true,
+      message: "Cập nhật quy định thành công",
+      settings: { ...initial, ApDungPhatTraTre: false },
+    });
+    vi.mocked(settingsApi.listDamageLevelsApi).mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          damage_rate: 25,
+          compensation_rate: 0.3,
+          description: "Hư hỏng nhẹ",
+        },
+      ],
+    });
+    vi.mocked(settingsApi.createDamageLevelApi).mockResolvedValue({
+      id: 2,
+      damage_rate: 40,
+      compensation_rate: 0.5,
+      description: "Rách bìa",
+    });
+    vi.mocked(settingsApi.deleteDamageLevelApi).mockResolvedValue({
+      message: "Xóa mức hư hỏng thành công",
+    });
+
+    renderAt("/settings/parameters");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("chkApDungPhatTraTre")).toBeChecked();
+      expect(screen.getByTestId("tblMucHuHong")).toHaveTextContent("25%");
+    });
+
+    // Toggle off late fine -> disables MucPhatMoiNgay input and submits diff.
+    fireEvent.click(screen.getByTestId("chkApDungPhatTraTre"));
+    expect(screen.getByTestId("numMucPhatMoiNgay")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("butLuuThamSo"));
+
+    await waitFor(() => {
+      expect(settingsApi.updateSettingsApi).toHaveBeenCalledWith({
+        ApDungPhatTraTre: false,
+      });
+    });
+
+    // Add a custom damage tier (40% -> 50%).
+    fireEvent.change(screen.getByTestId("txtTiLeHuHongMoi"), {
+      target: { value: "40" },
+    });
+    fireEvent.change(screen.getByTestId("txtTiLeBoiThuongMoi"), {
+      target: { value: "50" },
+    });
+    fireEvent.change(screen.getByTestId("txtMoTaHuHongMoi"), {
+      target: { value: "Rách bìa" },
+    });
+    fireEvent.click(screen.getByTestId("butThemMucHuHong"));
+
+    await waitFor(() => {
+      expect(settingsApi.createDamageLevelApi).toHaveBeenCalledWith({
+        damage_rate: 40,
+        compensation_rate: 0.5,
+        description: "Rách bìa",
+      });
+    });
+
+    // Delete existing tier #1.
+    fireEvent.click(screen.getByTestId("butXoaMucHuHong-1"));
+    await waitFor(() => {
+      expect(settingsApi.deleteDamageLevelApi).toHaveBeenCalledWith(1);
     });
   });
 });

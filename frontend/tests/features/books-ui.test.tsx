@@ -23,6 +23,8 @@ vi.mock("@/features/books/api/books-api", async (importOriginal) => {
   return {
     ...actual,
     searchBookCopiesApi: vi.fn(),
+    listBookEditionsApi: vi.fn(),
+    updateBookEditionApi: vi.fn(),
     getBookCopyDetailApi: vi.fn(),
     retireBookCopyApi: vi.fn(),
     listBookTitlesApi: vi.fn(),
@@ -1198,6 +1200,121 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
 
     await waitFor(() => {
       expect(booksApi.deleteBookReceiptApi).toHaveBeenCalledWith(21);
+    });
+  });
+
+  it("MH09 switches to Edition Stock Inventory tab, edits edition metadata, and drills into edition copies", async () => {
+    vi.mocked(booksApi.searchBookCopiesApi).mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          copy_id: 501,
+          title: "Thiết Kế Hệ Thống",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Khoa Học",
+          publish_year: 2025,
+          price: 80000,
+          receipt_date: "2026-01-10",
+          status: "Có thể mượn",
+        },
+      ],
+    });
+    vi.mocked(booksApi.listBookEditionsApi).mockResolvedValue({
+      total_editions: 2,
+      total_copies: 4,
+      total_available: 1,
+      total_borrowed: 2,
+      total_retired: 1,
+      items: [
+        {
+          edition_id: 11,
+          book_title_id: 5,
+          title: "Thiết Kế Hệ Thống",
+          genre_name: "A",
+          authors: ["Hồ Thanh Phong"],
+          publisher: "NXB Khoa Học",
+          publish_year: 2025,
+          price: 80000,
+          total_copies: 3,
+          available_copies: 1,
+          borrowed_copies: 2,
+          retired_copies: 0,
+          earliest_receipt_date: "2026-01-10",
+        },
+        {
+          edition_id: 12,
+          book_title_id: 6,
+          title: "Sách Hết Tồn",
+          genre_name: "B",
+          authors: ["Nam Cao"],
+          publisher: "NXB Văn Học",
+          publish_year: 2024,
+          price: 60000,
+          total_copies: 1,
+          available_copies: 0,
+          borrowed_copies: 0,
+          retired_copies: 1,
+          earliest_receipt_date: "2026-01-12",
+        },
+      ],
+    });
+    vi.mocked(booksApi.updateBookEditionApi).mockResolvedValue({
+      edition_id: 11,
+      book_title_id: 5,
+      title: "Thiết Kế Hệ Thống",
+      genre_name: "A",
+      authors: ["Hồ Thanh Phong"],
+      publisher: "NXB ĐHQG TP.HCM",
+      publish_year: 2025,
+      price: 85000,
+      total_copies: 3,
+      available_copies: 1,
+      borrowed_copies: 2,
+      retired_copies: 0,
+      earliest_receipt_date: "2026-01-10",
+    });
+
+    renderAt("/books");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tabTonKhoAnBan")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("tabTonKhoAnBan"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("tblTonKhoAnBan")).toHaveTextContent("Thiết Kế Hệ Thống");
+      expect(screen.getByTestId("lblKpiTonSan")).toHaveTextContent("1");
+      expect(screen.getByTestId("rowAnBan-12")).toHaveTextContent("Hết sách");
+    });
+
+    // Edit edition #11 metadata.
+    fireEvent.click(screen.getByTestId("butSuaAnBan-11"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgSuaAnBan")).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByTestId("txtSuaNhaXuatBan"), {
+      target: { value: "NXB ĐHQG TP.HCM" },
+    });
+    fireEvent.change(screen.getByTestId("txtSuaTriGia"), {
+      target: { value: "85000" },
+    });
+    fireEvent.click(screen.getByTestId("butLuuSuaAnBan"));
+
+    await waitFor(() => {
+      expect(booksApi.updateBookEditionApi).toHaveBeenCalledWith(11, {
+        publisher: "NXB ĐHQG TP.HCM",
+        publish_year: 2025,
+        price: 85000,
+      });
+    });
+
+    // Click "Xem cuốn" on edition #11 -> switches back to Copies tab filtered by edition_id=11.
+    fireEvent.click(screen.getByTestId("butXemCuonTheoAnBan-11"));
+    await waitFor(() => {
+      expect(screen.getByTestId("barLocTheoAnBan")).toHaveTextContent("#11");
+      expect(booksApi.searchBookCopiesApi).toHaveBeenCalledWith({ edition_id: 11 });
     });
   });
 });
