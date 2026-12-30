@@ -475,3 +475,37 @@ async def test_policy_toggles_and_damage_levels_end_to_end_on_return(
     # LOST copy always transitions to `"Ngừng lưu hành"`.
     db_c2 = await db_session.get(BookCopy, c2)
     assert db_c2 is not None and db_c2.status == BookCopyStatus.RETIRED.value
+
+
+async def test_unhandled_500_includes_cors_headers_for_allowed_origin() -> None:
+    """Verify 500 responses include CORS headers so browsers do not mask them as network errors."""
+    from httpx import ASGITransport
+
+    from app.core.config import get_settings
+    from app.main import create_app
+
+    test_app = create_app()
+
+    @test_app.get("/_test_unhandled_500")
+    async def _boom() -> None:
+        raise RuntimeError("simulated database failure")
+
+    allowed_origin = get_settings().cors_origin_list[0]
+    transport = ASGITransport(app=test_app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as raw_client:
+        allowed_res = await raw_client.get(
+            "/_test_unhandled_500",
+            headers={"Origin": allowed_origin},
+        )
+        assert allowed_res.status_code == 500
+        assert allowed_res.json()["code"] == "INTERNAL_SERVER_ERROR"
+        assert allowed_res.headers.get("access-control-allow-origin") == allowed_origin
+        assert allowed_res.headers.get("access-control-allow-credentials") == "true"
+        assert "Origin" in (allowed_res.headers.get("vary") or "")
+
+        disallowed_res = await raw_client.get(
+            "/_test_unhandled_500",
+            headers={"Origin": "https://evil.example.com"},
+        )
+        assert disallowed_res.status_code == 500
+        assert disallowed_res.headers.get("access-control-allow-origin") is None

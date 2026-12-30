@@ -90,6 +90,18 @@ export function DamageLevelsSection({
     message: string;
   } | null>(null);
 
+  const effectiveBanner = banner
+    ? banner
+    : damageQuery.isError
+      ? {
+          variant: "error" as const,
+          message:
+            damageQuery.error instanceof ApiError
+              ? damageQuery.error.message
+              : UI_STRINGS.errors.unexpectedError,
+        }
+      : null;
+
   const items = damageQuery.data?.items ?? [];
 
   async function handleAdd() {
@@ -236,13 +248,13 @@ export function DamageLevelsSection({
       </CardHeader>
 
       <CardContent className="space-y-4 pt-4">
-        {banner ? (
+        {effectiveBanner ? (
           <Alert
             id="lblThongBaoMucHuHong"
             data-testid="lblThongBaoMucHuHong"
-            variant={banner.variant}
+            variant={effectiveBanner.variant}
           >
-            {banner.message}
+            {effectiveBanner.message}
           </Alert>
         ) : null}
 

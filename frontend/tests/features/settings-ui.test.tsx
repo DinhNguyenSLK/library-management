@@ -551,4 +551,34 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       expect(settingsApi.deleteDamageLevelApi).toHaveBeenCalledWith(1);
     });
   });
+
+  it("MH19 displays error banner when damage levels fail to load", async () => {
+    vi.mocked(settingsApi.getSettingsApi).mockResolvedValue({
+      TuoiToiThieu: 18,
+      TuoiToiDa: 55,
+      ThoiHanThe: 6,
+      KhoangCachNamXuatBanToiDa: 8,
+      SoSachMuonToiDa: 5,
+      SoNgayMuonToiDa: 4,
+      MucPhatMoiNgay: 1000,
+      TiLeBoiThuong: 1,
+      ApDungPhatTraTre: true,
+      ApDungBoiThuong: true,
+    });
+    vi.mocked(settingsApi.listDamageLevelsApi).mockRejectedValue(
+      new ApiError(
+        500,
+        "INTERNAL_SERVER_ERROR",
+        "Đã xảy ra lỗi hệ thống, vui lòng thử lại sau"
+      )
+    );
+
+    renderAt("/settings/parameters");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBaoMucHuHong")).toHaveTextContent(
+        "Đã xảy ra lỗi hệ thống, vui lòng thử lại sau"
+      );
+    });
+  });
 });

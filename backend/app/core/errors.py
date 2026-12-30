@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, IntegrityError
 
+from app.core.config import get_settings
 from app.core.constants import Messages
 from app.core.security import clear_auth_cookie
 from app.db.errors import (
@@ -161,7 +162,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             request.url.path,
             exc_info=exc,
         )
-        return JSONResponse(
+        response = JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
                 "code": "INTERNAL_SERVER_ERROR",
@@ -169,3 +170,12 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "details": {},
             },
         )
+        # Starlette's ServerErrorMiddleware wraps outside CORSMiddleware, so attach
+        # CORS headers here to prevent cross-origin 500 responses from masking as network errors.
+        origin = request.headers.get("origin")
+        allowed_origins = get_settings().cors_origin_list
+        if origin and (origin in allowed_origins or "*" in allowed_origins):
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Credentials"] = "true"
+            response.headers["Vary"] = "Origin"
+        return response
