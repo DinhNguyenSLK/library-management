@@ -355,6 +355,7 @@ export function RetireBookCopyPage() {
               type="button"
               variant="destructive"
               disabled={!canRetire || isSubmitting}
+              title={!canRetire && !isSubmitting ? warningAlert?.text : undefined}
               onClick={() => void handleConfirmRetire()}
             >
               <Ban className="h-4 w-4" aria-hidden="true" />

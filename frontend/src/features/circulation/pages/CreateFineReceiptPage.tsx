@@ -650,6 +650,11 @@ export function CreateFineReceiptPage() {
                 type="button"
                 variant="outline"
                 disabled={!savedReceipt}
+                title={
+                  !savedReceipt
+                    ? UI_STRINGS.common.disabledReasons.saveBeforePrint
+                    : undefined
+                }
                 onClick={handlePrintReceipt}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -660,6 +665,17 @@ export function CreateFineReceiptPage() {
                 data-testid="butLapPhieuThu"
                 type="button"
                 disabled={!canSubmitFine}
+                title={
+                  canSubmitFine || isSubmitting
+                    ? undefined
+                    : isLocked
+                      ? UI_STRINGS.common.disabledReasons.alreadySavedRefresh
+                      : context === null
+                        ? UI_STRINGS.common.disabledReasons.fineNeedsReader
+                        : context.total_debt <= 0
+                          ? UI_STRINGS.common.disabledReasons.fineNoDebt
+                          : UI_STRINGS.common.disabledReasons.fineAmountRequired
+                }
                 onClick={() => void handleSubmitFine()}
               >
                 <Save className="h-4 w-4" aria-hidden="true" />

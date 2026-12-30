@@ -245,6 +245,15 @@ export function DeleteAccountPage() {
               type="button"
               variant="destructive"
               disabled={!canDelete || isDeleting}
+              title={
+                !canDelete && !isDeleting && detail
+                  ? detail.is_self
+                    ? s.deleteBlockedSelf
+                    : detail.is_last_admin
+                      ? s.deleteBlockedLastAdmin
+                      : undefined
+                  : undefined
+              }
               onClick={() => void handleConfirmDelete()}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />

@@ -1113,6 +1113,11 @@ export function CreateBookReceiptPage() {
                 type="button"
                 variant="outline"
                 disabled={!savedReceipt}
+                title={
+                  !savedReceipt
+                    ? UI_STRINGS.common.disabledReasons.saveBeforePrint
+                    : undefined
+                }
                 onClick={handlePrintReceipt}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -1123,6 +1128,23 @@ export function CreateBookReceiptPage() {
                 data-testid="butLuuPhieuNhap"
                 type="button"
                 disabled={!canSaveReceipt}
+                title={
+                  canSaveReceipt || isSubmitting
+                    ? undefined
+                    : isLocked
+                      ? UI_STRINGS.common.disabledReasons.alreadySavedRefresh
+                      : loadError
+                        ? loadError
+                        : maxPublishYearGap === null
+                          ? UI_STRINGS.common.disabledReasons.loadingMetadata
+                          : receiptDateError
+                            ? receiptDateError
+                            : lines.length === 0
+                              ? UI_STRINGS.common.disabledReasons.receiptNeedsLines
+                              : hasViolatingRows
+                                ? UI_STRINGS.common.disabledReasons.receiptHasViolations
+                                : undefined
+                }
                 onClick={() => void handleSaveReceipt()}
               >
                 <Save className="h-4 w-4" aria-hidden="true" />

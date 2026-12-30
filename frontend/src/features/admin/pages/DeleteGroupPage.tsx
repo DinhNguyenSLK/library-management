@@ -252,6 +252,15 @@ export function DeleteGroupPage() {
               type="button"
               variant="destructive"
               disabled={!canDelete || isDeleting}
+              title={
+                !canDelete && !isDeleting && detail
+                  ? detail.is_admin_group
+                    ? s.deleteBlockedAdmin
+                    : detail.account_count > 0
+                      ? s.deleteBlockedInUse
+                      : undefined
+                  : undefined
+              }
               onClick={() => void handleConfirmDelete()}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />

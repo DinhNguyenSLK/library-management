@@ -841,6 +841,7 @@ export function RenewReaderCardPage() {
                 type="button"
                 variant="outline"
                 disabled={!savedSlip}
+                title={!savedSlip ? r.printRenewalBeforeSaveTooltip : undefined}
                 onClick={handlePrintSlip}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -871,6 +872,19 @@ export function RenewReaderCardPage() {
                   settingsQuery.isLoading ||
                   Boolean(settingsError) ||
                   Boolean(renewalValidationError)
+                }
+                title={
+                  isSubmitting
+                    ? undefined
+                    : isLocked
+                      ? r.renewalAlreadySavedTooltip
+                      : settingsQuery.isLoading
+                        ? UI_STRINGS.common.disabledReasons.loadingMetadata
+                        : settingsError
+                          ? settingsError
+                          : !context
+                            ? r.errors.readerRequiredForRenewal
+                            : renewalValidationError ?? undefined
                 }
                 onClick={handleClickRenew}
               >
@@ -966,7 +980,8 @@ export function RenewReaderCardPage() {
                         ? r.deleteRenewalBlockedByBorrowTooltip(
                             item.max_borrow_date
                               ? formatDateVN(item.max_borrow_date)
-                              : ""
+                              : "",
+                            formatDateVN(item.old_expiry_date)
                           )
                         : undefined;
                     return (

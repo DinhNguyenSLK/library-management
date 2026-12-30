@@ -1277,6 +1277,11 @@ export function CreateBorrowSlipPage() {
                 type="button"
                 variant="outline"
                 disabled={!savedSlip}
+                title={
+                  !savedSlip
+                    ? UI_STRINGS.common.disabledReasons.saveBeforePrint
+                    : undefined
+                }
                 onClick={handlePrintSlip}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -1287,6 +1292,25 @@ export function CreateBorrowSlipPage() {
                 data-testid="butLapPhieuMuon"
                 type="button"
                 disabled={!canSubmitBorrow}
+                title={
+                  canSubmitBorrow || isSubmitting
+                    ? undefined
+                    : isLocked
+                      ? UI_STRINGS.common.disabledReasons.alreadySavedRefresh
+                      : settingsError
+                        ? settingsError
+                        : context === null
+                          ? UI_STRINGS.common.disabledReasons.borrowNeedsReader
+                          : borrowDateError
+                            ? borrowDateError
+                            : !readerEligibility.eligible && readerEligibility.reason
+                              ? readerEligibility.reason
+                              : rows.length === 0
+                                ? UI_STRINGS.common.disabledReasons.borrowNeedsCopies
+                                : rowViolations.size > 0
+                                  ? UI_STRINGS.common.disabledReasons.borrowHasRowViolations
+                                  : undefined
+                }
                 onClick={() => void handleSubmitBorrow()}
               >
                 <Save className="h-4 w-4" aria-hidden="true" />

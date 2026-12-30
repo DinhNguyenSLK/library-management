@@ -1502,15 +1502,34 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
 
     // Row 92 (latest, borrowed after old_expiry): edit enabled, cancel disabled with borrow tooltip.
     expect(screen.getByTestId("butSuaPhieuGiaHan-92")).not.toBeDisabled();
-    expect(screen.getByTestId("butXoaPhieuGiaHan-92")).toBeDisabled();
-    expect(screen.getByTestId("butXoaPhieuGiaHan-92")).toHaveAttribute(
-      "title",
-      expect.stringContaining("15/11/2026")
-    );
+    const cancelBtn92 = screen.getByTestId("butXoaPhieuGiaHan-92");
+    expect(cancelBtn92).toBeDisabled();
+    expect(cancelBtn92).toHaveAttribute("title", expect.stringContaining("15/11/2026"));
+    expect(cancelBtn92).toHaveAttribute("title", expect.stringContaining("01/06/2026"));
 
-    // Row 91 (superseded older slip): both edit and cancel disabled.
-    expect(screen.getByTestId("butSuaPhieuGiaHan-91")).toBeDisabled();
+    // Hovering the disabled cancel button shows the portal tooltip with both borrow & old expiry dates.
+    fireEvent.mouseEnter(cancelBtn92.parentElement!);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("15/11/2026");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("01/06/2026");
+    fireEvent.mouseLeave(cancelBtn92.parentElement!);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    // Row 91 (superseded older slip): both edit and cancel disabled with exact hover reasons.
+    const editBtn91 = screen.getByTestId("butSuaPhieuGiaHan-91");
+    expect(editBtn91).toBeDisabled();
     expect(screen.getByTestId("butXoaPhieuGiaHan-91")).toBeDisabled();
+    fireEvent.mouseEnter(editBtn91.parentElement!);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("phiếu gia hạn mới hơn");
+    fireEvent.mouseLeave(editBtn91.parentElement!);
+
+    // Main submit button before selecting a reader also displays exact reason on hover.
+    const renewSubmitBtn = screen.getByTestId("butGiaHan");
+    expect(renewSubmitBtn).toBeDisabled();
+    fireEvent.mouseEnter(renewSubmitBtn.parentElement!);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Vui lòng tìm và chọn một độc giả trước khi gia hạn"
+    );
+    fireEvent.mouseLeave(renewSubmitBtn.parentElement!);
 
     // Row 93 (latest, no borrow): both edit and cancel enabled.
     expect(screen.getByTestId("butSuaPhieuGiaHan-93")).not.toBeDisabled();

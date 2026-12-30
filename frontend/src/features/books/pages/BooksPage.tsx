@@ -616,6 +616,11 @@ export function BooksPage() {
                 type="button"
                 variant="outline"
                 disabled={copies.length === 0 || isQuerying || isExporting}
+                title={
+                  copies.length === 0 && !isQuerying
+                    ? UI_STRINGS.common.disabledReasons.noRowsToPrint
+                    : undefined
+                }
                 onClick={handlePrintList}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -627,6 +632,11 @@ export function BooksPage() {
                 type="button"
                 variant="outline"
                 disabled={copies.length === 0 || isQuerying || isExporting}
+                title={
+                  copies.length === 0 && !isQuerying
+                    ? UI_STRINGS.common.disabledReasons.noRowsToExport
+                    : undefined
+                }
                 onClick={() => void handleExportExcel()}
               >
                 <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />

@@ -1321,6 +1321,11 @@ export function CreateReturnSlipPage() {
                 type="button"
                 variant="outline"
                 disabled={!savedSlip}
+                title={
+                  !savedSlip
+                    ? UI_STRINGS.common.disabledReasons.saveBeforePrint
+                    : undefined
+                }
                 onClick={handlePrintSlip}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -1333,6 +1338,11 @@ export function CreateReturnSlipPage() {
                   type="button"
                   variant="secondary"
                   disabled={!canGoToFine}
+                  title={
+                    !canGoToFine
+                      ? UI_STRINGS.common.disabledReasons.goToFineNeedsDebt
+                      : undefined
+                  }
                   onClick={handleGoToFine}
                 >
                   <ReceiptText className="h-4 w-4" aria-hidden="true" />
@@ -1344,6 +1354,21 @@ export function CreateReturnSlipPage() {
                 data-testid="butLapPhieuTra"
                 type="button"
                 disabled={!canSubmitReturn}
+                title={
+                  canSubmitReturn || isSubmitting
+                    ? undefined
+                    : isLocked
+                      ? UI_STRINGS.common.disabledReasons.alreadySavedRefresh
+                      : settingsError
+                        ? settingsError
+                        : context === null
+                          ? UI_STRINGS.common.disabledReasons.returnNeedsReader
+                          : returnDateError
+                            ? returnDateError
+                            : checkedLoans.length === 0
+                              ? UI_STRINGS.common.disabledReasons.returnNeedsSelection
+                              : undefined
+                }
                 onClick={() => void handleSubmitReturn()}
               >
                 <Save className="h-4 w-4" aria-hidden="true" />

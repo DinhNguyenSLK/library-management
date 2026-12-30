@@ -371,6 +371,11 @@ export function ReadersPage() {
                 type="button"
                 variant="outline"
                 disabled={readers.length === 0 || isQuerying || isExporting}
+                title={
+                  readers.length === 0 && !isQuerying
+                    ? UI_STRINGS.common.disabledReasons.noRowsToPrint
+                    : undefined
+                }
                 onClick={handlePrintList}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -382,6 +387,11 @@ export function ReadersPage() {
                 type="button"
                 variant="outline"
                 disabled={readers.length === 0 || isQuerying || isExporting}
+                title={
+                  readers.length === 0 && !isQuerying
+                    ? UI_STRINGS.common.disabledReasons.noRowsToExport
+                    : undefined
+                }
                 onClick={() => void handleExportExcel()}
               >
                 <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />

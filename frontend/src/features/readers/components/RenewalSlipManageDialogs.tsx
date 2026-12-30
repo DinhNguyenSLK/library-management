@@ -478,6 +478,15 @@ export function EditRenewalSlipDialog({
             disabled={
               isLoading || isSaving || !detail || Boolean(loadError) || isEditLocked
             }
+            title={
+              isSaving || isLoading
+                ? undefined
+                : loadError
+                  ? loadError
+                  : isEditLocked
+                    ? r.editRenewalNotLatestTooltip
+                    : undefined
+            }
             onClick={() => void handleSave()}
           >
             <Save className="h-4 w-4" aria-hidden="true" />
@@ -617,6 +626,7 @@ export function DeleteRenewalSlipDialog({
             type="button"
             variant="destructive"
             disabled={isDeleting || isBlocked}
+            title={isBlocked ? (errorMsg ?? undefined) : undefined}
             onClick={() => void handleConfirmDelete()}
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />

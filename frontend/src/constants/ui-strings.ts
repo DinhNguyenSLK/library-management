@@ -235,6 +235,30 @@ export const UI_STRINGS = {
     printLibrarianSignatureLabel: "Thủ thư lập phiếu",
     printReaderSignatureLabel: "Độc giả",
     printSignatureHint: "(Ký, ghi rõ họ tên)",
+    disabledReasons: {
+      noRowsToPrint: "Chưa có dữ liệu trong danh sách để in.",
+      noRowsToExport: "Chưa có dữ liệu trong danh sách để xuất tệp Excel.",
+      saveBeforePrint: "Vui lòng lưu phiếu thành công trước khi in.",
+      alreadySavedRefresh:
+        "Phiếu đã được lưu thành công. Bấm Làm mới để lập phiếu khác.",
+      loadingMetadata: "Đang tải dữ liệu quy định từ hệ thống...",
+      titleAlreadyCreated:
+        "Đầu sách đã được lưu. Bấm Làm mới hoặc chỉnh sửa thông tin để thêm đầu sách khác.",
+      receiptNeedsLines: "Vui lòng thêm ít nhất một dòng ấn bản vào phiếu nhập.",
+      receiptHasViolations:
+        "Có dòng ấn bản vi phạm quy định năm xuất bản, vui lòng chỉnh sửa hoặc xóa trước khi lưu.",
+      borrowNeedsReader: "Vui lòng tìm và chọn một độc giả trước khi lập phiếu mượn.",
+      borrowNeedsCopies: "Vui lòng thêm ít nhất một cuốn sách vào danh sách mượn.",
+      borrowHasRowViolations:
+        "Có cuốn sách không hợp lệ theo ngày mượn đã chọn, vui lòng kiểm tra các dòng báo lỗi.",
+      returnNeedsReader: "Vui lòng tìm và chọn một độc giả trước khi nhận trả sách.",
+      returnNeedsSelection: "Vui lòng chọn ít nhất một cuốn sách cần trả.",
+      goToFineNeedsDebt:
+        "Chỉ chuyển sang thu phạt sau khi lưu phiếu trả và độc giả còn nợ > 0 đồng.",
+      fineNeedsReader: "Vui lòng tìm và chọn một độc giả trước khi thu tiền phạt.",
+      fineNoDebt: "Độc giả hiện không có nợ tiền phạt cần thu.",
+      fineAmountRequired: "Vui lòng nhập số tiền thu hợp lệ (> 0 và không vượt tổng nợ).",
+    },
   },
   readers: {
     // MH04 — Search Readers (BM3)
@@ -417,13 +441,21 @@ export const UI_STRINGS = {
       "Thông tin chi tiết phiếu gia hạn thẻ độc giả đã lưu.",
     reprintRenewalButton: "In lại phiếu gia hạn",
     editRenewalNotLatestTooltip:
-      "Chỉ có thể sửa phiếu gia hạn mới nhất của độc giả để bảo toàn chuỗi thời hạn thẻ.",
+      "Không thể sửa vì độc giả đã có phiếu gia hạn mới hơn (chỉ sửa được phiếu gia hạn mới nhất).",
     deleteRenewalNotLatestTooltip:
-      "Chỉ có thể hủy phiếu gia hạn mới nhất của độc giả để bảo toàn chuỗi thời hạn thẻ.",
-    deleteRenewalBlockedByBorrowTooltip: (maxBorrowVN: string) =>
-      maxBorrowVN
-        ? `Không thể hủy vì độc giả đã mượn sách vào ngày ${maxBorrowVN} (sau ngày hết hạn cũ).`
-        : "Không thể hủy vì độc giả đã phát sinh phiếu mượn sau ngày hết hạn cũ.",
+      "Không thể hủy vì độc giả đã có phiếu gia hạn mới hơn (chỉ hủy được phiếu gia hạn mới nhất).",
+    deleteRenewalBlockedByBorrowTooltip: (maxBorrowVN: string, oldExpiryVN?: string) =>
+      maxBorrowVN && oldExpiryVN
+        ? `Không thể hủy vì độc giả đã mượn sách vào ngày ${maxBorrowVN} (sau ngày hết hạn cũ ${oldExpiryVN}).`
+        : maxBorrowVN
+          ? `Không thể hủy vì độc giả đã mượn sách vào ngày ${maxBorrowVN} (sau ngày hết hạn cũ).`
+          : "Không thể hủy vì độc giả đã phát sinh phiếu mượn sau ngày hết hạn cũ.",
+    printCardBeforeSaveTooltip: "Vui lòng lập và lưu thẻ độc giả trước khi in.",
+    cardAlreadyCreatedTooltip:
+      "Thẻ độc giả đã được lập. Bấm Làm mới để lập thẻ cho độc giả khác.",
+    printRenewalBeforeSaveTooltip: "Vui lòng lưu phiếu gia hạn trước khi in.",
+    renewalAlreadySavedTooltip:
+      "Phiếu gia hạn đã được lưu. Bấm Làm mới để lập phiếu gia hạn khác.",
     editRenewalModalTitle: (id: number) => `Sửa phiếu gia hạn #${id}`,
     editRenewalModalDescription:
       "Cập nhật ngày gia hạn cho phiếu gia hạn mới nhất của độc giả. Ngày hết hạn mới sẽ được tính lại theo quy định hiện hành khi ngày gia hạn thay đổi.",

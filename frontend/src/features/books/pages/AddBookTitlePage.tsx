@@ -663,6 +663,15 @@ export function AddBookTitlePage() {
                 authorsQuery.isLoading ||
                 Boolean(initialLoadError)
               }
+              title={
+                isSaving
+                  ? undefined
+                  : createdTitleId !== null
+                    ? UI_STRINGS.common.disabledReasons.titleAlreadyCreated
+                    : genresQuery.isLoading || authorsQuery.isLoading
+                      ? UI_STRINGS.common.disabledReasons.loadingMetadata
+                      : initialLoadError ?? undefined
+              }
               onClick={() => void handleSaveTitle()}
             >
               <Save className="h-4 w-4" aria-hidden="true" />

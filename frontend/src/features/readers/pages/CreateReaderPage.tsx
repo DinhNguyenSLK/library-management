@@ -712,6 +712,7 @@ export function CreateReaderPage() {
                   type="button"
                   variant="outline"
                   disabled={!savedReader}
+                  title={!savedReader ? r.printCardBeforeSaveTooltip : undefined}
                   onClick={handlePrintCard}
                 >
                   <Printer className="h-4 w-4" aria-hidden="true" />
@@ -740,6 +741,15 @@ export function CreateReaderPage() {
                     isLocked ||
                     isMetadataLoading ||
                     Boolean(metadataError)
+                  }
+                  title={
+                    isSubmitting
+                      ? undefined
+                      : isLocked
+                        ? r.cardAlreadyCreatedTooltip
+                        : isMetadataLoading
+                          ? UI_STRINGS.common.disabledReasons.loadingMetadata
+                          : metadataError ?? undefined
                   }
                 >
                   <UserPlus className="h-4 w-4" aria-hidden="true" />

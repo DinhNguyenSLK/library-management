@@ -266,6 +266,7 @@ export function CatalogDeleteScreen({ config }: { config: CatalogDeleteScreenCon
               type="button"
               variant="destructive"
               disabled={!canDelete || isDeleting}
+              title={!canDelete && !isDeleting ? config.blockedMessage : undefined}
               onClick={() => void handleConfirmDelete()}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
