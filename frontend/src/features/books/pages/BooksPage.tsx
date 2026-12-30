@@ -15,6 +15,7 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -52,7 +53,10 @@ import {
   type BookStockStatusFilter,
 } from "@/features/books/api/books-api";
 import { BookCopyDetailDialog } from "@/features/books/components/BookCopyDetailDialog";
-import { EditBookEditionDialog } from "@/features/books/components/BookEditionManageDialog";
+import {
+  DeleteBookEditionDialog,
+  EditBookEditionDialog,
+} from "@/features/books/components/BookEditionManageDialog";
 import { BookListPrintBM5 } from "@/features/books/components/BookPrintTemplates";
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
 import { ApiError, triggerBrowserDownload } from "@/lib/api-client";
@@ -150,6 +154,8 @@ export function BooksPage() {
     null
   );
   const [editingEdition, setEditingEdition] =
+    useState<BookEditionInventoryItem | null>(null);
+  const [deletingEdition, setDeletingEdition] =
     useState<BookEditionInventoryItem | null>(null);
 
   // Active filters sent to `GET /api/v1/books/copies`.
@@ -1199,34 +1205,34 @@ export function BooksPage() {
                 <Table id="tblTonKhoAnBan" data-testid="tblTonKhoAnBan">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-10 px-2.5 text-center">
+                      <TableHead className="w-9 px-2 text-center">
                         {UI_STRINGS.common.stt}
                       </TableHead>
-                      <TableHead className="w-20 px-2.5">
+                      <TableHead className="w-16 px-2 whitespace-normal leading-tight">
                         {b.colEditionIdShort}
                       </TableHead>
-                      <TableHead className="min-w-[200px] px-3">
+                      <TableHead className="min-w-[165px] px-2.5">
                         {b.colBookTitle}
                       </TableHead>
-                      <TableHead className="w-36 px-2.5">
+                      <TableHead className="w-28 px-2 whitespace-normal leading-tight">
                         {b.colPubAndYear}
                       </TableHead>
-                      <TableHead className="w-28 px-2.5 text-right">
+                      <TableHead className="w-24 px-2 text-right whitespace-nowrap">
                         {b.colPrice}
                       </TableHead>
-                      <TableHead className="w-16 px-2 text-right">
+                      <TableHead className="w-12 px-1.5 text-right whitespace-normal leading-tight">
                         {b.colStockTotal}
                       </TableHead>
-                      <TableHead className="w-24 px-2 text-right">
+                      <TableHead className="w-16 px-1.5 text-right whitespace-normal leading-tight">
                         {b.colStockAvailable}
                       </TableHead>
-                      <TableHead className="w-20 px-2 text-right">
+                      <TableHead className="w-14 px-1.5 text-right whitespace-normal leading-tight">
                         {b.colStockBorrowed}
                       </TableHead>
-                      <TableHead className="w-20 px-2 text-right">
+                      <TableHead className="w-14 px-1.5 text-right whitespace-normal leading-tight">
                         {b.colStockRetired}
                       </TableHead>
-                      <TableHead className="w-56 px-3 text-right">
+                      <TableHead className="w-56 px-2.5 text-right whitespace-nowrap">
                         {UI_STRINGS.common.actions}
                       </TableHead>
                     </TableRow>
@@ -1261,33 +1267,33 @@ export function BooksPage() {
                               isOutOfStock ? "bg-red-50/35" : undefined
                             }
                           >
-                            <TableCell className="px-2.5 text-center text-xs tabular-nums text-slate-400">
+                            <TableCell className="px-2 text-center text-xs tabular-nums text-slate-400">
                               {idx + 1}
                             </TableCell>
-                            <TableCell className="px-2.5 font-mono text-sm font-medium text-slate-700 tabular-nums">
+                            <TableCell className="px-2 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
                               #{item.edition_id}
                             </TableCell>
-                            <TableCell className="px-3">
-                              <div className="font-medium text-slate-900">
+                            <TableCell className="px-2.5">
+                              <div className="font-medium leading-snug text-slate-900">
                                 {item.title}
                               </div>
                               <div className="mt-0.5 text-xs text-slate-500">
                                 {item.genre_name} · {item.authors.join(", ")}
                               </div>
                             </TableCell>
-                            <TableCell className="px-2.5 text-xs text-slate-700">
-                              <div>{item.publisher}</div>
+                            <TableCell className="px-2 text-xs text-slate-700">
+                              <div className="leading-snug">{item.publisher}</div>
                               <div className="text-slate-500 tabular-nums">
                                 {item.publish_year}
                               </div>
                             </TableCell>
-                            <TableCell className="px-2.5 text-right text-xs font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                            <TableCell className="px-2 text-right text-xs font-medium text-slate-800 tabular-nums whitespace-nowrap">
                               {formatCurrencyVND(item.price)}
                             </TableCell>
-                            <TableCell className="px-2 text-right text-sm font-semibold text-slate-700 tabular-nums">
+                            <TableCell className="px-1.5 text-right text-sm font-semibold text-slate-700 tabular-nums">
                               {formatIntegerVN(item.total_copies)}
                             </TableCell>
-                            <TableCell className="px-2 text-right tabular-nums whitespace-nowrap">
+                            <TableCell className="px-1.5 text-right tabular-nums whitespace-nowrap">
                               {isOutOfStock ? (
                                 <Badge variant="danger">{b.outOfStockBadge}</Badge>
                               ) : (
@@ -1296,21 +1302,22 @@ export function BooksPage() {
                                 </Badge>
                               )}
                             </TableCell>
-                            <TableCell className="px-2 text-right text-sm font-medium text-sky-700 tabular-nums">
+                            <TableCell className="px-1.5 text-right text-sm font-medium text-sky-700 tabular-nums">
                               {formatIntegerVN(item.borrowed_copies)}
                             </TableCell>
-                            <TableCell className="px-2 text-right text-sm text-slate-500 tabular-nums">
+                            <TableCell className="px-1.5 text-right text-sm text-slate-500 tabular-nums">
                               {formatIntegerVN(item.retired_copies)}
                             </TableCell>
-                            <TableCell className="px-3 whitespace-nowrap text-right">
-                              <div className="inline-flex items-center justify-end gap-1.5">
+                            <TableCell className="px-2.5 whitespace-nowrap text-right">
+                              <div className="inline-flex items-center justify-end gap-1">
                                 <Button
                                   id={`butXemCuonTheoAnBan-${item.edition_id}`}
                                   data-testid={`butXemCuonTheoAnBan-${item.edition_id}`}
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  className="h-8 px-2 text-xs"
+                                  className="h-7 gap-1 px-2 text-xs"
+                                  title={b.viewEditionCopiesTooltip}
                                   onClick={() => handleViewCopiesOfEdition(item)}
                                 >
                                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1324,7 +1331,7 @@ export function BooksPage() {
                                       type="button"
                                       variant="outline"
                                       size="sm"
-                                      className="h-8 px-2 text-xs"
+                                      className="h-7 gap-1 px-2 text-xs"
                                       onClick={() => setEditingEdition(item)}
                                     >
                                       <Pencil
@@ -1339,7 +1346,8 @@ export function BooksPage() {
                                       type="button"
                                       variant="outline"
                                       size="sm"
-                                      className="h-8 border-[#BFE0D4] px-2 text-xs text-[#1B4D3E] hover:bg-[#ECF6F2]"
+                                      className="h-7 gap-1 border-[#BFE0D4] px-2 text-xs text-[#1B4D3E] hover:bg-[#ECF6F2]"
+                                      title={b.restockEditionTooltip}
                                       onClick={() =>
                                         navigate(
                                           `/books/receipts/new?titleId=${item.book_title_id}`
@@ -1351,6 +1359,27 @@ export function BooksPage() {
                                         aria-hidden="true"
                                       />
                                       <span>{b.restockEditionButton}</span>
+                                    </Button>
+                                    <Button
+                                      id={`butXoaAnBan-${item.edition_id}`}
+                                      data-testid={`butXoaAnBan-${item.edition_id}`}
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 gap-1 border-red-200/90 px-2 text-xs text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 disabled:border-slate-200 disabled:text-slate-400"
+                                      disabled={item.can_delete === false}
+                                      title={
+                                        item.can_delete === false
+                                          ? b.deleteEditionDisabledTooltip
+                                          : undefined
+                                      }
+                                      onClick={() => setDeletingEdition(item)}
+                                    >
+                                      <Trash2
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>{b.deleteEditionButton}</span>
                                     </Button>
                                   </>
                                 ) : null}
@@ -1377,6 +1406,21 @@ export function BooksPage() {
           setFlash({
             type: "success",
             message: b.editEditionSuccessMessage(updated.edition_id),
+          });
+          void queryClient.invalidateQueries({ queryKey: BOOK_EDITIONS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+        }}
+      />
+
+      {/* Delete Book Edition Modal (`dlgXoaAnBan`, YC4) */}
+      <DeleteBookEditionDialog
+        edition={deletingEdition}
+        onClose={() => setDeletingEdition(null)}
+        onDeleted={(deletedId) => {
+          setDeletingEdition(null);
+          setFlash({
+            type: "success",
+            message: b.deleteEditionSuccessMessage(deletedId),
           });
           void queryClient.invalidateQueries({ queryKey: BOOK_EDITIONS_QUERY_KEY });
           void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });

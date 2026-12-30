@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Ban,
   Eye,
   Lock,
   Printer,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -34,11 +36,13 @@ import {
   FINES_QUERY_KEY,
   getFineContextApi,
   listFineReceiptsApi,
+  RETURNS_QUERY_KEY,
   type FineContextResponse,
   type FineReceiptResponse,
 } from "@/features/circulation/api/circulation-api";
 import { FineReceiptPrintBM8 } from "@/features/circulation/components/CirculationPrintTemplates";
 import { FineReceiptDetailDialog } from "@/features/circulation/components/CirculationSlipDetailDialogs";
+import { VoidFineReceiptDialog } from "@/features/circulation/components/ReturnAndFineManageDialogs";
 import {
   lookupReadersApi,
   READERS_QUERY_KEY,
@@ -81,6 +85,8 @@ export function CreateFineReceiptPage() {
   const [amountInput, setAmountInput] = useState("");
   const [savedReceipt, setSavedReceipt] = useState<FineReceiptResponse | null>(null);
   const [viewingFineReceipt, setViewingFineReceipt] =
+    useState<FineReceiptResponse | null>(null);
+  const [voidingFineReceipt, setVoidingFineReceipt] =
     useState<FineReceiptResponse | null>(null);
   const [historyFilter, setHistoryFilter] = useState("");
 
@@ -672,7 +678,7 @@ export function CreateFineReceiptPage() {
               <CardTitle className="text-base">{c.fineHistorySectionTitle}</CardTitle>
               <p className="flex items-center gap-1.5 text-xs text-slate-500">
                 <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                <span>{c.immutableFinancialSlipNotice}</span>
+                <span>{c.fineHistoryAuditNotice}</span>
               </p>
             </div>
             <div className="relative w-full sm:w-64">
@@ -716,7 +722,7 @@ export function CreateFineReceiptPage() {
                   <TableHead className="w-28 px-2.5 text-right whitespace-nowrap">
                     {c.fineRemainingLabel}
                   </TableHead>
-                  <TableHead className="w-32 px-2.5 text-right whitespace-nowrap">
+                  <TableHead className="w-44 px-2.5 text-right whitespace-nowrap">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -749,56 +755,100 @@ export function CreateFineReceiptPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredFines.map((item, idx) => (
-                    <TableRow key={item.fine_receipt_id}>
-                      <TableCell className="px-2.5 text-center text-xs tabular-nums text-slate-400">
-                        {idx + 1}
-                      </TableCell>
-                      <TableCell className="px-2.5 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
-                        #{item.fine_receipt_id}
-                      </TableCell>
-                      <TableCell className="px-2.5">
-                        <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
-                          #{item.reader_id}
-                        </span>{" "}
-                        <span className="font-medium text-slate-900">
-                          {item.full_name}
-                        </span>
-                      </TableCell>
-                      <TableCell className="px-2.5 tabular-nums whitespace-nowrap text-slate-700">
-                        {formatDateVN(item.collection_date)}
-                      </TableCell>
-                      <TableCell className="px-2.5 text-right text-xs tabular-nums whitespace-nowrap text-slate-700">
-                        {formatCurrencyVND(item.debt_before)}
-                      </TableCell>
-                      <TableCell className="px-2.5 text-right text-xs tabular-nums whitespace-nowrap font-semibold text-[#2D7A62]">
-                        {formatCurrencyVND(item.amount_collected)}
-                      </TableCell>
-                      <TableCell
-                        className={
-                          item.remaining_debt > 0
-                            ? "px-2.5 text-right text-xs tabular-nums whitespace-nowrap font-semibold text-red-700"
-                            : "px-2.5 text-right text-xs tabular-nums whitespace-nowrap text-slate-600"
-                        }
+                  filteredFines.map((item, idx) => {
+                    const isVoided = Boolean(item.is_voided);
+                    return (
+                      <TableRow
+                        key={item.fine_receipt_id}
+                        className={isVoided ? "bg-slate-50/70 opacity-65" : undefined}
                       >
-                        {formatCurrencyVND(item.remaining_debt)}
-                      </TableCell>
-                      <TableCell className="px-2.5 whitespace-nowrap text-right">
-                        <Button
-                          id={`butXemPhieuThu-${item.fine_receipt_id}`}
-                          data-testid={`butXemPhieuThu-${item.fine_receipt_id}`}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 px-2.5 text-xs"
-                          onClick={() => setViewingFineReceipt(item)}
+                        <TableCell className="px-2.5 text-center text-xs tabular-nums text-slate-400">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="px-2.5 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className={isVoided ? "line-through" : undefined}>
+                              #{item.fine_receipt_id}
+                            </span>
+                            {isVoided ? (
+                              <Badge variant="danger" className="text-[10px]">
+                                {c.fineVoidedBadge}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell className="px-2.5">
+                          <div>
+                            <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
+                              #{item.reader_id}
+                            </span>{" "}
+                            <span className="font-medium text-slate-900">
+                              {item.full_name}
+                            </span>
+                          </div>
+                          {isVoided && item.void_reason ? (
+                            <div className="mt-0.5 text-[11px] text-red-700">
+                              {item.void_reason}
+                            </div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="px-2.5 tabular-nums whitespace-nowrap text-slate-700">
+                          {formatDateVN(item.collection_date)}
+                        </TableCell>
+                        <TableCell className="px-2.5 text-right text-xs tabular-nums whitespace-nowrap text-slate-700">
+                          {formatCurrencyVND(item.debt_before)}
+                        </TableCell>
+                        <TableCell
+                          className={
+                            isVoided
+                              ? "px-2.5 text-right text-xs tabular-nums whitespace-nowrap font-semibold text-slate-500 line-through"
+                              : "px-2.5 text-right text-xs tabular-nums whitespace-nowrap font-semibold text-[#2D7A62]"
+                          }
                         >
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{c.viewSlipDetailButton}</span>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                          {formatCurrencyVND(item.amount_collected)}
+                        </TableCell>
+                        <TableCell
+                          className={
+                            item.remaining_debt > 0
+                              ? "px-2.5 text-right text-xs tabular-nums whitespace-nowrap font-semibold text-red-700"
+                              : "px-2.5 text-right text-xs tabular-nums whitespace-nowrap text-slate-600"
+                          }
+                        >
+                          {formatCurrencyVND(item.remaining_debt)}
+                        </TableCell>
+                        <TableCell className="px-2.5 whitespace-nowrap text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              id={`butXemPhieuThu-${item.fine_receipt_id}`}
+                              data-testid={`butXemPhieuThu-${item.fine_receipt_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2 text-xs"
+                              onClick={() => setViewingFineReceipt(item)}
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{c.viewSlipShortButton}</span>
+                            </Button>
+                            {!isVoided ? (
+                              <Button
+                                id={`butHuyPhieuThu-${item.fine_receipt_id}`}
+                                data-testid={`butHuyPhieuThu-${item.fine_receipt_id}`}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 border-red-200/90 px-2 text-xs text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+                                onClick={() => setVoidingFineReceipt(item)}
+                              >
+                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{c.voidFineButton}</span>
+                              </Button>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -814,6 +864,37 @@ export function CreateFineReceiptPage() {
           if (viewingFineReceipt) {
             window.print();
           }
+        }}
+      />
+
+      {/* Void Fine Receipt Modal (`dlgHuyPhieuThu`) */}
+      <VoidFineReceiptDialog
+        receipt={voidingFineReceipt}
+        onClose={() => setVoidingFineReceipt(null)}
+        onVoided={(voided) => {
+          setVoidingFineReceipt(null);
+          if (viewingFineReceipt?.fine_receipt_id === voided.fine_receipt_id) {
+            setViewingFineReceipt(voided);
+          }
+          if (savedReceipt?.fine_receipt_id === voided.fine_receipt_id) {
+            setSavedReceipt(null);
+          }
+          setFeedback({
+            type: "success",
+            message: c.fineVoidSuccessMessage(
+              voided.fine_receipt_id,
+              formatCurrencyVND(voided.amount_collected)
+            ),
+          });
+          if (context?.reader_id === voided.reader_id) {
+            void loadFineContext(voided.reader_id);
+          }
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
+            queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: FINES_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: RETURNS_QUERY_KEY }),
+          ]);
         }}
       />
 

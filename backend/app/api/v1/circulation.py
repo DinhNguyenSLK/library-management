@@ -19,11 +19,14 @@ from app.schemas.circulation import (
     FineCreateRequest,
     FineReceiptListResponse,
     FineReceiptResponse,
+    FineVoidRequest,
     LossRecordResponse,
     ReturnContextResponse,
     ReturnCreateRequest,
+    ReturnEditContextResponse,
     ReturnSlipListResponse,
     ReturnSlipResponse,
+    ReturnUpdateRequest,
 )
 from app.services import circulation_service
 from app.services.auth_service import CurrentUser
@@ -138,6 +141,16 @@ async def list_return_slips(
     return await circulation_service.list_return_slips(db)
 
 
+@returns_router.get("/{return_slip_id}/edit-context", response_model=ReturnEditContextResponse)
+async def get_return_slip_edit_context(
+    return_slip_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RETURN_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> ReturnEditContextResponse:
+    """Load editable return slip context (returned + open loans & lock status, MH14)."""
+    return await circulation_service.get_return_slip_edit_context(db, return_slip_id)
+
+
 @returns_router.get("/{return_slip_id}", response_model=ReturnSlipResponse)
 async def get_return_slip(
     return_slip_id: int,
@@ -165,6 +178,39 @@ async def create_return_slip(
         payload,
         has_loss_permission=has_loss_permission,
     )
+
+
+@returns_router.put("/{return_slip_id}", response_model=ReturnSlipResponse)
+async def update_return_slip(
+    return_slip_id: int,
+    payload: ReturnUpdateRequest,
+    user: CurrentUser = Depends(require_permissions(FunctionId.RETURN_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> ReturnSlipResponse:
+    """Atomically edit a return slip when copies are un-reborrowed and debt covers fine (MH14)."""
+    has_loss_permission = FunctionId.HANDLE_LOST_DAMAGED.value in user.permission_set
+    return await circulation_service.update_return_slip(
+        db,
+        return_slip_id,
+        payload,
+        has_loss_permission=has_loss_permission,
+    )
+
+
+@returns_router.delete("/{return_slip_id}", response_model=MessageResponse)
+async def delete_return_slip(
+    return_slip_id: int,
+    user: CurrentUser = Depends(require_permissions(FunctionId.RETURN_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Undo/cancel a return slip, restoring copies to borrowed & reversing period fine (MH14)."""
+    has_loss_permission = FunctionId.HANDLE_LOST_DAMAGED.value in user.permission_set
+    message = await circulation_service.delete_return_slip(
+        db,
+        return_slip_id,
+        has_loss_permission=has_loss_permission,
+    )
+    return MessageResponse(message=message)
 
 
 # --- Lost / Damaged Book Record (`/api/v1/loss-records`, MH15, YC7 AND YC9) ---
@@ -206,3 +252,19 @@ async def create_fine_receipt(
 ) -> FineReceiptResponse:
     """Create a fine payment receipt with atomic conditional debt subtraction (MH16, BM8)."""
     return await circulation_service.create_fine_receipt(db, payload)
+
+
+@fines_router.post("/{fine_receipt_id}/void", response_model=FineReceiptResponse)
+async def void_fine_receipt(
+    fine_receipt_id: int,
+    payload: FineVoidRequest,
+    user: CurrentUser = Depends(require_permissions(FunctionId.COLLECT_FINES)),
+    db: AsyncSession = Depends(get_db),
+) -> FineReceiptResponse:
+    """Void a fine receipt with mandatory audit reason and restore reader debt (MH16, YC8)."""
+    return await circulation_service.void_fine_receipt(
+        db,
+        fine_receipt_id,
+        payload,
+        actor_username=user.username,
+    )

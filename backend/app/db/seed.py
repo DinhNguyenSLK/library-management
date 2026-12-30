@@ -206,9 +206,10 @@ async def seed_database(session: AsyncSession) -> None:
                     {
                         "tilehuhong": damage_rate,
                         "tileboithuong": comp_rate,
+                        "ngungluuhanh": retires_book,
                         "mota": desc,
                     }
-                    for damage_rate, comp_rate, desc in DEFAULT_DAMAGE_LEVELS
+                    for damage_rate, comp_rate, retires_book, desc in DEFAULT_DAMAGE_LEVELS
                 ]
             )
             .on_conflict_do_nothing(index_elements=["tilehuhong"])

@@ -112,6 +112,7 @@ export interface ReturnDamageLevelOption {
   id: number;
   damage_rate: number;
   compensation_rate: number;
+  retires_book?: boolean;
   description: string;
 }
 
@@ -177,6 +178,39 @@ export interface ReturnSlipSummary {
   loss_damage_count: number;
   period_fine_total: number;
   new_total_debt: number;
+  can_modify?: boolean;
+  lock_reason?: string | null;
+}
+
+export interface ReturnEditLoanOption {
+  borrow_detail_id: number;
+  copy_id: number;
+  title: string;
+  borrow_date: string;
+  due_date: string;
+  price: number;
+  initially_selected: boolean;
+  return_condition: ReturnCondition;
+  applied_damage_rate?: number | null;
+}
+
+export interface ReturnEditContextResponse {
+  return_slip_id: number;
+  reader_id: number;
+  full_name: string;
+  return_date: string;
+  period_fine_total: number;
+  reader_current_debt: number;
+  base_debt_without_slip: number;
+  can_modify: boolean;
+  lock_reason?: string | null;
+  items: ReturnEditLoanOption[];
+  params: ReturnPolicyParams;
+}
+
+export interface ReturnUpdatePayload {
+  return_date: string;
+  items: ReturnItemPayload[];
 }
 
 export interface ReturnSlipListResponse {
@@ -213,6 +247,10 @@ export interface FineCreatePayload {
   amount_collected: number;
 }
 
+export interface FineVoidPayload {
+  reason: string;
+}
+
 export interface FineReceiptResponse {
   fine_receipt_id: number;
   reader_id: number;
@@ -221,6 +259,10 @@ export interface FineReceiptResponse {
   debt_before: number;
   amount_collected: number;
   remaining_debt: number;
+  is_voided?: boolean;
+  void_reason?: string | null;
+  voided_by?: string | null;
+  voided_at?: string | null;
 }
 
 export interface FineReceiptListResponse {
@@ -296,12 +338,38 @@ export function getReturnSlipDetailApi(
   return apiRequest<ReturnSlipResponse>(`/returns/${returnSlipId}`);
 }
 
+export function getReturnSlipEditContextApi(
+  returnSlipId: number
+): Promise<ReturnEditContextResponse> {
+  return apiRequest<ReturnEditContextResponse>(
+    `/returns/${returnSlipId}/edit-context`
+  );
+}
+
 export function createReturnSlipApi(
   payload: ReturnCreatePayload
 ): Promise<ReturnSlipResponse> {
   return apiRequest<ReturnSlipResponse>("/returns", {
     method: "POST",
     body: payload,
+  });
+}
+
+export function updateReturnSlipApi(
+  returnSlipId: number,
+  payload: ReturnUpdatePayload
+): Promise<ReturnSlipResponse> {
+  return apiRequest<ReturnSlipResponse>(`/returns/${returnSlipId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function deleteReturnSlipApi(
+  returnSlipId: number
+): Promise<BorrowDeleteResponse> {
+  return apiRequest<BorrowDeleteResponse>(`/returns/${returnSlipId}`, {
+    method: "DELETE",
   });
 }
 
@@ -321,6 +389,16 @@ export function createFineReceiptApi(
   payload: FineCreatePayload
 ): Promise<FineReceiptResponse> {
   return apiRequest<FineReceiptResponse>("/fines", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function voidFineReceiptApi(
+  fineReceiptId: number,
+  payload: FineVoidPayload
+): Promise<FineReceiptResponse> {
+  return apiRequest<FineReceiptResponse>(`/fines/${fineReceiptId}/void`, {
     method: "POST",
     body: payload,
   });

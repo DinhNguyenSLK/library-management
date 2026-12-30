@@ -95,11 +95,11 @@ DEFAULT_PARAMETERS: dict[ParamKey, Decimal] = {
     ParamKey.APPLY_COMPENSATION: Decimal("1"),
 }
 
-DEFAULT_DAMAGE_LEVELS: tuple[tuple[int, Decimal, str], ...] = (
-    (25, Decimal("0.30"), "Hư hỏng nhẹ (rách bìa, bẩn trang)"),
-    (50, Decimal("0.50"), "Hư hỏng trung bình (rách nhiều trang)"),
-    (75, Decimal("0.80"), "Hư hỏng nặng (bong gáy, thấm nước)"),
-    (100, Decimal("1.00"), "Hư hỏng hoàn toàn (không thể phục hồi)"),
+DEFAULT_DAMAGE_LEVELS: tuple[tuple[int, Decimal, bool, str], ...] = (
+    (25, Decimal("0.30"), False, "Hư hỏng nhẹ (rách bìa, bẩn trang)"),
+    (50, Decimal("0.50"), False, "Hư hỏng trung bình (rách nhiều trang)"),
+    (75, Decimal("0.80"), True, "Hư hỏng nặng (bong gáy, thấm nước)"),
+    (100, Decimal("1.00"), True, "Hư hỏng hoàn toàn (không thể phục hồi)"),
 )
 
 DEFAULT_READER_TYPES: tuple[str, ...] = ("X", "Y")
@@ -229,6 +229,11 @@ class Messages:
     BOOK_EDITION_DUPLICATE = (
         "Ấn bản trùng lặp (đã tồn tại sách cùng đầu sách, nhà xuất bản, năm xuất bản và trị giá)"
     )
+    BOOK_EDITION_DELETE_RESTRICTED = (
+        "Không thể xóa sách (ấn bản) vì đã có cuốn sách phát sinh giao dịch mượn "
+        "hoặc ngừng lưu hành"
+    )
+    BOOK_EDITION_DELETE_SUCCESS = "Xóa sách (ấn bản) thành công"
 
     # YC6–YC9 — Circulation, Loss/Damage Handling & Fine Collection (MH13–MH16)
     BORROW_DATE_FUTURE = "Ngày mượn không được sau ngày hiện tại"
@@ -256,8 +261,24 @@ class Messages:
         "Cuốn sách đã được trả hoặc không nằm trong danh sách đang mượn của độc giả"
     )
     RETURN_DATE_BEFORE_BORROW = "Ngày trả không được trước ngày mượn của cuốn sách"
+    RETURN_SLIP_DELETE_SUCCESS = (
+        "Đã hủy phiếu trả sách và hoàn trả trạng thái sách cùng công nợ liên quan"
+    )
+    RETURN_SLIP_LOCKED_REBORROWED = (
+        "Không thể sửa hoặc hủy phiếu trả vì có cuốn sách đã được mượn lại sau khi trả"
+    )
+    RETURN_SLIP_LOCKED_RETIRED = (
+        "Không thể sửa hoặc hủy phiếu trả vì có cuốn sách đã bị chuyển ngừng lưu hành trong kho"
+    )
+    RETURN_SLIP_LOCKED_DEBT_PAID = (
+        "Độc giả đã thanh toán tiền phạt phát sinh từ phiếu trả này — "
+        "vui lòng hủy phiếu thu phạt liên quan trước khi sửa hoặc hủy phiếu trả"
+    )
     LOSS_RECORD_NOT_FOUND = "Không tìm thấy phiếu ghi nhận sách mất, hư hỏng"
 
+    FINE_RECEIPT_NOT_FOUND = "Không tìm thấy phiếu thu tiền phạt"
+    FINE_RECEIPT_ALREADY_VOIDED = "Phiếu thu tiền phạt này đã được hủy trước đó"
+    FINE_VOID_REASON_INVALID = "Lý do hủy phiếu thu phải từ 3 đến 255 ký tự"
     FINE_AMOUNT_INVALID = "Số tiền thu phải là số nguyên dương lớn hơn 0"
     FINE_AMOUNT_OVERFLOW = "Số tiền phạt hoặc bồi thường vượt quá giới hạn lưu trữ của hệ thống"
     DEBT_AMOUNT_OVERFLOW = "Tổng nợ mới của độc giả vượt quá giới hạn lưu trữ của hệ thống"

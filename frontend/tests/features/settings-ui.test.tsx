@@ -488,6 +488,7 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
           id: 1,
           damage_rate: 25,
           compensation_rate: 0.3,
+          retires_book: false,
           description: "Hư hỏng nhẹ",
         },
       ],
@@ -496,6 +497,7 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       id: 2,
       damage_rate: 40,
       compensation_rate: 0.5,
+      retires_book: true,
       description: "Rách bìa",
     });
     vi.mocked(settingsApi.deleteDamageLevelApi).mockResolvedValue({
@@ -507,6 +509,7 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("chkApDungPhatTraTre")).toBeChecked();
       expect(screen.getByTestId("tblMucHuHong")).toHaveTextContent("25%");
+      expect(screen.getByTestId("tblMucHuHong")).toHaveTextContent("Vẫn cho mượn");
     });
 
     // Toggle off late fine -> disables MucPhatMoiNgay input and submits diff.
@@ -520,7 +523,7 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
       });
     });
 
-    // Add a custom damage tier (40% -> 50%).
+    // Add a custom damage tier (40% -> 50%, retires_book: true).
     fireEvent.change(screen.getByTestId("txtTiLeHuHongMoi"), {
       target: { value: "40" },
     });
@@ -530,12 +533,14 @@ describe("Phase 2 Settings & Catalog screens (MH19–MH28)", () => {
     fireEvent.change(screen.getByTestId("txtMoTaHuHongMoi"), {
       target: { value: "Rách bìa" },
     });
+    fireEvent.click(screen.getByTestId("chkNgungLuuHanhMoi"));
     fireEvent.click(screen.getByTestId("butThemMucHuHong"));
 
     await waitFor(() => {
       expect(settingsApi.createDamageLevelApi).toHaveBeenCalledWith({
         damage_rate: 40,
         compensation_rate: 0.5,
+        retires_book: true,
         description: "Rách bìa",
       });
     });

@@ -47,7 +47,12 @@ import {
   getTodayIsoVN,
   parseDateVN,
 } from "@/lib/formatters";
-import { preventNonIntegerKeyDown } from "@/lib/validation";
+import {
+  normalizeCollapsedWhitespace,
+  parsePositiveIntId,
+  parsePositiveVndInput,
+  preventNonIntegerKeyDown,
+} from "@/lib/validation";
 
 interface EditBookReceiptDialogProps {
   receiptId: number | null;
@@ -71,6 +76,9 @@ export function EditBookReceiptDialog({
 
   const [receiptDateText, setReceiptDateText] = useState("");
   const [qtyInputs, setQtyInputs] = useState<Record<number, string>>({});
+  const [pubInputs, setPubInputs] = useState<Record<number, string>>({});
+  const [yearInputs, setYearInputs] = useState<Record<number, string>>({});
+  const [priceInputs, setPriceInputs] = useState<Record<number, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [banner, setBanner] = useState<{
     type: "warning" | "error";
@@ -83,6 +91,9 @@ export function EditBookReceiptDialog({
       setLoadError(null);
       setBanner(null);
       setQtyInputs({});
+      setPubInputs({});
+      setYearInputs({});
+      setPriceInputs({});
       return;
     }
 
@@ -99,11 +110,20 @@ export function EditBookReceiptDialog({
         }
         setDetail(fetched);
         setReceiptDateText(formatDateVN(fetched.receipt_date));
-        const nextMap: Record<number, string> = {};
+        const nextQty: Record<number, string> = {};
+        const nextPub: Record<number, string> = {};
+        const nextYear: Record<number, string> = {};
+        const nextPrice: Record<number, string> = {};
         for (const item of fetched.items) {
-          nextMap[item.edition_id] = String(item.quantity);
+          nextQty[item.edition_id] = String(item.quantity);
+          nextPub[item.edition_id] = item.publisher;
+          nextYear[item.edition_id] = String(item.publish_year);
+          nextPrice[item.edition_id] = String(item.price);
         }
-        setQtyInputs(nextMap);
+        setQtyInputs(nextQty);
+        setPubInputs(nextPub);
+        setYearInputs(nextYear);
+        setPriceInputs(nextPrice);
       } catch (err) {
         if (!cancelled) {
           setLoadError(
@@ -148,8 +168,10 @@ export function EditBookReceiptDialog({
     let positiveLineCount = 0;
     for (const item of detail.items) {
       const qty = parsedQuantities.get(item.edition_id) ?? 0;
+      const effectivePrice =
+        parsePositiveVndInput(priceInputs[item.edition_id] ?? "") ?? item.price;
       totalCopies += qty;
-      totalValue += qty * item.price;
+      totalValue += qty * effectivePrice;
       if (qty > 0) {
         positiveLineCount += 1;
       }
@@ -160,7 +182,7 @@ export function EditBookReceiptDialog({
       deltaCopies: totalCopies - detail.total_copies_created,
       positiveLineCount,
     };
-  }, [detail, parsedQuantities]);
+  }, [detail, parsedQuantities, priceInputs]);
 
   function setLineQty(editionId: number, nextQty: number) {
     setQtyInputs((prev) => ({
@@ -185,7 +207,15 @@ export function EditBookReceiptDialog({
       return;
     }
 
-    const itemsPayload: { edition_id: number; quantity: number }[] = [];
+    const itemsPayload: {
+      edition_id: number;
+      quantity: number;
+      publisher?: string;
+      publish_year?: number;
+      price?: number;
+    }[] = [];
+    let anyMetaChanged = false;
+
     for (const item of detail.items) {
       const qty = parsedQuantities.get(item.edition_id);
       const lockedCount = item.locked_copy_count ?? 0;
@@ -200,7 +230,52 @@ export function EditBookReceiptDialog({
         });
         return;
       }
-      itemsPayload.push({ edition_id: item.edition_id, quantity: qty });
+
+      if (qty === 0) {
+        itemsPayload.push({ edition_id: item.edition_id, quantity: 0 });
+        continue;
+      }
+
+      const normPub = normalizeCollapsedWhitespace(
+        pubInputs[item.edition_id] ?? item.publisher
+      );
+      if (!normPub || normPub.length > 100) {
+        setBanner({ type: "error", message: b.errors.publisherInvalid });
+        return;
+      }
+      const parsedYear = parsePositiveIntId(
+        yearInputs[item.edition_id] ?? String(item.publish_year)
+      );
+      if (parsedYear === null) {
+        setBanner({ type: "error", message: b.errors.publishYearInvalid });
+        return;
+      }
+      const parsedPrice = parsePositiveVndInput(
+        priceInputs[item.edition_id] ?? String(item.price)
+      );
+      if (parsedPrice === null) {
+        setBanner({ type: "error", message: b.errors.priceInvalid });
+        return;
+      }
+
+      const metaChanged =
+        normPub !== item.publisher ||
+        parsedYear !== item.publish_year ||
+        parsedPrice !== item.price;
+      if (metaChanged) {
+        anyMetaChanged = true;
+      }
+      itemsPayload.push(
+        metaChanged
+          ? {
+              edition_id: item.edition_id,
+              quantity: qty,
+              publisher: normPub,
+              publish_year: parsedYear,
+              price: parsedPrice,
+            }
+          : { edition_id: item.edition_id, quantity: qty }
+      );
     }
 
     if (!itemsPayload.some((it) => it.quantity > 0)) {
@@ -210,6 +285,7 @@ export function EditBookReceiptDialog({
 
     const unchanged =
       parsedDate === detail.receipt_date &&
+      !anyMetaChanged &&
       detail.items.every(
         (item) => parsedQuantities.get(item.edition_id) === item.quantity
       );
@@ -249,7 +325,7 @@ export function EditBookReceiptDialog({
       <DialogContent
         id="dlgSuaPhieuNhap"
         data-testid="dlgSuaPhieuNhap"
-        className="max-w-4xl print:hidden"
+        className="max-w-5xl print:hidden"
       >
         <DialogHeader>
           <DialogTitle>
@@ -338,18 +414,21 @@ export function EditBookReceiptDialog({
                     <TableHead className="w-10 px-2.5 text-center">
                       {UI_STRINGS.common.stt}
                     </TableHead>
-                    <TableHead className="min-w-[180px] px-3">
+                    <TableHead className="min-w-[160px] px-2.5">
                       {b.colBookTitleMeta}
                     </TableHead>
-                    <TableHead className="w-32 px-3">{b.colPublisher}</TableHead>
-                    <TableHead className="w-24 px-2.5 text-right">{b.colPrice}</TableHead>
-                    <TableHead className="w-24 px-2.5 text-center">
+                    <TableHead className="w-36 px-2">{b.colPublisher}</TableHead>
+                    <TableHead className="w-20 px-2 text-center">
+                      {b.publishYearShortLabel}
+                    </TableHead>
+                    <TableHead className="w-28 px-2 text-right">{b.colPrice}</TableHead>
+                    <TableHead className="w-20 px-2 text-center">
                       {b.editReceiptColLocked}
                     </TableHead>
-                    <TableHead className="w-40 px-2.5 text-center">
+                    <TableHead className="w-36 px-2 text-center">
                       {b.colQuantity}
                     </TableHead>
-                    <TableHead className="w-28 px-3 text-right">
+                    <TableHead className="w-28 px-2.5 text-right">
                       {b.colLineTotal}
                     </TableHead>
                   </TableRow>
@@ -364,7 +443,11 @@ export function EditBookReceiptDialog({
                         : summaryStats.positiveLineCount <= 1 && currentVal > 0
                           ? 1
                           : 0;
-                    const lineTotal = currentVal * item.price;
+                    const effectivePrice =
+                      parsePositiveVndInput(priceInputs[item.edition_id] ?? "") ??
+                      item.price;
+                    const lineTotal = currentVal * effectivePrice;
+                    const sharedCount = item.shared_receipt_count ?? 1;
 
                     return (
                       <TableRow
@@ -374,19 +457,74 @@ export function EditBookReceiptDialog({
                         <TableCell className="px-2.5 py-2.5 text-center text-xs tabular-nums text-slate-400">
                           {idx + 1}
                         </TableCell>
-                        <TableCell className="px-3 py-2.5">
+                        <TableCell className="px-2.5 py-2.5">
                           <div className="font-medium leading-snug text-slate-900">
                             {item.title}
                           </div>
                           <div className="text-xs text-slate-500">
-                            #{item.edition_id} · {item.publish_year} · {item.genre_name}
+                            #{item.edition_id} · {item.genre_name}
                           </div>
+                          {sharedCount > 1 ? (
+                            <div className="mt-0.5 text-[10px] font-medium text-amber-700">
+                              {b.editReceiptSharedEditionHint(sharedCount)}
+                            </div>
+                          ) : null}
                         </TableCell>
-                        <TableCell className="px-3 py-2.5 text-xs text-slate-700">
-                          {item.publisher}
+                        <TableCell className="px-2 py-2.5">
+                          <Input
+                            id={`txtNXBSuaNhap-${item.edition_id}`}
+                            data-testid={`txtNXBSuaNhap-${item.edition_id}`}
+                            type="text"
+                            maxLength={100}
+                            disabled={isSaving || currentVal === 0}
+                            className="h-8 px-2 text-xs"
+                            value={pubInputs[item.edition_id] ?? ""}
+                            onChange={(e) => {
+                              setPubInputs((prev) => ({
+                                ...prev,
+                                [item.edition_id]: e.target.value,
+                              }));
+                              setBanner(null);
+                            }}
+                          />
                         </TableCell>
-                        <TableCell className="px-2.5 py-2.5 text-right text-xs tabular-nums whitespace-nowrap">
-                          {formatCurrencyVND(item.price)}
+                        <TableCell className="px-2 py-2.5">
+                          <Input
+                            id={`txtNamXBSuaNhap-${item.edition_id}`}
+                            data-testid={`txtNamXBSuaNhap-${item.edition_id}`}
+                            type="text"
+                            inputMode="numeric"
+                            disabled={isSaving || currentVal === 0}
+                            className="h-8 px-2 text-center text-xs tabular-nums"
+                            value={yearInputs[item.edition_id] ?? ""}
+                            onKeyDown={preventNonIntegerKeyDown}
+                            onChange={(e) => {
+                              setYearInputs((prev) => ({
+                                ...prev,
+                                [item.edition_id]: e.target.value,
+                              }));
+                              setBanner(null);
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell className="px-2 py-2.5">
+                          <Input
+                            id={`txtTriGiaSuaNhap-${item.edition_id}`}
+                            data-testid={`txtTriGiaSuaNhap-${item.edition_id}`}
+                            type="text"
+                            inputMode="numeric"
+                            disabled={isSaving || currentVal === 0}
+                            className="h-8 px-2 text-right text-xs tabular-nums"
+                            value={priceInputs[item.edition_id] ?? ""}
+                            onKeyDown={preventNonIntegerKeyDown}
+                            onChange={(e) => {
+                              setPriceInputs((prev) => ({
+                                ...prev,
+                                [item.edition_id]: e.target.value,
+                              }));
+                              setBanner(null);
+                            }}
+                          />
                         </TableCell>
                         <TableCell className="px-2.5 py-2.5 text-center whitespace-nowrap">
                           {lockedCount > 0 ? (
@@ -466,7 +604,7 @@ export function EditBookReceiptDialog({
                 </TableBody>
                 <TableFooter>
                   <TableRow>
-                    <TableCell colSpan={5} className="px-3 py-2.5 text-right font-semibold">
+                    <TableCell colSpan={6} className="px-3 py-2.5 text-right font-semibold">
                       {b.receiptGrandTotalLabel}:
                     </TableCell>
                     <TableCell className="px-2.5 py-2.5 text-center font-bold tabular-nums text-[#1B4D3E]">

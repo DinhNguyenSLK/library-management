@@ -1,12 +1,14 @@
 """Circulation, loss/damage, and fine ORM models (Tables 4.13–4.17)."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
     Identity,
     Index,
@@ -163,6 +165,14 @@ class FineReceipt(Base):
     debt_before: Mapped[Decimal] = mapped_column("tongnotruocthu", Numeric(12, 0), nullable=False)
     amount_collected: Mapped[Decimal] = mapped_column("sotienthu", Numeric(12, 0), nullable=False)
     remaining_debt: Mapped[Decimal] = mapped_column("conlai", Numeric(12, 0), nullable=False)
+    is_voided: Mapped[bool] = mapped_column(
+        "dahuy", Boolean, nullable=False, server_default=text("false")
+    )
+    void_reason: Mapped[str | None] = mapped_column("lydohuy", String(255), nullable=True)
+    voided_by: Mapped[str | None] = mapped_column("nguoihuy", String(50), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(
+        "thoigianhuy", DateTime(timezone=True), nullable=True
+    )
 
     reader: Mapped["Reader"] = relationship(back_populates="fine_receipts")
 
