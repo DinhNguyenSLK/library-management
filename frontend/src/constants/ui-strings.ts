@@ -747,7 +747,7 @@ export const UI_STRINGS = {
     editReceiptModalDescription:
       "Cho phép điều chỉnh ngày nhập, nhà xuất bản, năm xuất bản, trị giá và số lượng từng ấn bản. Không thể giảm số lượng thấp hơn số cuốn đã phát sinh mượn hoặc ngừng lưu hành.",
     editReceiptSharedEditionHint: (count: number) =>
-      `Dùng chung ${count} phiếu nhập — sửa NXB/Năm/Trị giá sẽ cập nhật cho ấn bản`,
+      `Dùng chung ${count} phiếu nhập — sửa NXB/Năm/Trị giá sẽ tự tách sang ấn bản mới cho phiếu này`,
     editReceiptColLocked: "Đã dùng",
     editReceiptLockedNone: "Chưa dùng",
     editReceiptLockedCount: (count: number) => `${count} đã dùng`,

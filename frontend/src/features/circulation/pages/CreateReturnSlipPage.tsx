@@ -1074,7 +1074,7 @@ export function CreateReturnSlipPage() {
                   <TableHead className="w-16 px-2 text-right whitespace-normal leading-tight">
                     {c.colBorrowDays}
                   </TableHead>
-                  <TableHead className="w-36 px-2.5">{c.colReturnCondition}</TableHead>
+                  <TableHead className="w-48 px-2.5">{c.colReturnCondition}</TableHead>
                   <TableHead className="w-24 px-2 text-right whitespace-normal leading-tight">
                     {c.colLateFine}
                   </TableHead>
@@ -1180,12 +1180,12 @@ export function CreateReturnSlipPage() {
                         <TableCell className="px-2 py-3 text-right text-sm tabular-nums whitespace-nowrap">
                           {metrics.borrowDays !== null ? metrics.borrowDays : "—"}
                         </TableCell>
-                        <TableCell className="min-w-[152px] px-2.5 py-3">
+                        <TableCell className="min-w-[184px] px-2.5 py-3">
                           <div className="space-y-1.5">
                             <Select
                               id={`cboTinhTrangTra-${loan.copy_id}`}
                               data-testid={`cboTinhTrangTra-${loan.copy_id}`}
-                              className="h-8 min-w-[136px] pl-2.5 pr-8 text-xs"
+                              className="h-8 min-w-[172px] py-0 pl-2.5 pr-8 text-xs"
                               disabled={!sel.checked || isLocked || isSubmitting}
                               title={
                                 !canHandleLostDamaged ? c.yc9RequiredTooltip : undefined
@@ -1217,7 +1217,7 @@ export function CreateReturnSlipPage() {
                                   id={`cboMucHuHong-${loan.copy_id}`}
                                   data-testid={`cboMucHuHong-${loan.copy_id}`}
                                   aria-label={`${c.damageLevelSelectLabel} ${loan.copy_id}`}
-                                  className="h-7 min-w-[136px] border-amber-200/90 bg-amber-50/50 pl-2 pr-7 text-[11px] font-medium text-amber-900"
+                                  className="h-8 min-w-[172px] border-amber-200/90 bg-amber-50/50 py-0 pl-2.5 pr-8 text-xs font-medium text-amber-900"
                                   disabled={isLocked || isSubmitting}
                                   value={String(
                                     sel.damageRate ?? damageLevels[0].damage_rate

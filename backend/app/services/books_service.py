@@ -1579,9 +1579,28 @@ async def update_book_receipt(
     max_publish_year_gap = int(params[ParamKey.MAX_PUBLISH_YEAR_GAP])
     receipt_year = payload.receipt_date.year
 
-    # Resolve target edition metadata updates and validate QĐ4 + duplicate editions.
+    # Resolve target edition metadata updates, auto-merge (existing) & auto-split (shared -> new).
     edition_meta_updates: dict[int, tuple[str, int, Decimal]] = {}
+    merge_target_by_edition: dict[int, int] = {}
+    split_new_meta_by_edition: dict[int, tuple[int, str, int, Decimal]] = {}
     planned_keys: dict[tuple[int, str, int, Decimal], int] = {}
+
+    # Seed unchanged positive-quantity lines first so edited lines can merge into them cleanly.
+    for eid, (_detail, edition) in details_by_edition.items():
+        if final_qty_by_edition[eid] <= 0:
+            continue
+        req_pub, req_year, req_price = requested_meta_by_edition.get(eid, (None, None, None))
+        target_pub = req_pub if req_pub is not None else edition.publisher
+        target_year = req_year if req_year is not None else int(edition.publish_year)
+        target_price = Decimal(req_price) if req_price is not None else Decimal(edition.price)
+        if (
+            target_pub == edition.publisher
+            and target_year == int(edition.publish_year)
+            and target_price == Decimal(edition.price)
+        ):
+            key = (int(edition.book_title_id), target_pub.lower(), target_year, target_price)
+            planned_keys[key] = eid
+
     for idx, (eid, (_detail, edition)) in enumerate(details_by_edition.items(), start=1):
         if final_qty_by_edition[eid] <= 0:
             continue
@@ -1590,20 +1609,6 @@ async def update_book_receipt(
         target_year = req_year if req_year is not None else int(edition.publish_year)
         target_price = Decimal(req_price) if req_price is not None else Decimal(edition.price)
 
-        # Check QĐ4 against this receipt's new date AND earliest other receipt of this edition.
-        earliest_other_date = await db.scalar(
-            select(func.min(BookReceiptSlip.receipt_date))
-            .join(BookReceiptDetail, BookReceiptDetail.receipt_id == BookReceiptSlip.id)
-            .where(
-                BookReceiptDetail.edition_id == eid,
-                BookReceiptDetail.receipt_id != receipt.id,
-            )
-        )
-        effective_earliest_year = (
-            min(receipt_year, earliest_other_date.year)
-            if earliest_other_date is not None
-            else receipt_year
-        )
         try:
             validate_publish_year_rule(
                 publish_year=target_year,
@@ -1611,13 +1616,6 @@ async def update_book_receipt(
                 max_publish_year_gap=max_publish_year_gap,
                 line_number=idx,
             )
-            if effective_earliest_year != receipt_year:
-                validate_publish_year_rule(
-                    publish_year=target_year,
-                    receipt_year=effective_earliest_year,
-                    max_publish_year_gap=max_publish_year_gap,
-                    line_number=idx,
-                )
         except AppError:
             await db.rollback()
             raise
@@ -1627,35 +1625,51 @@ async def update_book_receipt(
             or target_year != int(edition.publish_year)
             or target_price != Decimal(edition.price)
         )
-        key = (int(edition.book_title_id), target_pub.lower(), target_year, target_price)
-        if key in planned_keys:
-            await db.rollback()
-            raise AppError(
-                status_code=status.HTTP_409_CONFLICT,
-                code="DUPLICATE_BOOK_EDITION",
-                message=Messages.BOOK_EDITION_DUPLICATE,
-                details={"edition_id": eid, "conflicting_edition_id": planned_keys[key]},
-            )
-        planned_keys[key] = eid
+        if not meta_changed:
+            continue
 
-        if meta_changed:
-            dup_id = await db.scalar(
-                select(BookEdition.id).where(
-                    BookEdition.book_title_id == edition.book_title_id,
-                    func.lower(BookEdition.publisher) == target_pub.lower(),
-                    BookEdition.publish_year == target_year,
-                    BookEdition.price == target_price,
-                    BookEdition.id != eid,
-                )
+        key = (int(edition.book_title_id), target_pub.lower(), target_year, target_price)
+        if key in planned_keys and planned_keys[key] != eid:
+            # Merge this receipt line into another line on the same receipt with identical tuple.
+            merge_target_by_edition[eid] = planned_keys[key]
+            continue
+
+        existing_match_id = await db.scalar(
+            select(BookEdition.id).where(
+                BookEdition.book_title_id == edition.book_title_id,
+                func.lower(BookEdition.publisher) == target_pub.lower(),
+                BookEdition.publish_year == target_year,
+                BookEdition.price == target_price,
+                BookEdition.id != eid,
             )
-            if dup_id is not None:
-                await db.rollback()
-                raise AppError(
-                    status_code=status.HTTP_409_CONFLICT,
-                    code="DUPLICATE_BOOK_EDITION",
-                    message=Messages.BOOK_EDITION_DUPLICATE,
-                    details={"edition_id": eid, "existing_edition_id": int(dup_id)},
-                )
+        )
+        if existing_match_id is not None and int(existing_match_id) not in edition_meta_updates:
+            # Auto-merge receipt line & its copies into the existing matching `SACH` edition.
+            merge_target_by_edition[eid] = int(existing_match_id)
+            planned_keys[key] = int(existing_match_id)
+            continue
+
+        # Check if any OTHER receipt shares `eid`.
+        # If shared -> split THIS receipt's line into a brand-new `SACH` edition so other
+        # receipts remain untouched on the old edition!
+        shared_other_receipt = await db.scalar(
+            select(BookReceiptDetail.receipt_id)
+            .where(
+                BookReceiptDetail.edition_id == eid,
+                BookReceiptDetail.receipt_id != receipt.id,
+            )
+            .limit(1)
+        )
+        if shared_other_receipt is not None:
+            split_new_meta_by_edition[eid] = (
+                int(edition.book_title_id),
+                target_pub,
+                target_year,
+                target_price,
+            )
+            planned_keys[key] = eid
+        else:
+            planned_keys[key] = eid
             edition_meta_updates[eid] = (target_pub, target_year, target_price)
 
     locked_copies_rows = (
@@ -1781,6 +1795,82 @@ async def update_book_receipt(
                 message=Messages.BOOK_EDITION_DUPLICATE,
             ) from exc
         raise
+
+    # Create brand-new `SACH` editions for shared lines split to new (NXB, NamXB, TriGia).
+    for old_eid, (btitle_id, target_pub, target_year, target_price) in (
+        split_new_meta_by_edition.items()
+    ):
+        new_edition = BookEdition(
+            book_title_id=btitle_id,
+            publisher=target_pub,
+            publish_year=target_year,
+            price=target_price,
+        )
+        db.add(new_edition)
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            await db.rollback()
+            if get_pg_error_code(exc) == PG_UNIQUE_VIOLATION:
+                raise AppError(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="DUPLICATE_BOOK_EDITION",
+                    message=Messages.BOOK_EDITION_DUPLICATE,
+                ) from exc
+            raise
+        merge_target_by_edition[old_eid] = int(new_edition.id)
+
+    # Merge or split receipt lines into their target `SACH` editions.
+    for old_eid, raw_target_eid in merge_target_by_edition.items():
+        moved_qty = final_qty_by_edition.get(old_eid, 0)
+        if moved_qty <= 0:
+            continue
+        target_eid = raw_target_eid
+        seen_chain = {old_eid}
+        while target_eid in merge_target_by_edition and target_eid not in seen_chain:
+            seen_chain.add(target_eid)
+            target_eid = merge_target_by_edition[target_eid]
+        if target_eid == old_eid:
+            continue
+
+        # 1. Ensure target `(maphieunhap, masach)` exists in `ctphieunhap` FIRST (FK requirement).
+        existing_target_detail = await db.scalar(
+            select(BookReceiptDetail).where(
+                BookReceiptDetail.receipt_id == receipt.id,
+                BookReceiptDetail.edition_id == target_eid,
+            )
+        )
+        if existing_target_detail is not None:
+            existing_target_detail.quantity = int(existing_target_detail.quantity) + moved_qty
+        else:
+            db.add(
+                BookReceiptDetail(
+                    receipt_id=receipt.id,
+                    edition_id=target_eid,
+                    quantity=moved_qty,
+                )
+            )
+        await db.flush()
+
+        # 2. Move physical copies from `(receipt, old_eid)` -> `(receipt, target_eid)`.
+        await db.execute(
+            update(BookCopy)
+            .where(BookCopy.receipt_id == receipt.id, BookCopy.edition_id == old_eid)
+            .values(edition_id=target_eid)
+        )
+        await db.flush()
+
+        # 3. Remove now-empty old `ctphieunhap` line so orphan `sach` can be cleaned up.
+        await db.execute(
+            delete(BookReceiptDetail).where(
+                BookReceiptDetail.receipt_id == receipt.id,
+                BookReceiptDetail.edition_id == old_eid,
+            )
+        )
+        removed_edition_ids.add(old_eid)
+        removed_edition_ids.discard(target_eid)
+        await db.flush()
+
     await _cleanup_orphan_editions(db, removed_edition_ids)
     await db.commit()
 
