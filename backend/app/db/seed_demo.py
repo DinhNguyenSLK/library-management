@@ -14,6 +14,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from dateutil.relativedelta import relativedelta
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -254,8 +255,8 @@ async def _seed_readers_and_renewals(
     session: AsyncSession,
     reader_types: dict[str, int],
     today: date,
-) -> dict[str, int]:
-    """Create 25 readers across valid, expiring-soon, expired, renewed, and 0-tx states."""
+) -> tuple[dict[str, int], dict[str, date], dict[str, list[date]]]:
+    """Create 28 readers spanning valid, expiring, expired, age-boundary, duplicate, and 0-tx."""
 
     def days_ago(n: int) -> date:
         return today - timedelta(days=n)
@@ -307,9 +308,10 @@ async def _seed_readers_and_renewals(
             12,
             "108 Điện Biên Phủ, Quận Bình Thạnh, TP.HCM",
             "baopq@uit.edu.vn",
-            205,
+            198,
         ),
         # R05–R09: Previously renewed cards (`PHIEUGIAHAN` history, currently valid)
+        # R05 created 390 days ago to hold 2 renewal slips (expired-then-renewed + early stacked).
         _ReaderSeedSpec(
             "R05",
             "Hoàng Thị Mai Anh",
@@ -319,7 +321,7 @@ async def _seed_readers_and_renewals(
             19,
             "72 Hoàng Diệu 2, Phường Linh Chiểu, TP. Thủ Đức, TP.HCM",
             "maianh.hoang@gmail.com",
-            260,
+            390,
         ),
         _ReaderSeedSpec(
             "R06",
@@ -365,7 +367,7 @@ async def _seed_readers_and_renewals(
             "24520612@gm.uit.edu.vn",
             198,
         ),
-        # R10–R12: Valid cards expiring soon (~18–35 days left — ideal for MH08 early-renewal modal)
+        # R10–R12: Valid cards expiring soon (~18–35 days left — MH08 stacked-renewal demo)
         _ReaderSeedSpec(
             "R10",
             "Ngô Phương Thảo",
@@ -399,7 +401,7 @@ async def _seed_readers_and_renewals(
             "mylinh.ly@gmail.com",
             148,
         ),
-        # R13–R21: Active valid readers for circulation, overdue, loss/damage, and fine scenarios
+        # R13–R21: Active valid readers for circulation, overdue, quota, loss/damage, and fines
         _ReaderSeedSpec(
             "R13",
             "Trương Quốc Khánh",
@@ -565,26 +567,94 @@ async def _seed_readers_and_renewals(
         reader_ids[spec.key] = created_reader.id
         reader_expiries[spec.key] = created_reader.card_expiry_date
 
-    # Record 5 card renewal slips (`PHIEUGIAHAN`, BM2) including 1 confirmed early renewal (`R07`)
-    renewals_spec: tuple[tuple[str, int, bool], ...] = (
-        ("R05", 70, False),
-        ("R06", 55, False),
-        ("R07", 45, True),  # Early renewal before initial expiry
-        ("R08", 30, False),
-        ("R09", 10, False),
+    # Special boundary & lookup-disambiguation readers (R26–R28), computed relative to `today`
+    # so age constraints hold on every calendar date of any year:
+    # - R26: Exact minimum age 18 ("QĐ1" lower boundary), valid card, 0 tx (deletable).
+    r26_created = days_ago(14)
+    r26_birth = (r26_created - timedelta(days=5)) - relativedelta(years=18)
+    # - R27: Age 55 at card creation (valid under "QĐ1") -> aged to 56 today (expired card).
+    #   Blocks MH08 renewal under default `TuoiToiDa = 55` ("QĐ2") until raised on MH19!
+    r27_created = days_ago(210)
+    r27_birth = (today - timedelta(days=30)) - relativedelta(years=56)
+    # - R28: Exact duplicate full name `"Nguyễn Văn An"` matching R01 (different birth date,
+    #   email, and active status) for MH08/MH13/MH14/MH16 autocomplete disambiguation demo.
+    r28_created = days_ago(12)
+    r28_birth = birth_date_for_age(25, 8, 10)
+
+    special_readers: tuple[tuple[str, str, str, date, str, str, date], ...] = (
+        (
+            "R26",
+            "Trịnh Ngọc Hân",
+            "Sinh viên",
+            r26_birth,
+            "KTX Khu B ĐHQG-HCM, Phường Đông Hòa, TP. Dĩ An, Bình Dương",
+            "26520108@gm.uit.edu.vn",
+            r26_created,
+        ),
+        (
+            "R27",
+            "Nguyễn Thành Công",
+            "Giảng viên",
+            r27_birth,
+            "245 Lý Tự Trọng, Quận 1, TP.HCM",
+            "congnt@uit.edu.vn",
+            r27_created,
+        ),
+        (
+            "R28",
+            "Nguyễn Văn An",
+            "Sinh viên",
+            r28_birth,
+            "28 Võ Trường Toản, Phường Linh Trung, TP. Thủ Đức, TP.HCM",
+            "24520999@gm.uit.edu.vn",
+            r28_created,
+        ),
     )
-    for r_key, renew_days_ago, is_early in renewals_spec:
-        await readers_service.renew_reader_card(
+    for key, full_name, rt_name, bday, address, email, created_dt in special_readers:
+        created_reader = await readers_service.create_reader(
+            session,
+            ReaderCreateRequest(
+                full_name=full_name,
+                reader_type_id=reader_types[rt_name],
+                birth_date=bday,
+                address=address,
+                email=email,
+                card_created_date=created_dt,
+            ),
+        )
+        reader_ids[key] = created_reader.id
+        reader_expiries[key] = created_reader.card_expiry_date
+
+    # Record 6 card renewal slips (`PHIEUGIAHAN`, BM2) anchored cleanly to each reader's expiry
+    # so post-expiry vs early stacked renewals remain deterministic on any calendar date:
+    # - R05 has 2 renewal slips (1st post-expiry, 2nd early stacked) for multi-renewal history.
+    renewal_dates_by_reader: dict[str, list[date]] = {}
+
+    async def _apply_renewal(r_key: str, renewal_date: date, *, is_early: bool) -> date:
+        slip = await readers_service.renew_reader_card(
             session,
             reader_ids[r_key],
             RenewalCreateRequest(
-                renewal_date=days_ago(renew_days_ago),
+                renewal_date=renewal_date,
                 confirmed=is_early,
                 expected_old_expiry_date=reader_expiries[r_key] if is_early else None,
             ),
         )
+        reader_expiries[r_key] = slip.new_expiry_date
+        renewal_dates_by_reader.setdefault(r_key, []).append(renewal_date)
+        return slip.new_expiry_date
 
-    return reader_ids
+    r05_first_renew = reader_expiries["R05"] + timedelta(days=7)
+    r05_second_expiry = await _apply_renewal("R05", r05_first_renew, is_early=False)
+    r05_second_renew = min(r05_second_expiry - timedelta(days=10), today - timedelta(days=5))
+    await _apply_renewal("R05", r05_second_renew, is_early=True)
+
+    await _apply_renewal("R06", reader_expiries["R06"] + timedelta(days=10), is_early=False)
+    await _apply_renewal("R07", reader_expiries["R07"] - timedelta(days=8), is_early=True)
+    await _apply_renewal("R08", reader_expiries["R08"] + timedelta(days=15), is_early=False)
+    await _apply_renewal("R09", reader_expiries["R09"] + timedelta(days=5), is_early=False)
+
+    return reader_ids, reader_expiries, renewal_dates_by_reader
 
 
 async def _seed_books_and_receipts(
@@ -593,7 +663,7 @@ async def _seed_books_and_receipts(
     authors: dict[str, int],
     today: date,
 ) -> tuple[dict[str, int], dict[str, list[int]]]:
-    """Create 26 book titles (`DAUSACH`), 6 intake receipts (`PHIEUNHAP`), and 104 copies."""
+    """Create 27 book titles (`DAUSACH`), 7 intake receipts (`PHIEUNHAP`), and 109 copies."""
 
     def days_ago(n: int) -> date:
         return today - timedelta(days=n)
@@ -763,6 +833,13 @@ async def _seed_books_and_receipts(
             "Văn học Việt Nam",
             ("Xuân Quỳnh", "Lưu Quang Vũ"),
         ),
+        # T27: 3-author title in unused Receipt 7 (`edition_count > 0`, `has_borrows == False`)
+        _BookTitleSeedSpec(
+            "T27",
+            "Kỹ Thuật Lập Trình Và Thiết Kế Giải Thuật",
+            "Công nghệ thông tin",
+            ("Donald Knuth", "Robert C. Martin", "Martin Fowler"),
+        ),
     )
 
     title_ids: dict[str, int] = {}
@@ -777,14 +854,15 @@ async def _seed_books_and_receipts(
         )
         title_ids[spec.key] = created_title.id
 
-    # Anchor publish years to `earliest_receipt_year - offset` (`offset <= 5`) so Formula (2.3)
+    # Anchor publish years to `earliest_receipt_year - offset` (`offset <= 4`) so Formula (2.3)
     # (`0 < publish_year <= receipt_date.year` and gap <= 8) holds on every day of any year.
-    base_year = days_ago(150).year
+    base_year = days_ago(215).year
+    receipt7_year = days_ago(2).year
     copies_by_title: dict[str, list[int]] = {key: [] for key in title_ids}
 
     receipts_spec: tuple[tuple[int, tuple[tuple[str, str, int, int, int], ...]], ...] = (
         (
-            150,
+            215,
             (
                 ("T01", "NXB Khoa Học và Kỹ Thuật", base_year - 3, 125_000, 4),
                 ("T02", "NXB Đại Học Quốc Gia TP.HCM", base_year - 2, 180_000, 4),
@@ -836,11 +914,20 @@ async def _seed_books_and_receipts(
                 ("T15", "NXB Trẻ", base_year, 115_000, 2),
             ),
         ),
-        # Receipt 6: Recent restock of T23
+        # Receipt 6: Recent restock of T23 (1 copy borrowed by R18 -> partially locked edit demo)
         (
             4,
             (
                 ("T23", "NXB Thế Giới", base_year - 1, 145_000, 2),
+            ),
+        ),
+        # Receipt 7: Unused receipt (`locked_copies == 0`, `can_delete == True` for MH12 demo).
+        # Uses exact 8-year boundary (`receipt7_year - 8`) on T27 for Formula (2.3) ("QĐ4").
+        (
+            2,
+            (
+                ("T27", "NXB Khoa Học và Kỹ Thuật", receipt7_year - 8, 210_000, 3),
+                ("T06", "NXB Kim Đồng", receipt7_year - 1, 72_000, 2),
             ),
         ),
     )
@@ -903,6 +990,8 @@ async def _create_fine_with_date(
 async def _seed_circulation_and_fines(
     session: AsyncSession,
     reader_ids: dict[str, int],
+    reader_expiries: dict[str, date],
+    renewal_dates_by_reader: dict[str, list[date]],
     copies: dict[str, list[int]],
     today: date,
 ) -> None:
@@ -912,7 +1001,34 @@ async def _seed_circulation_and_fines(
         return today - timedelta(days=n)
 
     # -------------------------------------------------------------------------
-    # 1. Historical wave ~3–4 months ago (includes Genre "C" for historical BM10.1)
+    # 0. Historical wave ~6.5 months ago (populates Q2 for BM10.1 range/yearly reports)
+    # -------------------------------------------------------------------------
+    r05_first_renew = renewal_dates_by_reader["R05"][0]
+    await circulation_service.create_borrow_slip(
+        session,
+        BorrowCreateRequest(
+            reader_id=reader_ids["R05"],
+            borrow_date=r05_first_renew + timedelta(days=2),
+            copy_ids=[copies["T01"][0], copies["T04"][0], copies["T07"][0]],
+        ),
+    )
+    await circulation_service.create_return_slip(
+        session,
+        ReturnCreateRequest(
+            reader_id=reader_ids["R05"],
+            return_date=r05_first_renew + timedelta(days=5),
+            items=[
+                ReturnItemRequest(copy_id=copies["T01"][0], return_condition="Bình thường"),
+                ReturnItemRequest(copy_id=copies["T04"][0], return_condition="Bình thường"),
+                ReturnItemRequest(copy_id=copies["T07"][0], return_condition="Bình thường"),
+            ],
+        ),
+        has_loss_permission=True,
+    )
+
+    # -------------------------------------------------------------------------
+    # 1. Historical wave ~3–4 months ago (includes Genre "C" for historical BM10.1;
+    #    reuses `T01[0]`, `T04[0]`, `T07[0]` on a 2nd borrow cycle)
     # -------------------------------------------------------------------------
     await circulation_service.create_borrow_slip(
         session,
@@ -936,8 +1052,8 @@ async def _seed_circulation_and_fines(
         has_loss_permission=True,
     )
 
-    # R02 (now expired card) returned 2 books 4 days late (8 days total -> 4 late days * 2 = 8.000đ)
-    # and paid 4.000đ partially, leaving 4.000đ unpaid debt on an expired card!
+    # R02 (now expired card) returned 2 books 4 days late (4 late days * 2 = 8,000 VND)
+    # and paid 4,000 VND partially, leaving 4,000 VND unpaid debt on an expired card!
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -966,7 +1082,7 @@ async def _seed_circulation_and_fines(
     )
 
     # -------------------------------------------------------------------------
-    # 2. Historical wave ~2 months ago (includes Genre "C", CNTT, Văn học)
+    # 2. Historical wave ~2 months ago ("C", "Công nghệ thông tin", "Văn học Việt Nam")
     # -------------------------------------------------------------------------
     await circulation_service.create_borrow_slip(
         session,
@@ -990,7 +1106,7 @@ async def _seed_circulation_and_fines(
         has_loss_permission=True,
     )
 
-    # R21 lost copy T05[3] (78.000đ) on time -> paid full 78.000đ (`ConLai = 0 đồng`, BM9 #1)
+    # R21 lost copy T05[3] (78,000 VND) on time -> paid full 78,000 VND (`ConLai = 0`, BM9 #1)
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1022,7 +1138,7 @@ async def _seed_circulation_and_fines(
     )
 
     # -------------------------------------------------------------------------
-    # 3. Historical wave ~1 month ago (last month's BM10.1 statistics)
+    # 3. Historical wave ~1 month ago (last month's BM10.1 statistics & prior-debt setup)
     # -------------------------------------------------------------------------
     await circulation_service.create_borrow_slip(
         session,
@@ -1046,7 +1162,30 @@ async def _seed_circulation_and_fines(
         has_loss_permission=True,
     )
 
-    # R08 damaged T19[3] (60.000đ) + 3 late days (3.000đ) = 63.000đ -> paid in full (BM9 #2)
+    # R20 earlier late return (3 late days = 3,000 VND unpaid `TongNoCu`) so her later
+    # loss/damage return slip proves `TongNoMoi > TienPhatKyNay` on BM7 & BM9!
+    await circulation_service.create_borrow_slip(
+        session,
+        BorrowCreateRequest(
+            reader_id=reader_ids["R20"],
+            borrow_date=days_ago(35),
+            copy_ids=[copies["T24"][1]],
+        ),
+    )
+    await circulation_service.create_return_slip(
+        session,
+        ReturnCreateRequest(
+            reader_id=reader_ids["R20"],
+            return_date=days_ago(28),
+            items=[
+                ReturnItemRequest(copy_id=copies["T24"][1], return_condition="Bình thường"),
+            ],
+        ),
+        has_loss_permission=True,
+    )
+
+    # R08 damaged T19[3] (60,000 VND) + 3 late days on 2 books (6,000 VND) = 66,000 VND ->
+    # paid in full (`ConLai = 0`, BM9 #2)
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1073,16 +1212,16 @@ async def _seed_circulation_and_fines(
     await _create_fine_with_date(
         session,
         reader_id=reader_ids["R08"],
-        amount_collected=63_000,
+        amount_collected=66_000,
         collection_date=days_ago(21),
     )
 
     # -------------------------------------------------------------------------
     # 4. Recent & current-month completed/loss/partial-fine workflows (BM7, BM8, BM9, BM10.1)
-    #    Note: Genre "C" & "Tài liệu tham khảo" have 0 borrows here so BM10.1 shows 0,00% rows!
+    #    Note: Genre "C" & "Tài liệu tham khảo" have 0 borrows here so BM10.1 shows 0.00% rows!
     # -------------------------------------------------------------------------
-    # R19 lost T04[3] (65.000đ) + 5 late days on 2 books (10.000đ) = 75.000đ -> paid 25.000đ,
-    # leaving 50.000đ outstanding debt for live MH16 demo (BM9 #3)!
+    # R19 lost T04[3] (65,000 VND) + 5 late days on 2 books (10,000 VND) = 75,000 VND ->
+    # paid in 2 installments (25,000 + 15,000 VND), leaving 35,000 VND for MH16 demo (BM9 #3)!
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1112,15 +1251,22 @@ async def _seed_circulation_and_fines(
         amount_collected=25_000,
         collection_date=days_ago(14),
     )
+    await _create_fine_with_date(
+        session,
+        reader_id=reader_ids["R19"],
+        amount_collected=15_000,
+        collection_date=days_ago(7),
+    )
 
-    # R20 damaged T18[3] (82.000đ) + returned 3 days late (3.000đ * 2 = 6.000đ) = 88.000đ unpaid
-    # debt ready for live MH16 fine collection (BM9 #4)!
+    # R20 returned 3 books 3 days late (9,000 VND) with `"Hư hỏng"` (`T18[3]`, 82,000 -> BM9 #4)
+    # and `"Mất"` (`T22[3]`, 135,000 VND -> BM9 #5) plus 1 `"Bình thường"` (`T22[0]`):
+    # `TienPhatKyNay = 226,000 VND`, `TongNoCu = 3,000 VND`, `TongNoMoi = 229,000 VND`!
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
             reader_id=reader_ids["R20"],
             borrow_date=days_ago(19),
-            copy_ids=[copies["T18"][3], copies["T22"][0]],
+            copy_ids=[copies["T18"][3], copies["T22"][3], copies["T22"][0]],
         ),
     )
     await circulation_service.create_return_slip(
@@ -1133,13 +1279,17 @@ async def _seed_circulation_and_fines(
                     copy_id=copies["T18"][3],
                     return_condition=ReturnCondition.DAMAGED.value,
                 ),
+                ReturnItemRequest(
+                    copy_id=copies["T22"][3],
+                    return_condition=ReturnCondition.LOST.value,
+                ),
                 ReturnItemRequest(copy_id=copies["T22"][0], return_condition="Bình thường"),
             ],
         ),
         has_loss_permission=True,
     )
 
-    # R14 had an earlier late return generating 15.000đ unpaid debt BEFORE her current loan
+    # R14 had an earlier late return creating 15,000 VND unpaid debt before her overdue loan
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1152,7 +1302,7 @@ async def _seed_circulation_and_fines(
         session,
         ReturnCreateRequest(
             reader_id=reader_ids["R14"],
-            return_date=days_ago(17),  # 5 late days * 3 books = 15.000đ debt
+            return_date=days_ago(17),  # 5 late days * 3 books = 15,000 VND debt
             items=[
                 ReturnItemRequest(copy_id=copies["T03"][0], return_condition="Bình thường"),
                 ReturnItemRequest(copy_id=copies["T15"][1], return_condition="Bình thường"),
@@ -1162,7 +1312,7 @@ async def _seed_circulation_and_fines(
         has_loss_permission=True,
     )
 
-    # R07 & R10 clean on-time returns inside the current month (enriches BM10.1 genre ratios)
+    # R07 clean on-time return inside the current month (enriches BM10.1 genre ratios)
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1185,7 +1335,7 @@ async def _seed_circulation_and_fines(
         has_loss_permission=True,
     )
 
-    # Today's fine payment receipt (BM8) on R11 after a 6-day late return (12.000đ paid today)
+    # Today's fine payment receipt (BM8) on R11 after a 6-day late return (12,000 VND paid today)
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1213,10 +1363,51 @@ async def _seed_circulation_and_fines(
         collection_date=today,
     )
 
+    # R05 ("power reader"): 3rd cycle on `T01[0]` & 2nd on `T09[0]`, 2 days late (4,000 VND),
+    # paid 2,000 VND partially -> 2,000 VND debt alongside renewals and an active loan!
+    await circulation_service.create_borrow_slip(
+        session,
+        BorrowCreateRequest(
+            reader_id=reader_ids["R05"],
+            borrow_date=days_ago(13),
+            copy_ids=[copies["T01"][0], copies["T09"][0]],
+        ),
+    )
+    await circulation_service.create_return_slip(
+        session,
+        ReturnCreateRequest(
+            reader_id=reader_ids["R05"],
+            return_date=days_ago(7),
+            items=[
+                ReturnItemRequest(copy_id=copies["T01"][0], return_condition="Bình thường"),
+                ReturnItemRequest(copy_id=copies["T09"][0], return_condition="Bình thường"),
+            ],
+        ),
+        has_loss_permission=True,
+    )
+    await _create_fine_with_date(
+        session,
+        reader_id=reader_ids["R05"],
+        amount_collected=2_000,
+        collection_date=days_ago(6),
+    )
+
     # -------------------------------------------------------------------------
     # 5. Currently OPEN OVERDUE loans (`MaPhieuTra IS NULL`, `HanTra < today`)
     #    Populates MH02 overdue KPI, MH18 (BM10.2), MH13 overdue block, and MH14 live fine preview!
     # -------------------------------------------------------------------------
+    # R04 (EXPIRED card!) borrowed 5 days before card expiry -> still unreturned & overdue!
+    # Demonstrates MH04 combined `"Hết hạn"` + `"Quá hạn"` filter and returning on an expired card.
+    r04_borrow_date = reader_expiries["R04"] - timedelta(days=5)
+    await circulation_service.create_borrow_slip(
+        session,
+        BorrowCreateRequest(
+            reader_id=reader_ids["R04"],
+            borrow_date=r04_borrow_date,
+            copy_ids=[copies["T03"][1]],
+        ),
+    )
+
     # R13: 2 copies borrowed 14 days ago -> due 10 days ago (10 days overdue!)
     await circulation_service.create_borrow_slip(
         session,
@@ -1249,8 +1440,19 @@ async def _seed_circulation_and_fines(
 
     # -------------------------------------------------------------------------
     # 6. Currently OPEN ON-TIME loans (`MaPhieuTra IS NULL`, `HanTra >= today`)
-    #    Populates MH02 on-time borrowed slice, MH13 quota guard, and partial-return demo!
+    #    Populates MH02 on-time slice, MH13 due-today / 4-of-5 / 5-of-5, and multi-slip return!
     # -------------------------------------------------------------------------
+    # R10: 1 copy borrowed 4 days ago -> `HanTra == today` (due TODAY: 0 days overdue today,
+    # 1 day overdue tomorrow in MH18 projected report; 4th borrow cycle on `T01[0]`!).
+    await circulation_service.create_borrow_slip(
+        session,
+        BorrowCreateRequest(
+            reader_id=reader_ids["R10"],
+            borrow_date=days_ago(4),
+            copy_ids=[copies["T01"][0]],
+        ),
+    )
+
     # R16: Holds 4 open books (borrowed 2 days ago, due in 2 days -> 4/5 quota used!)
     await circulation_service.create_borrow_slip(
         session,
@@ -1266,13 +1468,22 @@ async def _seed_circulation_and_fines(
         ),
     )
 
-    # R17: Holds 2 open books (borrowed yesterday, due in 3 days)
+    # R17: Holds 5/5 FULL QUOTA on-time books split across TWO separate borrow slips
+    # (immediately triggers MH13 quota-full guard and enables MH14 multi-slip return demo!).
+    await circulation_service.create_borrow_slip(
+        session,
+        BorrowCreateRequest(
+            reader_id=reader_ids["R17"],
+            borrow_date=days_ago(2),
+            copy_ids=[copies["T14"][1], copies["T21"][1], copies["T10"][2]],
+        ),
+    )
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
             reader_id=reader_ids["R17"],
             borrow_date=days_ago(1),
-            copy_ids=[copies["T14"][1], copies["T21"][1]],
+            copy_ids=[copies["T13"][1], copies["T15"][4]],
         ),
     )
 
@@ -1295,6 +1506,16 @@ async def _seed_circulation_and_fines(
             ],
         ),
         has_loss_permission=True,
+    )
+
+    # R05: Active on-time loan (3rd borrow cycle on `T09[0]`) completing her 360-degree profile
+    await circulation_service.create_borrow_slip(
+        session,
+        BorrowCreateRequest(
+            reader_id=reader_ids["R05"],
+            borrow_date=days_ago(1),
+            copy_ids=[copies["T09"][0]],
+        ),
     )
 
     # R09: Borrowed 1 book today (due in 4 days)
@@ -1331,11 +1552,20 @@ async def seed_demo_data(session: AsyncSession, *, reset: bool = False) -> bool:
     today = get_today()
     reader_types, genres, authors = await _seed_catalogs(session)
     await _seed_rbac_and_accounts(session)
-    reader_ids = await _seed_readers_and_renewals(session, reader_types, today)
+    reader_ids, reader_expiries, renewal_dates_by_reader = await _seed_readers_and_renewals(
+        session, reader_types, today
+    )
     _title_ids, copies_by_title = await _seed_books_and_receipts(
         session, genres, authors, today
     )
-    await _seed_circulation_and_fines(session, reader_ids, copies_by_title, today)
+    await _seed_circulation_and_fines(
+        session,
+        reader_ids,
+        reader_expiries,
+        renewal_dates_by_reader,
+        copies_by_title,
+        today,
+    )
     return True
 
 
