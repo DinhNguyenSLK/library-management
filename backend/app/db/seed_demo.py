@@ -49,6 +49,7 @@ from app.schemas.books import (
 from app.schemas.circulation import (
     BorrowCreateRequest,
     FineCreateRequest,
+    FineVoidRequest,
     ReturnCreateRequest,
     ReturnItemRequest,
 )
@@ -651,7 +652,13 @@ async def _seed_readers_and_renewals(
     await _apply_renewal("R05", r05_second_renew, is_early=True)
 
     await _apply_renewal("R06", reader_expiries["R06"] + timedelta(days=10), is_early=False)
-    await _apply_renewal("R07", reader_expiries["R07"] - timedelta(days=8), is_early=True)
+    r07_second_expiry = await _apply_renewal(
+        "R07", reader_expiries["R07"] - timedelta(days=8), is_early=True
+    )
+    # R07 2nd early stacked renewal: leaves older renewal locked (`is_latest=False`) while
+    # this latest renewal has no borrow after `old_expiry_date` (`can_edit/delete=True`).
+    r07_second_renew = min(r07_second_expiry - timedelta(days=15), today - timedelta(days=2))
+    await _apply_renewal("R07", r07_second_renew, is_early=True)
     await _apply_renewal("R08", reader_expiries["R08"] + timedelta(days=15), is_early=False)
     await _apply_renewal("R09", reader_expiries["R09"] + timedelta(days=5), is_early=False)
 
@@ -1185,8 +1192,8 @@ async def _seed_circulation_and_fines(
         has_loss_permission=True,
     )
 
-    # R08 damaged T19[3] (60,000 VND) + 3 late days on 2 books (6,000 VND) = 66,000 VND ->
-    # paid in full (`ConLai = 0`, BM9 #2)
+    # R08 mildly damaged T19[3] (25% damage -> 30% comp = 18,000 VND, stays `Có thể mượn`!)
+    # + 3 late days on 2 books (6,000 VND) = 24,000 VND -> paid in full (`ConLai = 0`, BM9 #2)
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1204,6 +1211,7 @@ async def _seed_circulation_and_fines(
                 ReturnItemRequest(
                     copy_id=copies["T19"][3],
                     return_condition=ReturnCondition.DAMAGED.value,
+                    damage_rate=25,
                 ),
                 ReturnItemRequest(copy_id=copies["T21"][0], return_condition="Bình thường"),
             ],
@@ -1213,7 +1221,7 @@ async def _seed_circulation_and_fines(
     await _create_fine_with_date(
         session,
         reader_id=reader_ids["R08"],
-        amount_collected=66_000,
+        amount_collected=24_000,
         collection_date=days_ago(21),
     )
 
@@ -1222,7 +1230,8 @@ async def _seed_circulation_and_fines(
     #    Note: Genre "C" & "Tài liệu tham khảo" have 0 borrows here so BM10.1 shows 0.00% rows!
     # -------------------------------------------------------------------------
     # R19 lost T04[3] (65,000 VND) + 5 late days on 2 books (10,000 VND) = 75,000 VND ->
-    # paid in 2 installments (25,000 + 15,000 VND), leaving 35,000 VND for MH16 demo (BM9 #3)!
+    # 1 mistyped receipt (50,000 VND) voided for audit demo, then paid in 2 valid installments
+    # (25,000 + 15,000 VND), leaving 35,000 VND for MH16 demo (BM9 #3)!
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1246,6 +1255,27 @@ async def _seed_circulation_and_fines(
         ),
         has_loss_permission=True,
     )
+    mistyped_fine = await circulation_service.create_fine_receipt(
+        session,
+        FineCreateRequest(
+            reader_id=reader_ids["R19"],
+            amount_collected=50_000,
+        ),
+    )
+    await session.execute(
+        update(FineReceipt)
+        .where(FineReceipt.id == mistyped_fine.fine_receipt_id)
+        .values(collection_date=days_ago(14))
+    )
+    await session.commit()
+    await circulation_service.void_fine_receipt(
+        session,
+        mistyped_fine.fine_receipt_id,
+        FineVoidRequest(
+            reason="Nhập nhầm số tiền thu (độc giả thanh toán 25.000 đ, hủy để lập lại phiếu đúng)"
+        ),
+        actor_username="thuthu_lan",
+    )
     await _create_fine_with_date(
         session,
         reader_id=reader_ids["R19"],
@@ -1259,9 +1289,9 @@ async def _seed_circulation_and_fines(
         collection_date=days_ago(7),
     )
 
-    # R20 returned 3 books 3 days late (9,000 VND) with `"Hư hỏng"` (`T18[3]`, 82,000 -> BM9 #4)
-    # and `"Mất"` (`T22[3]`, 135,000 VND -> BM9 #5) plus 1 `"Bình thường"` (`T22[0]`):
-    # `TienPhatKyNay = 226,000 VND`, `TongNoCu = 3,000 VND`, `TongNoMoi = 229,000 VND`!
+    # R20 returned 3 books 3 days late (9,000 VND) with severe `"Hư hỏng"` (`T18[3]`, 75% ->
+    # 61,500 VND, retired -> BM9 #4) and `"Mất"` (`T22[3]`, 135,000 VND -> BM9 #5) plus 1
+    # `"Bình thường"` (`T22[0]`): `TienPhatKyNay = 205,500 VND`, `TongNoCu = 3,000 VND`!
     await circulation_service.create_borrow_slip(
         session,
         BorrowCreateRequest(
@@ -1279,6 +1309,7 @@ async def _seed_circulation_and_fines(
                 ReturnItemRequest(
                     copy_id=copies["T18"][3],
                     return_condition=ReturnCondition.DAMAGED.value,
+                    damage_rate=75,
                 ),
                 ReturnItemRequest(
                     copy_id=copies["T22"][3],
