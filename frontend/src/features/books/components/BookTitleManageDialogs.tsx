@@ -300,6 +300,11 @@ export function EditBookTitleDialog({
                   variant="secondary"
                   className="shrink-0"
                   disabled={!selectedAuthorIdInput || isSaving}
+                  title={
+                    !selectedAuthorIdInput && !isSaving
+                      ? UI_STRINGS.common.disabledReasons.authorSelectRequired
+                      : undefined
+                  }
                   onClick={handleAddAuthor}
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
@@ -519,6 +524,9 @@ export function DeleteBookTitleDialog({
             type="button"
             variant="destructive"
             disabled={isDeleting || blockedInUse}
+            title={
+              blockedInUse && !isDeleting ? b.deleteTitleDisabledTooltip : undefined
+            }
             onClick={() => void handleConfirmDelete()}
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />

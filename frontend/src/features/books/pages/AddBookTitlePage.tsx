@@ -507,6 +507,11 @@ export function AddBookTitlePage() {
                 variant="secondary"
                 className="shrink-0"
                 disabled={!selectedAuthorIdInput || isSaving}
+                title={
+                  !selectedAuthorIdInput && !isSaving
+                    ? UI_STRINGS.common.disabledReasons.authorSelectRequired
+                    : undefined
+                }
                 onClick={handleAddAuthorToList}
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />

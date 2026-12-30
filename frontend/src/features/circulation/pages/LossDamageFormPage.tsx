@@ -540,6 +540,11 @@ export function LossDamageFormPage() {
                     type="button"
                     variant={isPostSaveMode ? "default" : "outline"}
                     disabled={!isPostSaveMode || !savedRecord}
+                    title={
+                      !isPostSaveMode || !savedRecord
+                        ? UI_STRINGS.common.disabledReasons.bm9PrintNeedsSavedReturn
+                        : undefined
+                    }
                     onClick={handlePrintBM9}
                   >
                     <Printer className="h-4 w-4" aria-hidden="true" />

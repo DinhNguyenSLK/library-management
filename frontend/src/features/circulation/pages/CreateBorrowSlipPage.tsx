@@ -1112,6 +1112,23 @@ export function CreateBorrowSlipPage() {
                   variant="secondary"
                   className="shrink-0"
                   disabled={!canEnterCopy || isLookingUpCopy}
+                  title={
+                    canEnterCopy || isSubmitting || isLookingUpCopy
+                      ? undefined
+                      : isLocked
+                        ? UI_STRINGS.common.disabledReasons.alreadySavedRefresh
+                        : settingsError
+                          ? settingsError
+                          : context === null
+                            ? UI_STRINGS.common.disabledReasons.borrowNeedsReader
+                            : !readerEligibility.eligible && readerEligibility.reason
+                              ? readerEligibility.reason
+                              : isQuotaReachedWithSlip && activeParams
+                                ? c.errors.borrowQuotaReached(
+                                    activeParams.max_borrow_books
+                                  )
+                                : undefined
+                  }
                   onClick={() => void handleAddBook()}
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />

@@ -258,6 +258,19 @@ export const UI_STRINGS = {
       fineNeedsReader: "Vui lòng tìm và chọn một độc giả trước khi thu tiền phạt.",
       fineNoDebt: "Độc giả hiện không có nợ tiền phạt cần thu.",
       fineAmountRequired: "Vui lòng nhập số tiền thu hợp lệ (> 0 và không vượt tổng nợ).",
+      fineVoidedNoReprint: "Phiếu thu tiền phạt đã bị hủy nên không thể in lại.",
+      returnEditLocked: "Phiếu trả này không thể chỉnh sửa để bảo toàn lịch sử lưu thông và công nợ.",
+      receiptQtyMinLocked: (locked: number) =>
+        `Không thể giảm số lượng thấp hơn ${locked} cuốn đã phát sinh mượn hoặc ngừng lưu hành.`,
+      receiptQtyMinOne: "Số lượng nhập tối thiểu của mỗi dòng ấn bản là 1 cuốn.",
+      authorSelectRequired: "Vui lòng chọn một tác giả trong danh sách trước khi thêm.",
+      borrowCopyInputRequired: "Vui lòng nhập hoặc chọn mã cuốn sách trước khi thêm.",
+      bm9NotGenerated: "Cuốn sách này không phát sinh phiếu xử lý mất, hư hỏng (BM9).",
+      bm9PrintNeedsSavedReturn:
+        "Chỉ có thể in phiếu ghi nhận mất, hư hỏng (BM9) sau khi lưu phiếu trả sách (BM7).",
+      reportDirtyRecompute:
+        "Điều kiện báo cáo vừa thay đổi, vui lòng bấm Lập báo cáo trước khi in hoặc xuất Excel.",
+      reportEmptyNoExport: "Báo cáo hiện chưa có dữ liệu để in hoặc xuất Excel.",
     },
   },
   readers: {

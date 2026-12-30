@@ -453,6 +453,13 @@ export function BorrowsByGenreReportPage() {
                 type="button"
                 variant="outline"
                 disabled={!canPrintOrExport}
+                title={
+                  canPrintOrExport || isLoadingReport
+                    ? undefined
+                    : isPeriodDirty || !matchesCurrentInputs
+                      ? UI_STRINGS.common.disabledReasons.reportDirtyRecompute
+                      : UI_STRINGS.common.disabledReasons.reportEmptyNoExport
+                }
                 onClick={handlePrintReport}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -464,6 +471,13 @@ export function BorrowsByGenreReportPage() {
                 type="button"
                 variant="outline"
                 disabled={!canPrintOrExport || isExporting}
+                title={
+                  canPrintOrExport || isLoadingReport || isExporting
+                    ? undefined
+                    : isPeriodDirty || !matchesCurrentInputs
+                      ? UI_STRINGS.common.disabledReasons.reportDirtyRecompute
+                      : UI_STRINGS.common.disabledReasons.reportEmptyNoExport
+                }
                 onClick={() => void handleExportExcel()}
               >
                 <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />

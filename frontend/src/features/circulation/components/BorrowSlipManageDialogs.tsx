@@ -477,6 +477,15 @@ export function EditBorrowSlipDialog({
                   disabled={
                     isSaving || isLookingUpCopy || isQuotaFull || !copyInput.trim()
                   }
+                  title={
+                    isSaving || isLookingUpCopy
+                      ? undefined
+                      : isQuotaFull
+                        ? c.errors.borrowQuotaReached(maxBooks)
+                        : !copyInput.trim()
+                          ? UI_STRINGS.common.disabledReasons.borrowCopyInputRequired
+                          : undefined
+                  }
                   onClick={() => void handleAddCopyFromInput()}
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />

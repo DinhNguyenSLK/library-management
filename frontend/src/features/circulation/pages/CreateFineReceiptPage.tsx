@@ -599,6 +599,17 @@ export function CreateFineReceiptPage() {
                     variant="outline"
                     className="shrink-0 border-[#BFE0D4] bg-[#ECF6F2]/65 text-xs font-medium text-[#1B4D3E] hover:border-[#2D7A62] hover:bg-[#ECF6F2]"
                     disabled={!canEnterAmount}
+                    title={
+                      canEnterAmount || isSubmitting
+                        ? undefined
+                        : isLocked
+                          ? UI_STRINGS.common.disabledReasons.alreadySavedRefresh
+                          : context === null
+                            ? UI_STRINGS.common.disabledReasons.fineNeedsReader
+                            : context.total_debt <= 0
+                              ? UI_STRINGS.common.disabledReasons.fineNoDebt
+                              : undefined
+                    }
                     onClick={() => {
                       if (context && context.total_debt > 0) {
                         handleAmountChange(String(context.total_debt));

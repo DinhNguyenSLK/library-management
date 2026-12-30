@@ -597,6 +597,11 @@ export function FineReceiptDetailDialog({
             data-testid="butInLaiBM8"
             type="button"
             disabled={!receipt || Boolean(receipt.is_voided)}
+            title={
+              receipt?.is_voided
+                ? UI_STRINGS.common.disabledReasons.fineVoidedNoReprint
+                : undefined
+            }
             onClick={onReprint}
           >
             <Printer className="h-4 w-4" aria-hidden="true" />

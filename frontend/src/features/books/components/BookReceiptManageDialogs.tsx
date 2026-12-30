@@ -545,6 +545,15 @@ export function EditBookReceiptDialog({
                               size="sm"
                               className="h-8 w-8 p-0"
                               disabled={isSaving || currentVal <= minAllowed}
+                              title={
+                                !isSaving && currentVal <= minAllowed
+                                  ? lockedCount > 0
+                                    ? UI_STRINGS.common.disabledReasons.receiptQtyMinLocked(
+                                        lockedCount
+                                      )
+                                    : UI_STRINGS.common.disabledReasons.receiptQtyMinOne
+                                  : undefined
+                              }
                               aria-label={b.decreaseQtyAria}
                               onClick={() =>
                                 setLineQty(

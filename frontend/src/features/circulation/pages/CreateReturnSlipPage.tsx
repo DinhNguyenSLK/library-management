@@ -1288,6 +1288,13 @@ export function CreateReturnSlipPage() {
                               variant="outline"
                               size="sm"
                               disabled={bm9Disabled}
+                              title={
+                                !bm9Disabled || isSubmitting
+                                  ? undefined
+                                  : isLocked
+                                    ? UI_STRINGS.common.disabledReasons.bm9NotGenerated
+                                    : returnDateError ?? undefined
+                              }
                               onClick={() => handleOpenBM9(loan.copy_id)}
                             >
                               <FileWarning className="h-3.5 w-3.5" aria-hidden="true" />

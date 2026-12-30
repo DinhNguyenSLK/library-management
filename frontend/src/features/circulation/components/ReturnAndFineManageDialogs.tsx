@@ -656,6 +656,11 @@ export function EditReturnSlipDialog({
             data-testid="butLuuSuaPhieuTra"
             type="button"
             disabled={!ctx || !ctx.can_modify || isSaving}
+            title={
+              ctx && !ctx.can_modify && !isSaving
+                ? (ctx.lock_reason ?? UI_STRINGS.common.disabledReasons.returnEditLocked)
+                : undefined
+            }
             onClick={() => void handleSave()}
           >
             <Save className="h-4 w-4" aria-hidden="true" />

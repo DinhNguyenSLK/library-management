@@ -410,6 +410,13 @@ export function OverdueBooksReportPage() {
                 type="button"
                 variant="outline"
                 disabled={!canPrintOrExport}
+                title={
+                  canPrintOrExport || isLoadingReport
+                    ? undefined
+                    : isDateDirty || !matchesCurrentInputs
+                      ? UI_STRINGS.common.disabledReasons.reportDirtyRecompute
+                      : UI_STRINGS.common.disabledReasons.reportEmptyNoExport
+                }
                 onClick={handlePrintReport}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
@@ -421,6 +428,13 @@ export function OverdueBooksReportPage() {
                 type="button"
                 variant="outline"
                 disabled={!canPrintOrExport || isExporting}
+                title={
+                  canPrintOrExport || isLoadingReport || isExporting
+                    ? undefined
+                    : isDateDirty || !matchesCurrentInputs
+                      ? UI_STRINGS.common.disabledReasons.reportDirtyRecompute
+                      : UI_STRINGS.common.disabledReasons.reportEmptyNoExport
+                }
                 onClick={() => void handleExportExcel()}
               >
                 <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
