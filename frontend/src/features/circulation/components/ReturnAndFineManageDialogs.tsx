@@ -475,7 +475,7 @@ export function EditReturnSlipDialog({
                     <TableHead className="w-24 px-2 text-center">
                       {c.colBorrowDate}
                     </TableHead>
-                    <TableHead className="w-44 px-2.5">
+                    <TableHead className="w-48 px-2.5">
                       {c.colReturnCondition}
                     </TableHead>
                     <TableHead className="w-24 px-2 text-right">
@@ -551,12 +551,12 @@ export function EditReturnSlipDialog({
                             Hạn: {formatDateVN(item.due_date)}
                           </div>
                         </TableCell>
-                        <TableCell className="px-2.5 py-2.5">
-                          <div className="space-y-1">
+                        <TableCell className="min-w-[184px] px-2.5 py-2.5">
+                          <div className="space-y-1.5">
                             <Select
                               id={`cboSuaTinhTrangTra-${item.copy_id}`}
                               data-testid={`cboSuaTinhTrangTra-${item.copy_id}`}
-                              className="h-8 text-xs"
+                              className="h-8 min-w-[172px] py-0 pl-2.5 pr-8 text-xs"
                               disabled={!ctx.can_modify || !sel.checked || isSaving}
                               value={sel.condition}
                               onChange={(e) =>
@@ -586,7 +586,7 @@ export function EditReturnSlipDialog({
                               <Select
                                 id={`cboSuaMucHuHong-${item.copy_id}`}
                                 data-testid={`cboSuaMucHuHong-${item.copy_id}`}
-                                className="h-7 border-amber-200/90 bg-amber-50/50 text-[11px] font-medium text-amber-900"
+                                className="h-8 min-w-[172px] border-amber-200/90 bg-amber-50/50 py-0 pl-2.5 pr-8 text-xs font-medium text-amber-900"
                                 disabled={!ctx.can_modify || isSaving}
                                 value={String(
                                   sel.damageRate ?? damageLevels[0].damage_rate

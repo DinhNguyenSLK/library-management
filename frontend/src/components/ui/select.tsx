@@ -15,7 +15,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         ref={ref}
         disabled={disabled}
         className={cn(
-          "flex h-10 w-full appearance-none rounded-lg border border-slate-200/95 bg-white pl-3.5 pr-9 py-2 text-sm text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.02)] transition-all hover:border-slate-300 focus-visible:border-[#2D7A62] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D7A62]/20 disabled:cursor-not-allowed disabled:border-slate-200/80 disabled:bg-slate-50 disabled:text-slate-500",
+          "flex h-10 w-full appearance-none rounded-lg border border-slate-200/95 bg-white pl-3.5 pr-9 py-0 text-sm text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.02)] transition-all hover:border-slate-300 focus-visible:border-[#2D7A62] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D7A62]/20 disabled:cursor-not-allowed disabled:border-slate-200/80 disabled:bg-slate-50 disabled:text-slate-500",
           className
         )}
         {...props}
