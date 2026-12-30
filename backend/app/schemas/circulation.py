@@ -145,6 +145,7 @@ class ReturnDamageLevelOption(BaseModel):
     id: int
     damage_rate: int
     compensation_rate: float
+    retires_book: bool = True
     description: str
 
 

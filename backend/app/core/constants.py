@@ -95,11 +95,11 @@ DEFAULT_PARAMETERS: dict[ParamKey, Decimal] = {
     ParamKey.APPLY_COMPENSATION: Decimal("1"),
 }
 
-DEFAULT_DAMAGE_LEVELS: tuple[tuple[int, Decimal, str], ...] = (
-    (25, Decimal("0.30"), "Hư hỏng nhẹ (rách bìa, bẩn trang)"),
-    (50, Decimal("0.50"), "Hư hỏng trung bình (rách nhiều trang)"),
-    (75, Decimal("0.80"), "Hư hỏng nặng (bong gáy, thấm nước)"),
-    (100, Decimal("1.00"), "Hư hỏng hoàn toàn (không thể phục hồi)"),
+DEFAULT_DAMAGE_LEVELS: tuple[tuple[int, Decimal, bool, str], ...] = (
+    (25, Decimal("0.30"), False, "Hư hỏng nhẹ (rách bìa, bẩn trang)"),
+    (50, Decimal("0.50"), False, "Hư hỏng trung bình (rách nhiều trang)"),
+    (75, Decimal("0.80"), True, "Hư hỏng nặng (bong gáy, thấm nước)"),
+    (100, Decimal("1.00"), True, "Hư hỏng hoàn toàn (không thể phục hồi)"),
 )
 
 DEFAULT_READER_TYPES: tuple[str, ...] = ("X", "Y")

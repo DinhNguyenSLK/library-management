@@ -112,6 +112,7 @@ export interface ReturnDamageLevelOption {
   id: number;
   damage_rate: number;
   compensation_rate: number;
+  retires_book?: boolean;
   description: string;
 }
 

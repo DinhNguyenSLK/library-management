@@ -87,7 +87,7 @@ EXPECTED_TABLE_COLUMNS: dict[str, set[str]] = {
         "tileboithuongapdung",
         "tienboithuong",
     },
-    "muchuhong": {"mamuchuhong", "tilehuhong", "tileboithuong", "mota"},
+    "muchuhong": {"mamuchuhong", "tilehuhong", "tileboithuong", "ngungluuhanh", "mota"},
     "thamso": {"tenthamso", "giatri"},
     "nhomnguoidung": {"manhom", "tennhom"},
     "chucnang": {"machucnang", "tenchucnang"},

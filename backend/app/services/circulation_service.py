@@ -641,6 +641,7 @@ async def get_return_context(db: AsyncSession, reader_id: int) -> ReturnContextR
                     compensation_rate=float(
                         Decimal(lvl.compensation_rate).quantize(_TWO_DECIMALS)
                     ),
+                    retires_book=bool(lvl.retires_book),
                     description=lvl.description,
                 )
                 for lvl in damage_rows
@@ -662,6 +663,7 @@ class _ComputedReturnLine:
     return_condition: ReturnCondition
     applied_damage_rate: int | None
     applied_comp_rate: Decimal
+    retires_book: bool
     late_fine: int
     compensation_amount: int
 
@@ -787,11 +789,14 @@ async def create_return_slip(
         else Decimal("0.00")
     )
 
-    damage_comp_by_rate: dict[int, Decimal] = {}
+    damage_tier_by_rate: dict[int, tuple[Decimal, bool]] = {}
     if any(rate is not None for rate in requested_damage_rates.values()):
         damage_rows = (await db.scalars(select(DamageLevel))).all()
-        damage_comp_by_rate = {
-            int(lvl.damage_rate): Decimal(lvl.compensation_rate).quantize(_TWO_DECIMALS)
+        damage_tier_by_rate = {
+            int(lvl.damage_rate): (
+                Decimal(lvl.compensation_rate).quantize(_TWO_DECIMALS),
+                bool(lvl.retires_book),
+            )
             for lvl in damage_rows
         }
 
@@ -862,9 +867,10 @@ async def create_return_slip(
         applied_damage_rate: int | None = None
         if condition == ReturnCondition.LOST:
             line_comp_rate = default_comp_rate
+            line_retires_book = True
         elif condition == ReturnCondition.DAMAGED:
             if req_damage_rate is not None:
-                if req_damage_rate not in damage_comp_by_rate:
+                if req_damage_rate not in damage_tier_by_rate:
                     await db.rollback()
                     raise AppError(
                         status_code=status.HTTP_400_BAD_REQUEST,
@@ -872,16 +878,16 @@ async def create_return_slip(
                         message=f"{Messages.RETURN_DAMAGE_LEVEL_INVALID} ({req_damage_rate}%)",
                         details={"copy_id": cid, "damage_rate": req_damage_rate},
                     )
+                tier_comp_rate, tier_retires_book = damage_tier_by_rate[req_damage_rate]
                 applied_damage_rate = req_damage_rate
-                line_comp_rate = (
-                    damage_comp_by_rate[req_damage_rate]
-                    if apply_compensation
-                    else Decimal("0.00")
-                )
+                line_comp_rate = tier_comp_rate if apply_compensation else Decimal("0.00")
+                line_retires_book = tier_retires_book
             else:
                 line_comp_rate = default_comp_rate
+                line_retires_book = True
         else:
             line_comp_rate = Decimal("0.00")
+            line_retires_book = False
 
         compensation_amount = (
             calculate_compensation_amount(edition_price, line_comp_rate)
@@ -914,6 +920,7 @@ async def create_return_slip(
             return_condition=condition,
             applied_damage_rate=applied_damage_rate,
             applied_comp_rate=line_comp_rate,
+            retires_book=line_retires_book,
             late_fine=late_fine,
             compensation_amount=compensation_amount,
         )
@@ -979,9 +986,9 @@ async def create_return_slip(
             )
 
         target_status = (
-            BookCopyStatus.AVAILABLE.value
-            if line.return_condition == ReturnCondition.NORMAL
-            else BookCopyStatus.RETIRED.value
+            BookCopyStatus.RETIRED.value
+            if line.retires_book
+            else BookCopyStatus.AVAILABLE.value
         )
         copy_res = await db.execute(
             update(BookCopy)

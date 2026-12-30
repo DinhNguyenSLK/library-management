@@ -1202,33 +1202,64 @@ export function CreateReturnSlipPage() {
                             {sel.checked &&
                             sel.condition === cond.damaged &&
                             damageLevels.length > 0 ? (
-                              <Select
-                                id={`cboMucHuHong-${loan.copy_id}`}
-                                data-testid={`cboMucHuHong-${loan.copy_id}`}
-                                aria-label={`${c.damageLevelSelectLabel} ${loan.copy_id}`}
-                                className="h-7 min-w-[136px] border-amber-200/90 bg-amber-50/50 pl-2 pr-7 text-[11px] font-medium text-amber-900"
-                                disabled={isLocked || isSubmitting}
-                                value={String(
-                                  sel.damageRate ?? damageLevels[0].damage_rate
-                                )}
-                                onChange={(e) =>
-                                  handleDamageRateChange(
-                                    loan.copy_id,
-                                    Number(e.target.value)
-                                  )
-                                }
+                              <>
+                                <Select
+                                  id={`cboMucHuHong-${loan.copy_id}`}
+                                  data-testid={`cboMucHuHong-${loan.copy_id}`}
+                                  aria-label={`${c.damageLevelSelectLabel} ${loan.copy_id}`}
+                                  className="h-7 min-w-[136px] border-amber-200/90 bg-amber-50/50 pl-2 pr-7 text-[11px] font-medium text-amber-900"
+                                  disabled={isLocked || isSubmitting}
+                                  value={String(
+                                    sel.damageRate ?? damageLevels[0].damage_rate
+                                  )}
+                                  onChange={(e) =>
+                                    handleDamageRateChange(
+                                      loan.copy_id,
+                                      Number(e.target.value)
+                                    )
+                                  }
+                                >
+                                  {damageLevels.map((lvl) => (
+                                    <option key={lvl.id} value={String(lvl.damage_rate)}>
+                                      {c.damageLevelShortOption(
+                                        lvl.damage_rate,
+                                        formatCompensationRatePercent(
+                                          lvl.compensation_rate
+                                        )
+                                      )}
+                                    </option>
+                                  ))}
+                                </Select>
+                                {(() => {
+                                  const activeTier = damageLevels.find(
+                                    (lvl) =>
+                                      lvl.damage_rate ===
+                                      (sel.damageRate ?? damageLevels[0].damage_rate)
+                                  );
+                                  const willRetire = activeTier?.retires_book ?? true;
+                                  return (
+                                    <p
+                                      data-testid={`lblTrangThaiSauTra-${loan.copy_id}`}
+                                      className={
+                                        willRetire
+                                          ? "text-[11px] font-medium text-red-700"
+                                          : "text-[11px] font-medium text-[#1B4D3E]"
+                                      }
+                                    >
+                                      {willRetire
+                                        ? c.returnStatusWillRetire
+                                        : c.returnStatusWillStayAvailable}
+                                    </p>
+                                  );
+                                })()}
+                              </>
+                            ) : sel.checked && sel.condition === cond.lost ? (
+                              <p
+                                data-testid={`lblTrangThaiSauTra-${loan.copy_id}`}
+                                className="text-[11px] font-medium text-red-700"
                               >
-                                {damageLevels.map((lvl) => (
-                                  <option key={lvl.id} value={String(lvl.damage_rate)}>
-                                    {c.damageLevelShortOption(
-                                      lvl.damage_rate,
-                                      formatCompensationRatePercent(
-                                        lvl.compensation_rate
-                                      )
-                                    )}
-                                  </option>
-                                ))}
-                              </Select>
+                                {c.returnStatusWillRetire}
+                              </p>
                             ) : null}
                           </div>
                         </TableCell>

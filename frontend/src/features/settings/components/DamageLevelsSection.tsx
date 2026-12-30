@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -73,12 +74,14 @@ export function DamageLevelsSection({
 
   const [newDamageRate, setNewDamageRate] = useState("");
   const [newCompPercent, setNewCompPercent] = useState("");
+  const [newRetiresBook, setNewRetiresBook] = useState(false);
   const [newDesc, setNewDesc] = useState("");
   const [isAdding, setIsAdding] = useState(false);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDamageRate, setEditDamageRate] = useState("");
   const [editCompPercent, setEditCompPercent] = useState("");
+  const [editRetiresBook, setEditRetiresBook] = useState(true);
   const [editDesc, setEditDesc] = useState("");
   const [busyRowId, setBusyRowId] = useState<number | null>(null);
 
@@ -111,10 +114,12 @@ export function DamageLevelsSection({
       const created = await createDamageLevelApi({
         damage_rate: damageRate,
         compensation_rate: compRatio,
+        retires_book: newRetiresBook,
         description,
       });
       setNewDamageRate("");
       setNewCompPercent("");
+      setNewRetiresBook(false);
       setNewDesc("");
       setBanner({
         variant: "success",
@@ -139,6 +144,7 @@ export function DamageLevelsSection({
     setEditingId(item.id);
     setEditDamageRate(String(item.damage_rate));
     setEditCompPercent(ratioToPercentString(item.compensation_rate));
+    setEditRetiresBook(item.retires_book ?? true);
     setEditDesc(item.description);
     setBanner(null);
   }
@@ -170,6 +176,7 @@ export function DamageLevelsSection({
       const updated = await updateDamageLevelApi(levelId, {
         damage_rate: damageRate,
         compensation_rate: compRatio,
+        retires_book: editRetiresBook,
         description,
       });
       setEditingId(null);
@@ -240,80 +247,102 @@ export function DamageLevelsSection({
         ) : null}
 
         {/* Inline Add Form */}
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/70 p-3.5 sm:grid-cols-12 sm:items-end">
-          <div className="space-y-1.5 sm:col-span-3">
-            <Label htmlFor="txtTiLeHuHongMoi" required>
-              {s.damageRateCol}
-            </Label>
-            <Input
-              id="txtTiLeHuHongMoi"
-              data-testid="txtTiLeHuHongMoi"
-              type="text"
-              inputMode="numeric"
-              className="bg-white tabular-nums"
-              placeholder={s.damageRatePlaceholder}
+        <div className="space-y-3 rounded-xl border border-slate-200/85 bg-slate-50/70 p-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+            <div className="space-y-1.5 sm:col-span-3">
+              <Label htmlFor="txtTiLeHuHongMoi" required>
+                {s.damageRateCol}
+              </Label>
+              <Input
+                id="txtTiLeHuHongMoi"
+                data-testid="txtTiLeHuHongMoi"
+                type="text"
+                inputMode="numeric"
+                className="bg-white tabular-nums"
+                placeholder={s.damageRatePlaceholder}
+                disabled={isAdding}
+                value={newDamageRate}
+                onKeyDown={(e) => preventNonIntegerKeyDown(e)}
+                onChange={(e) => {
+                  setNewDamageRate(e.target.value);
+                  setBanner(null);
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-3">
+              <Label htmlFor="txtTiLeBoiThuongMoi" required>
+                {s.damageCompRateCol}
+              </Label>
+              <Input
+                id="txtTiLeBoiThuongMoi"
+                data-testid="txtTiLeBoiThuongMoi"
+                type="text"
+                inputMode="numeric"
+                className="bg-white tabular-nums"
+                placeholder={s.damageCompPercentPlaceholder}
+                disabled={isAdding}
+                value={newCompPercent}
+                onKeyDown={(e) => preventNonIntegerKeyDown(e)}
+                onChange={(e) => {
+                  setNewCompPercent(e.target.value);
+                  setBanner(null);
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-4">
+              <Label htmlFor="txtMoTaHuHongMoi">{s.damageDescCol}</Label>
+              <Input
+                id="txtMoTaHuHongMoi"
+                data-testid="txtMoTaHuHongMoi"
+                type="text"
+                maxLength={100}
+                className="bg-white"
+                placeholder={s.damageDescPlaceholder}
+                disabled={isAdding}
+                value={newDesc}
+                onChange={(e) => {
+                  setNewDesc(e.target.value);
+                  setBanner(null);
+                }}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <Button
+                id="butThemMucHuHong"
+                data-testid="butThemMucHuHong"
+                type="button"
+                className="w-full"
+                disabled={isAdding}
+                onClick={() => void handleAdd()}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{isAdding ? s.damageAddingButton : s.damageAddButton}</span>
+              </Button>
+            </div>
+          </div>
+
+          <label
+            htmlFor="chkNgungLuuHanhMoi"
+            className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700"
+          >
+            <Checkbox
+              id="chkNgungLuuHanhMoi"
+              data-testid="chkNgungLuuHanhMoi"
+              checked={newRetiresBook}
               disabled={isAdding}
-              value={newDamageRate}
-              onKeyDown={(e) => preventNonIntegerKeyDown(e)}
               onChange={(e) => {
-                setNewDamageRate(e.target.value);
+                setNewRetiresBook(e.target.checked);
                 setBanner(null);
               }}
             />
-          </div>
-
-          <div className="space-y-1.5 sm:col-span-3">
-            <Label htmlFor="txtTiLeBoiThuongMoi" required>
-              {s.damageCompRateCol}
-            </Label>
-            <Input
-              id="txtTiLeBoiThuongMoi"
-              data-testid="txtTiLeBoiThuongMoi"
-              type="text"
-              inputMode="numeric"
-              className="bg-white tabular-nums"
-              placeholder={s.damageCompPercentPlaceholder}
-              disabled={isAdding}
-              value={newCompPercent}
-              onKeyDown={(e) => preventNonIntegerKeyDown(e)}
-              onChange={(e) => {
-                setNewCompPercent(e.target.value);
-                setBanner(null);
-              }}
-            />
-          </div>
-
-          <div className="space-y-1.5 sm:col-span-4">
-            <Label htmlFor="txtMoTaHuHongMoi">{s.damageDescCol}</Label>
-            <Input
-              id="txtMoTaHuHongMoi"
-              data-testid="txtMoTaHuHongMoi"
-              type="text"
-              maxLength={100}
-              className="bg-white"
-              placeholder={s.damageDescPlaceholder}
-              disabled={isAdding}
-              value={newDesc}
-              onChange={(e) => {
-                setNewDesc(e.target.value);
-                setBanner(null);
-              }}
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <Button
-              id="butThemMucHuHong"
-              data-testid="butThemMucHuHong"
-              type="button"
-              className="w-full"
-              disabled={isAdding}
-              onClick={() => void handleAdd()}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>{isAdding ? s.damageAddingButton : s.damageAddButton}</span>
-            </Button>
-          </div>
+            <span>{s.damageRetireCheckboxLabel}</span>
+            <Badge variant={newRetiresBook ? "danger" : "available"} className="text-[10px]">
+              {newRetiresBook ? s.damageRetireBadgeYes : s.damageRetireBadgeNo}
+            </Badge>
+          </label>
         </div>
 
         {/* Damage Levels Table */}
@@ -324,8 +353,9 @@ export function DamageLevelsSection({
                 <TableHead className="w-12 text-center">
                   {UI_STRINGS.common.stt}
                 </TableHead>
-                <TableHead className="w-40 text-right">{s.damageRateCol}</TableHead>
-                <TableHead className="w-44 text-right">{s.damageCompRateCol}</TableHead>
+                <TableHead className="w-36 text-right">{s.damageRateCol}</TableHead>
+                <TableHead className="w-40 text-right">{s.damageCompRateCol}</TableHead>
+                <TableHead className="w-40 text-center">{s.damageRetireCol}</TableHead>
                 <TableHead>{s.damageDescCol}</TableHead>
                 <TableHead className="w-40 text-right">
                   {UI_STRINGS.common.actions}
@@ -335,13 +365,13 @@ export function DamageLevelsSection({
             <TableBody>
               {damageQuery.isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-6 text-center text-slate-500">
+                  <TableCell colSpan={6} className="py-6 text-center text-slate-500">
                     {UI_STRINGS.app.loading}
                   </TableCell>
                 </TableRow>
               ) : items.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-6 text-center text-slate-500">
+                  <TableCell colSpan={6} className="py-6 text-center text-slate-500">
                     {s.damageEmptyMessage}
                   </TableCell>
                 </TableRow>
@@ -388,6 +418,37 @@ export function DamageLevelsSection({
                           <span className="font-semibold text-[#1B4D3E]">
                             {formatCompensationRatePercent(item.compensation_rate)}
                           </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {isEditing ? (
+                          <label
+                            htmlFor={`chkSuaNgungLuuHanh-${item.id}`}
+                            className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700"
+                          >
+                            <Checkbox
+                              id={`chkSuaNgungLuuHanh-${item.id}`}
+                              data-testid={`chkSuaNgungLuuHanh-${item.id}`}
+                              checked={editRetiresBook}
+                              disabled={isBusy}
+                              onChange={(e) => setEditRetiresBook(e.target.checked)}
+                            />
+                            <span>
+                              {editRetiresBook
+                                ? s.damageRetireBadgeYes
+                                : s.damageRetireBadgeNo}
+                            </span>
+                          </label>
+                        ) : (
+                          <Badge
+                            variant={
+                              item.retires_book !== false ? "danger" : "available"
+                            }
+                          >
+                            {item.retires_book !== false
+                              ? s.damageRetireBadgeYes
+                              : s.damageRetireBadgeNo}
+                          </Badge>
                         )}
                       </TableCell>
                       <TableCell>

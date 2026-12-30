@@ -406,26 +406,53 @@ export function LossDamageFormPage() {
                     {!isPostSaveMode &&
                     displayData.bookCondition === cond.damaged &&
                     damageLevels.length > 0 ? (
-                      <Select
-                        id="cboMucHuHong"
-                        data-testid="cboMucHuHong"
-                        aria-label={c.damageLevelSelectLabel}
-                        className="mt-1.5 h-9 border-amber-200/90 bg-amber-50/50 text-xs font-medium text-amber-900"
-                        value={String(
-                          selectedDamageRate ?? damageLevels[0].damage_rate
-                        )}
-                        onChange={(e) => setSelectedDamageRate(Number(e.target.value))}
-                      >
-                        {damageLevels.map((lvl) => (
-                          <option key={lvl.id} value={String(lvl.damage_rate)}>
-                            {c.damageLevelOptionLabel(
-                              lvl.damage_rate,
-                              formatCompensationRatePercent(lvl.compensation_rate),
-                              lvl.description
-                            )}
-                          </option>
-                        ))}
-                      </Select>
+                      <>
+                        <Select
+                          id="cboMucHuHong"
+                          data-testid="cboMucHuHong"
+                          aria-label={c.damageLevelSelectLabel}
+                          className="mt-1.5 h-9 border-amber-200/90 bg-amber-50/50 text-xs font-medium text-amber-900"
+                          value={String(
+                            selectedDamageRate ?? damageLevels[0].damage_rate
+                          )}
+                          onChange={(e) => setSelectedDamageRate(Number(e.target.value))}
+                        >
+                          {damageLevels.map((lvl) => (
+                            <option key={lvl.id} value={String(lvl.damage_rate)}>
+                              {c.damageLevelOptionLabel(
+                                lvl.damage_rate,
+                                formatCompensationRatePercent(lvl.compensation_rate),
+                                lvl.description
+                              )}
+                            </option>
+                          ))}
+                        </Select>
+                        {(() => {
+                          const activeTier = damageLevels.find(
+                            (lvl) =>
+                              lvl.damage_rate ===
+                              (selectedDamageRate ?? damageLevels[0].damage_rate)
+                          );
+                          const willRetire = activeTier?.retires_book ?? true;
+                          return (
+                            <p
+                              className={
+                                willRetire
+                                  ? "mt-1 text-xs font-medium text-red-700"
+                                  : "mt-1 text-xs font-medium text-[#1B4D3E]"
+                              }
+                            >
+                              {willRetire
+                                ? c.returnStatusWillRetire
+                                : c.returnStatusWillStayAvailable}
+                            </p>
+                          );
+                        })()}
+                      </>
+                    ) : !isPostSaveMode && displayData.bookCondition === cond.lost ? (
+                      <p className="mt-1 text-xs font-medium text-red-700">
+                        {c.returnStatusWillRetire}
+                      </p>
                     ) : isPostSaveMode && displayData.appliedDamageRate !== null ? (
                       <p
                         id="lblMucHuHongApDung"
