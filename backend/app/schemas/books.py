@@ -175,12 +175,15 @@ class BookReceiptCreateRequest(BaseModel):
 
 
 class BookReceiptUpdateItemRequest(BaseModel):
-    """Single edition quantity adjustment on `PUT /api/v1/book-receipts/{receipt_id}`."""
+    """Single edition adjustment on `PUT /api/v1/book-receipts/{receipt_id}`."""
 
     model_config = ConfigDict(extra="forbid")
 
     edition_id: StrictJsonInt
     quantity: StrictJsonInt
+    publisher: NfcCollapsibleText | None = None
+    publish_year: StrictJsonInt | None = None
+    price: StrictJsonInt | None = None
 
 
 class BookReceiptUpdateRequest(BaseModel):
@@ -207,6 +210,7 @@ class BookReceiptItemResponse(BaseModel):
     copy_ids: list[int]
     locked_copy_count: int = 0
     removable_copy_count: int = 0
+    shared_receipt_count: int = 1
 
 
 class BookReceiptResponse(BaseModel):
@@ -256,6 +260,8 @@ class BookEditionInventoryItemResponse(BaseModel):
     available_copies: int
     borrowed_copies: int
     retired_copies: int
+    locked_copies: int = 0
+    can_delete: bool = True
     earliest_receipt_date: date | None = None
 
 

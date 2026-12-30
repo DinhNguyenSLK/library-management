@@ -1968,3 +1968,58 @@ async def test_book_edition_inventory_filters_and_update_guards(
             json={"publisher": "NXB Mới", "publish_year": today.year, "price": 85000},
         )
     ).status_code == 403
+
+    # Admin: test receipt metadata update (NXB/year/price) & guarded book edition deletion.
+    await _login_admin(client)
+    fresh_receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": today.isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title_id,
+                        "publisher": "NXB Cũ",
+                        "publish_year": today.year - 1,
+                        "price": 50000,
+                        "quantity": 2,
+                    }
+                ],
+            },
+        )
+    ).json()
+    fresh_rid = fresh_receipt["receipt_id"]
+    fresh_eid = fresh_receipt["items"][0]["edition_id"]
+
+    # Update publisher, publish_year, price, and quantity directly via PUT /book-receipts/{id}.
+    upd_receipt = await client.put(
+        f"/api/v1/book-receipts/{fresh_rid}",
+        json={
+            "receipt_date": today.isoformat(),
+            "items": [
+                {
+                    "edition_id": fresh_eid,
+                    "quantity": 3,
+                    "publisher": "NXB Mới Sửa",
+                    "publish_year": today.year,
+                    "price": 65000,
+                }
+            ],
+        },
+    )
+    assert upd_receipt.status_code == 200
+    upd_item = upd_receipt.json()["items"][0]
+    assert upd_item["publisher"] == "NXB Mới Sửa"
+    assert upd_item["publish_year"] == today.year
+    assert upd_item["price"] == 65000
+    assert upd_item["quantity"] == 3
+
+    # Used edition `ed1_id` (has borrowed & retired copies) -> DELETE blocked (409).
+    del_used = await client.delete(f"/api/v1/books/editions/{ed1_id}")
+    assert del_used.status_code == 409
+    assert del_used.json()["code"] == "BOOK_EDITION_DELETE_RESTRICTED"
+
+    # Untouched edition `fresh_eid` -> DELETE succeeds and cleans up empty receipt `fresh_rid`.
+    del_fresh = await client.delete(f"/api/v1/books/editions/{fresh_eid}")
+    assert del_fresh.status_code == 200
+    assert (await client.get(f"/api/v1/book-receipts/{fresh_rid}")).status_code == 404

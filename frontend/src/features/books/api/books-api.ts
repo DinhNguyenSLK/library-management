@@ -39,6 +39,8 @@ export interface BookEditionInventoryItem {
   available_copies: number;
   borrowed_copies: number;
   retired_copies: number;
+  locked_copies?: number;
+  can_delete?: boolean;
   earliest_receipt_date?: string | null;
 }
 
@@ -192,6 +194,9 @@ export interface BookReceiptCreatePayload {
 export interface BookReceiptUpdateItemPayload {
   edition_id: number;
   quantity: number;
+  publisher?: string;
+  publish_year?: number;
+  price?: number;
 }
 
 export interface BookReceiptUpdatePayload {
@@ -216,6 +221,7 @@ export interface BookReceiptItemRecord {
   copy_ids: number[];
   locked_copy_count?: number;
   removable_copy_count?: number;
+  shared_receipt_count?: number;
 }
 
 export interface BookReceiptRecord {
@@ -325,6 +331,14 @@ export function updateBookEditionApi(
   return apiRequest<BookEditionInventoryItem>(`/books/editions/${editionId}`, {
     method: "PUT",
     body: payload,
+  });
+}
+
+export function deleteBookEditionApi(
+  editionId: number
+): Promise<BookReceiptDeleteResponse> {
+  return apiRequest<BookReceiptDeleteResponse>(`/books/editions/${editionId}`, {
+    method: "DELETE",
   });
 }
 

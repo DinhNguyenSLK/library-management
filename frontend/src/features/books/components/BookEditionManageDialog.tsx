@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { Save, Trash2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import {
+  deleteBookEditionApi,
   updateBookEditionApi,
   type BookEditionInventoryItem,
 } from "@/features/books/api/books-api";
@@ -254,5 +263,116 @@ export function EditBookEditionDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+interface DeleteBookEditionDialogProps {
+  edition: BookEditionInventoryItem | null;
+  onClose: () => void;
+  onDeleted: (editionId: number) => void;
+}
+
+/**
+ * Guarded delete confirmation modal for an untouched `SACH` edition on MH09 Tab 2 (YC4).
+ */
+export function DeleteBookEditionDialog({
+  edition,
+  onClose,
+  onDeleted,
+}: DeleteBookEditionDialogProps) {
+  const b = UI_STRINGS.books;
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setErrorMessage(null);
+    setIsDeleting(false);
+  }, [edition]);
+
+  async function handleConfirmDelete() {
+    if (!edition || isDeleting) {
+      return;
+    }
+    setIsDeleting(true);
+    setErrorMessage(null);
+    try {
+      await deleteBookEditionApi(edition.edition_id);
+      onDeleted(edition.edition_id);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  return (
+    <AlertDialog
+      open={edition !== null}
+      onOpenChange={(open) => {
+        if (!open && !isDeleting) {
+          onClose();
+        }
+      }}
+    >
+      <AlertDialogContent
+        id="dlgXoaAnBan"
+        data-testid="dlgXoaAnBan"
+        className="print:hidden"
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {edition ? b.deleteEditionModalTitle(edition.edition_id) : ""}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {edition
+              ? b.deleteEditionModalDescription(
+                  edition.title,
+                  edition.total_copies
+                )
+              : ""}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+
+        {errorMessage ? (
+          <Alert
+            id="lblThongBaoXoaAnBan"
+            data-testid="lblThongBaoXoaAnBan"
+            variant="error"
+          >
+            {errorMessage}
+          </Alert>
+        ) : null}
+
+        <AlertDialogFooter>
+          <Button
+            id="butBoQuaXoaAnBan"
+            data-testid="butBoQuaXoaAnBan"
+            type="button"
+            variant="outline"
+            disabled={isDeleting}
+            onClick={onClose}
+          >
+            {UI_STRINGS.common.cancel}
+          </Button>
+          <Button
+            id="butXacNhanXoaAnBan"
+            data-testid="butXacNhanXoaAnBan"
+            type="button"
+            variant="destructive"
+            disabled={isDeleting || !edition}
+            onClick={() => void handleConfirmDelete()}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            <span>
+              {isDeleting
+                ? b.deleteEditionDeletingButton
+                : b.deleteEditionConfirmButton}
+            </span>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
