@@ -22,7 +22,7 @@ from app.models import (
     UserAccount,
     UserGroup,
 )
-from app.schemas.readers import RenewalCreateRequest
+from app.schemas.readers import ReaderUpdateRequest, RenewalCreateRequest
 from app.services import readers_service
 from app.services.readers_service import add_months_clamped, calculate_completed_age
 from tests.helpers import (
@@ -1495,3 +1495,427 @@ async def test_readers_bm3_excel_export_accent_email_search_and_activity_history
         function_ids=[FunctionId.CREATE_READER],
     )
     assert (await client.get("/api/v1/readers/export")).status_code == 403
+
+
+# --- Integration & Concurrency Tests: Conditional `NgayLapThe` Edit on MH06 ---
+
+
+async def test_update_reader_card_created_date_edge_cases(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify conditional `NgayLapThe` editing (`can_delete == true`), Formula (2.1), and "QĐ1"."""
+    await _login_admin(client)
+    today = get_today()
+    base_year = today.year - 2
+
+    # Create an unreferenced reader (`can_delete == true`) born `base_year - 25`.
+    initial_created = date(base_year, 1, 15)
+    created_res = await client.post(
+        "/api/v1/readers",
+        json={
+            "full_name": "Nguyễn Thị Sửa Ngày",
+            "reader_type_id": 1,
+            "birth_date": date(base_year - 25, 5, 10).isoformat(),
+            "address": "123 Lê Lợi",
+            "email": "suangay@example.com",
+            "card_created_date": initial_created.isoformat(),
+        },
+    )
+    assert created_res.status_code == 201, created_res.text
+    reader = created_res.json()
+    rid = reader["id"]
+    assert reader["card_expiry_date"] == add_months_clamped(initial_created, 6).isoformat()
+
+    # 1) Edit ONLY `card_created_date` to Aug 31 -> clamps expiry to Feb 28/29 via Formula (2.1).
+    aug_31 = date(base_year, 8, 31)
+    clamped_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": reader["birth_date"],
+            "address": reader["address"],
+            "email": reader["email"],
+            "card_created_date": aug_31.isoformat(),
+        },
+    )
+    assert clamped_res.status_code == 200, clamped_res.text
+    assert clamped_res.json()["card_created_date"] == aug_31.isoformat()
+    assert clamped_res.json()["card_expiry_date"] == add_months_clamped(aug_31, 6).isoformat()
+
+    # 2) Change `ThoiHanThe` 6 -> 12 ("QĐ11"):
+    #    - Updating address with omitted OR unchanged `card_created_date` keeps existing expiry.
+    #    - Changing `card_created_date` recalculates expiry with live `ThoiHanThe = 12`.
+    assert (await client.put("/api/v1/settings", json={"ThoiHanThe": 12})).status_code == 200
+
+    unchanged_date_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": reader["birth_date"],
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": aug_31.isoformat(),
+        },
+    )
+    assert unchanged_date_res.status_code == 200
+    assert (
+        unchanged_date_res.json()["card_expiry_date"]
+        == add_months_clamped(aug_31, 6).isoformat()
+    )
+
+    sep_15 = date(base_year, 9, 15)
+    recalc_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": reader["birth_date"],
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": sep_15.isoformat(),
+        },
+    )
+    assert recalc_res.status_code == 200, recalc_res.text
+    assert recalc_res.json()["card_created_date"] == sep_15.isoformat()
+    assert recalc_res.json()["card_expiry_date"] == add_months_clamped(sep_15, 12).isoformat()
+
+    # Restore default `ThoiHanThe = 6`.
+    assert (await client.put("/api/v1/settings", json={"ThoiHanThe": 6})).status_code == 200
+
+    # 3) Future `card_created_date` -> 400 FUTURE_DATE_NOT_ALLOWED.
+    future_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": reader["birth_date"],
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": (today + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert future_res.status_code == 400
+    assert future_res.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
+
+    # 4) `card_created_date < birth_date` -> 400 BIRTH_DATE_AFTER_CREATED.
+    before_birth_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": reader["birth_date"],
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": date(base_year - 26, 1, 1).isoformat(),
+        },
+    )
+    assert before_birth_res.status_code == 400
+    assert before_birth_res.json()["code"] == "BIRTH_DATE_AFTER_CREATED"
+
+    # 5) Invalid formats / explicit null -> 422.
+    for bad_val in (None, "2025-02-30", "15/09/2025", 20250915):
+        bad_fmt = await client.put(
+            f"/api/v1/readers/{rid}",
+            json={
+                "full_name": reader["full_name"],
+                "reader_type_id": 1,
+                "birth_date": reader["birth_date"],
+                "address": "456 Nguyễn Huệ",
+                "email": reader["email"],
+                "card_created_date": bad_val,
+            },
+        )
+        assert bad_fmt.status_code == 422, f"Expected 422 for bad_val={bad_val!r}"
+
+    # 6) Moving `card_created_date` breaches "QĐ1" min age (17) or max age (56) -> 400.
+    underage_created = date(base_year - 8, 5, 10)  # Age 17
+    underage_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": reader["birth_date"],
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": underage_created.isoformat(),
+        },
+    )
+    assert underage_res.status_code == 400
+    assert underage_res.json()["code"] == "INVALID_READER_AGE"
+
+    # Create a reader born Feb 29, 2004 (leap-day birthday) to verify leap-day boundary when
+    # editing `card_created_date` (2022-02-28 -> age 17 -> 400; 2022-03-01 -> age 18 -> 200).
+    leap_reader = (
+        await client.post(
+            "/api/v1/readers",
+            json={
+                "full_name": "Trần Ngày Nhuận",
+                "reader_type_id": 1,
+                "birth_date": "2004-02-29",
+                "address": "10 Pasteur",
+                "email": "leap.edit@example.com",
+                "card_created_date": "2023-03-01",
+            },
+        )
+    ).json()
+    leap_fail = await client.put(
+        f"/api/v1/readers/{leap_reader['id']}",
+        json={
+            "full_name": leap_reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": "2004-02-29",
+            "address": "10 Pasteur",
+            "email": "leap.edit@example.com",
+            "card_created_date": "2022-02-28",
+        },
+    )
+    assert leap_fail.status_code == 400
+    assert leap_fail.json()["code"] == "INVALID_READER_AGE"
+
+    leap_ok = await client.put(
+        f"/api/v1/readers/{leap_reader['id']}",
+        json={
+            "full_name": leap_reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": "2004-02-29",
+            "address": "10 Pasteur",
+            "email": "leap.edit@example.com",
+            "card_created_date": "2022-03-01",
+        },
+    )
+    assert leap_ok.status_code == 200, leap_ok.text
+    assert leap_ok.json()["card_created_date"] == "2022-03-01"
+    assert leap_ok.json()["card_expiry_date"] == "2022-09-01"
+
+    # 7) Simultaneous edit of BOTH `birth_date` and `card_created_date` validates the new pair.
+    both_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": date(base_year - 20, 1, 1).isoformat(),
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": date(base_year, 2, 1).isoformat(),
+        },
+    )
+    assert both_res.status_code == 200, both_res.text
+    assert both_res.json()["birth_date"] == date(base_year - 20, 1, 1).isoformat()
+    assert both_res.json()["card_created_date"] == date(base_year, 2, 1).isoformat()
+    assert both_res.json()["card_expiry_date"] == date(base_year, 8, 1).isoformat()
+
+    # 8) Tighten `TuoiToiThieu` 18 -> 21: unchanged dates still allowed ("QĐ11"), changing
+    #    `card_created_date` while age is 20 -> 400, moving forward so age is 21 -> 200.
+    assert (await client.put("/api/v1/settings", json={"TuoiToiThieu": 21})).status_code == 200
+    age20_fail = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": date(base_year - 20, 1, 1).isoformat(),
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": date(base_year, 3, 1).isoformat(),  # Age 20 < 21
+        },
+    )
+    assert age20_fail.status_code == 400
+    assert age20_fail.json()["code"] == "INVALID_READER_AGE"
+
+    age21_ok = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": date(base_year - 20, 1, 1).isoformat(),
+            "address": "456 Nguyễn Huệ",
+            "email": reader["email"],
+            "card_created_date": date(base_year + 1, 1, 1).isoformat(),  # Exact age 21
+        },
+    )
+    assert age21_ok.status_code == 200, age21_ok.text
+    assert age21_ok.json()["card_expiry_date"] == date(base_year + 1, 7, 1).isoformat()
+    assert (await client.put("/api/v1/settings", json={"TuoiToiThieu": 18})).status_code == 200
+
+    # 9) Duplicate email rollback preserves previous `card_created_date` and `card_expiry_date`.
+    dup_res = await client.put(
+        f"/api/v1/readers/{rid}",
+        json={
+            "full_name": reader["full_name"],
+            "reader_type_id": 1,
+            "birth_date": date(base_year - 20, 1, 1).isoformat(),
+            "address": "456 Nguyễn Huệ",
+            "email": "leap.edit@example.com",
+            "card_created_date": date(base_year + 1, 2, 1).isoformat(),
+        },
+    )
+    assert dup_res.status_code == 409
+    assert dup_res.json()["code"] == "DUPLICATE_READER_EMAIL"
+    after_dup = (await client.get(f"/api/v1/readers/{rid}")).json()
+    assert after_dup["card_created_date"] == date(base_year + 1, 1, 1).isoformat()
+    assert after_dup["card_expiry_date"] == date(base_year + 1, 7, 1).isoformat()
+
+    # 10) Independently verify all 4 referencing slip tables lock `card_created_date` with 409.
+    tx_scenarios = (
+        (
+            "renewals",
+            lambda r_id: CardRenewalSlip(
+                reader_id=r_id,
+                renewal_date=date(base_year, 7, 2),
+                old_expiry_date=date(base_year, 7, 1),
+                new_expiry_date=date(base_year + 1, 1, 2),
+            ),
+        ),
+        (
+            "borrows",
+            lambda r_id: BorrowSlip(
+                reader_id=r_id,
+                borrow_date=date(base_year, 2, 1),
+                due_date=date(base_year, 2, 5),
+            ),
+        ),
+        (
+            "returns",
+            lambda r_id: ReturnSlip(
+                reader_id=r_id,
+                return_date=date(base_year, 2, 3),
+                applied_fine_rate=Decimal("1000"),
+                period_fine_total=Decimal("0"),
+                new_total_debt=Decimal("0"),
+            ),
+        ),
+        (
+            "fines",
+            lambda r_id: FineReceipt(
+                reader_id=r_id,
+                collection_date=date(base_year, 2, 4),
+                debt_before=Decimal("1000"),
+                amount_collected=Decimal("1000"),
+                remaining_debt=Decimal("0"),
+            ),
+        ),
+    )
+
+    for tx_key, make_slip in tx_scenarios:
+        r_tx = Reader(
+            full_name=f"Độc giả khóa {tx_key}",
+            reader_type_id=1,
+            birth_date=date(base_year - 25, 1, 1),
+            address="TP.HCM",
+            email=f"lock_{tx_key}@example.com",
+            card_created_date=date(base_year, 1, 1),
+            card_expiry_date=date(base_year, 7, 1),
+            total_debt=Decimal("0"),
+        )
+        db_session.add(r_tx)
+        await db_session.flush()
+        db_session.add(make_slip(r_tx.id))
+        await db_session.commit()
+
+        locked_res = await client.put(
+            f"/api/v1/readers/{r_tx.id}",
+            json={
+                "full_name": r_tx.full_name,
+                "reader_type_id": 1,
+                "birth_date": r_tx.birth_date.isoformat(),
+                "address": "Địa chỉ mới",
+                "email": r_tx.email,
+                "card_created_date": date(base_year, 1, 10).isoformat(),
+            },
+        )
+        assert locked_res.status_code == 409, f"Expected 409 for {tx_key}: {locked_res.text}"
+        body = locked_res.json()
+        assert body["code"] == "READER_CARD_CREATED_DATE_LOCKED"
+        assert body["message"] == Messages.READER_CARD_CREATED_DATE_LOCKED
+        assert body["details"]["transaction_counts"][tx_key] == 1
+
+
+async def test_update_reader_card_created_date_concurrent_renewal_serializes_with_409(
+    db_session: AsyncSession,
+    migrate_test_database: str,
+) -> None:
+    """Concurrent renewal + `card_created_date` edit serialize via `DOCGIA FOR UPDATE`."""
+    today = get_today()
+    card_created = today - timedelta(days=250)
+    initial_expiry = add_months_clamped(card_created, 6)
+    renewal_day = today - timedelta(days=5)
+    expected_renewed_expiry = add_months_clamped(renewal_day, 6)
+
+    reader = Reader(
+        full_name="Độc giả đồng thời sửa ngày lập thẻ",
+        reader_type_id=1,
+        birth_date=date(today.year - 25, 3, 15),
+        address="TP.HCM",
+        email="concurrent_edit_created@example.com",
+        card_created_date=card_created,
+        card_expiry_date=initial_expiry,
+        total_debt=Decimal("0"),
+    )
+    db_session.add(reader)
+    await db_session.commit()
+    reader_id = reader.id
+
+    engine = create_async_engine(migrate_test_database, poolclass=NullPool)
+    session_factory = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+    lock_acquired = asyncio.Event()
+
+    async def worker_locks_and_renews() -> str:
+        async with session_factory() as session:
+            locked = await session.scalar(
+                select(Reader).where(Reader.id == reader_id).with_for_update()
+            )
+            assert locked is not None
+            lock_acquired.set()
+            await asyncio.sleep(0.05)
+            res = await readers_service.renew_reader_card(
+                session,
+                reader_id,
+                RenewalCreateRequest(renewal_date=renewal_day, confirmed=False),
+            )
+            return res.new_expiry_date.isoformat()
+
+    async def worker_edits_card_created_date() -> tuple[int, str, dict]:
+        await lock_acquired.wait()
+        async with session_factory() as session:
+            try:
+                await readers_service.update_reader(
+                    session,
+                    reader_id,
+                    ReaderUpdateRequest(
+                        full_name=reader.full_name,
+                        reader_type_id=1,
+                        birth_date=reader.birth_date,
+                        address=reader.address,
+                        email=reader.email,
+                        card_created_date=card_created + timedelta(days=5),
+                    ),
+                )
+            except AppError as exc:
+                return exc.status_code, exc.code, exc.details
+            raise AssertionError("Expected concurrent card_created_date edit to fail with 409")
+
+    try:
+        renewed_expiry, edit_outcome = await asyncio.gather(
+            worker_locks_and_renews(),
+            worker_edits_card_created_date(),
+        )
+        assert renewed_expiry == expected_renewed_expiry.isoformat()
+        status_code, err_code, details = edit_outcome
+        assert status_code == 409
+        assert err_code == "READER_CARD_CREATED_DATE_LOCKED"
+        assert details["transaction_counts"]["renewals"] == 1
+
+        async with session_factory() as verify_session:
+            refreshed = await verify_session.get(Reader, reader_id)
+            assert refreshed is not None
+            assert refreshed.card_created_date == card_created
+            assert refreshed.card_expiry_date == expected_renewed_expiry
+    finally:
+        await engine.dispose()

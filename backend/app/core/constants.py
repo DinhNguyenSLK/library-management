@@ -151,6 +151,9 @@ class Messages:
     READER_EMAIL_INVALID = "Email không được để trống, tối đa 100 ký tự và phải đúng định dạng"
     READER_TYPE_INVALID = "Loại độc giả không tồn tại trong hệ thống"
     READER_CARD_CREATED_FUTURE = "Ngày lập thẻ không được sau ngày hiện tại"
+    READER_CARD_CREATED_DATE_LOCKED = (
+        "Không thể sửa ngày lập thẻ của độc giả đã phát sinh giao dịch trong hệ thống"
+    )
     READER_BIRTH_AFTER_CREATED = "Ngày sinh không được sau ngày lập thẻ"
     READER_DELETE_RESTRICTED = "Không thể xóa độc giả đã phát sinh giao dịch trong hệ thống"
     READER_DELETE_SUCCESS = "Xóa độc giả thành công"

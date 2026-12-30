@@ -419,7 +419,9 @@ async def test_h2_update_reader_unchanged_dob_historical_renewal_and_extra_forbi
     assert bad_body["details"]["reference_date"] == hist_renewal_date.isoformat()
     assert hist_renewal_date.strftime("%d/%m/%Y") in bad_body["message"]
 
-    # 3) Immutable extra fields rejected with 422 (`extra="forbid"`).
+    # 3) Always-immutable extra fields rejected with 422 (`extra="forbid"`), explicit null
+    # `card_created_date` rejected with 422, and changing `card_created_date` on a reader with
+    # existing transactions (`can_delete == false`) rejected with 409.
     base_edit = {
         "full_name": r_hist["full_name"],
         "reader_type_id": 1,
@@ -428,7 +430,6 @@ async def test_h2_update_reader_unchanged_dob_historical_renewal_and_extra_forbi
         "email": r_hist["email"],
     }
     for extra_key, extra_val in (
-        ("card_created_date", "2020-01-01"),
         ("card_expiry_date", "2099-01-01"),
         ("total_debt", 0),
     ):
@@ -437,6 +438,29 @@ async def test_h2_update_reader_unchanged_dob_historical_renewal_and_extra_forbi
             json={**base_edit, extra_key: extra_val},
         )
         assert res_extra.status_code == 422, f"Expected 422 for immutable field {extra_key}"
+
+    res_null_created = await client.put(
+        f"/api/v1/readers/{r_hist['id']}",
+        json={**base_edit, "card_created_date": None},
+    )
+    assert res_null_created.status_code == 422
+
+    res_locked_created = await client.put(
+        f"/api/v1/readers/{r_hist['id']}",
+        json={**base_edit, "card_created_date": "2020-01-01"},
+    )
+    assert res_locked_created.status_code == 409, res_locked_created.text
+    assert res_locked_created.json()["code"] == "READER_CARD_CREATED_DATE_LOCKED"
+    assert res_locked_created.json()["details"]["transaction_counts"]["renewals"] == 1
+
+    # Passing the unchanged `card_created_date` on a reader with transactions is still allowed.
+    res_same_created = await client.put(
+        f"/api/v1/readers/{r_hist['id']}",
+        json={**base_edit, "card_created_date": r_hist["card_created_date"]},
+    )
+    assert res_same_created.status_code == 200, res_same_created.text
+    assert res_same_created.json()["card_created_date"] == r_hist["card_created_date"]
+    assert res_same_created.json()["card_expiry_date"] == renew_res.json()["new_expiry_date"]
 
 
 # =============================================================================

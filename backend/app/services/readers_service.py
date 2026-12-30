@@ -787,7 +787,14 @@ async def update_reader(
     reader_id: int,
     payload: ReaderUpdateRequest,
 ) -> ReaderResponse:
-    """Update editable reader fields while enforcing "QĐ1" and preserving immutable columns."""
+    """Update editable reader fields while enforcing "QĐ1", "QĐ11", and Formula (2.1).
+
+    Allows changing `card_created_date` (`NgayLapThe`) ONLY when the reader has zero
+    referencing transactions across `phieugiahan`, `phieumuon`, `phieutra`, and `phieuthu`
+    (`can_delete == true`), serialized under `DOCGIA FOR UPDATE`. When `card_created_date`
+    changes, `card_expiry_date` (`NgayHetHan`) is recalculated via Formula (2.1) using the
+    current `ThoiHanThe` parameter and age is validated against current "QĐ1" bounds.
+    """
     _validate_positive_int32(reader_id, Messages.READER_NOT_FOUND)
 
     full_name = _normalize_full_name(payload.full_name)
@@ -804,8 +811,32 @@ async def update_reader(
             message=Messages.READER_NOT_FOUND,
         )
 
+    target_card_created_date = (
+        payload.card_created_date
+        if payload.card_created_date is not None
+        else reader.card_created_date
+    )
+    card_created_date_changed = target_card_created_date != reader.card_created_date
+    new_expiry_date: date | None = None
+
     try:
-        if payload.birth_date > reader.card_created_date:
+        if card_created_date_changed:
+            counts = await _get_transaction_counts(db, reader.id)
+            if (counts.renewals + counts.borrows + counts.returns + counts.fines) > 0:
+                raise AppError(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="READER_CARD_CREATED_DATE_LOCKED",
+                    message=Messages.READER_CARD_CREATED_DATE_LOCKED,
+                    details={"transaction_counts": counts.model_dump()},
+                )
+            if target_card_created_date > get_today():
+                raise AppError(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    code="FUTURE_DATE_NOT_ALLOWED",
+                    message=Messages.READER_CARD_CREATED_FUTURE,
+                )
+
+        if payload.birth_date > target_card_created_date:
             raise AppError(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 code="BIRTH_DATE_AFTER_CREATED",
@@ -814,44 +845,52 @@ async def update_reader(
 
         reader_type = await _get_reader_type_or_400(db, payload.reader_type_id)
 
-        # Honor "QĐ11" forward-only policy: only re-validate age bounds when `NgaySinh` changes.
-        if payload.birth_date != reader.birth_date:
+        # Honor "QĐ11" forward-only policy:
+        # - Only re-validate age bounds when `NgaySinh` or `NgayLapThe` changes.
+        # - Only recalculate `NgayHetHan` via Formula (2.1) when `NgayLapThe` changes.
+        birth_date_changed = payload.birth_date != reader.birth_date
+        if birth_date_changed or card_created_date_changed:
             params = await get_settings_map(db)
             min_age = int(params[ParamKey.MIN_AGE])
             max_age = int(params[ParamKey.MAX_AGE])
 
             _validate_age_bounds(
                 birth_date=payload.birth_date,
-                reference_date=reader.card_created_date,
+                reference_date=target_card_created_date,
                 min_age=min_age,
                 max_age=max_age,
                 for_renewal=False,
             )
 
-            renewal_dates = (
-                await db.scalars(
-                    select(CardRenewalSlip.renewal_date)
-                    .where(CardRenewalSlip.reader_id == reader.id)
-                    .order_by(CardRenewalSlip.renewal_date.asc())
-                )
-            ).all()
-            for renewal_date in renewal_dates:
-                age = calculate_completed_age(payload.birth_date, renewal_date)
-                if age < min_age or age > max_age:
-                    raise AppError(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        code="INVALID_READER_AGE",
-                        message=(
-                            f"Tuổi độc giả tại ngày gia hạn {renewal_date.strftime('%d/%m/%Y')} "
-                            f"phải từ {min_age} đến {max_age} tuổi (hiện tính: {age} tuổi)"
-                        ),
-                        details={
-                            "age": age,
-                            "min_age": min_age,
-                            "max_age": max_age,
-                            "reference_date": renewal_date.isoformat(),
-                        },
+            if card_created_date_changed:
+                card_months = int(params[ParamKey.CARD_VALIDITY_MONTHS])
+                new_expiry_date = add_months_clamped(target_card_created_date, card_months)
+            else:
+                renewal_dates = (
+                    await db.scalars(
+                        select(CardRenewalSlip.renewal_date)
+                        .where(CardRenewalSlip.reader_id == reader.id)
+                        .order_by(CardRenewalSlip.renewal_date.asc())
                     )
+                ).all()
+                for renewal_date in renewal_dates:
+                    age = calculate_completed_age(payload.birth_date, renewal_date)
+                    if age < min_age or age > max_age:
+                        raise AppError(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            code="INVALID_READER_AGE",
+                            message=(
+                                "Tuổi độc giả tại ngày gia hạn "
+                                f"{renewal_date.strftime('%d/%m/%Y')} phải từ {min_age} "
+                                f"đến {max_age} tuổi (hiện tính: {age} tuổi)"
+                            ),
+                            details={
+                                "age": age,
+                                "min_age": min_age,
+                                "max_age": max_age,
+                                "reference_date": renewal_date.isoformat(),
+                            },
+                        )
     except AppError:
         await db.rollback()
         raise
@@ -863,6 +902,9 @@ async def update_reader(
     reader.birth_date = payload.birth_date
     reader.address = address
     reader.email = email
+    if card_created_date_changed and new_expiry_date is not None:
+        reader.card_created_date = target_card_created_date
+        reader.card_expiry_date = new_expiry_date
 
     try:
         await db.commit()

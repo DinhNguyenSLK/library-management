@@ -94,9 +94,10 @@ Authoritative functional specification extracted from Chapter 2 (Sections 2.1–
   - Empty result message: `"Không tìm thấy độc giả phù hợp"`. Support printing BM3 (6 columns, excluding Action column).
 - **Update (MH06):**
   - Editable: `HoTen`, `MaLoaiDocGia`, `NgaySinh`, `DiaChi`, `Email`.
-  - Immutable: `MaDocGia`, `NgayLapThe`, `NgayHetHan`, `TongNo` (rejected via Pydantic `extra="forbid"` if supplied).
+  - Conditionally editable: `NgayLapThe` (optional in `PUT /readers/{id}`) may be changed **only** when the reader has zero referencing transactions across `phieugiahan`, `phieumuon`, `phieutra`, and `phieuthu` (`can_delete == true`), serialized under `DOCGIA FOR UPDATE`. Attempting to change `NgayLapThe` for a reader with transactions returns HTTP `409` (`READER_CARD_CREATED_DATE_LOCKED`). When `NgayLapThe` changes, it must satisfy `NgayLapThe <= today` and `NgaySinh <= NgayLapThe`, completed-year age is validated against current `[TuoiToiThieu, TuoiToiDa]` at the new `NgayLapThe`, and `NgayHetHan` is recalculated via Formula **(2.1)** using the current `ThoiHanThe` setting. Passing an omitted or unchanged `NgayLapThe` leaves `NgayHetHan` untouched ("QĐ11").
+  - Immutable: `MaDocGia`, `NgayHetHan`, `TongNo` (rejected via Pydantic `extra="forbid"` if supplied).
   - Must satisfy `MaLoaiDocGia` exists and `NgaySinh <= NgayLapThe`.
-  - **Age validation ("QĐ1" & "QĐ11" forward-only):** When `NgaySinh` is unchanged from the stored record, current `[TuoiToiThieu, TuoiToiDa]` re-validation is skipped so existing readers are not blocked after regulation changes. When `NgaySinh` is modified, completed-year age is validated against `[TuoiToiThieu, TuoiToiDa]` at `NgayLapThe` AND at every existing `phieugiahan.NgayGiaHan` renewal date for that reader.
+  - **Age validation ("QĐ1" & "QĐ11" forward-only):** When both `NgaySinh` and `NgayLapThe` are unchanged from the stored record, current `[TuoiToiThieu, TuoiToiDa]` re-validation is skipped so existing readers are not blocked after regulation changes. When `NgaySinh` is modified (with unchanged `NgayLapThe`), completed-year age is validated against `[TuoiToiThieu, TuoiToiDa]` at `NgayLapThe` AND at every existing `phieugiahan.NgayGiaHan` renewal date for that reader.
 - **Delete (MH07):**
   - Hard delete only if reader has zero rows in `phieugiahan`, `phieumuon`, `phieutra`, and `phieuthu`.
   - Enforced by PostgreSQL `ON DELETE RESTRICT`; violation returns HTTP `409` with `"Không thể xóa độc giả đã phát sinh giao dịch trong hệ thống"`.

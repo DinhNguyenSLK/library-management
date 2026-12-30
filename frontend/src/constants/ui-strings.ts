@@ -350,10 +350,19 @@ export const UI_STRINGS = {
 
     // MH06 — Edit Reader Info ("QĐ1")
     editTitle: "Sửa thông tin độc giả",
-    editSubtitle: "Chỉnh sửa thông tin cá nhân độc giả (giữ cố định Mã độc giả và Ngày lập thẻ)",
+    editSubtitle:
+      "Chỉnh sửa thông tin độc giả (chỉ cho phép sửa Ngày lập thẻ khi chưa phát sinh giao dịch)",
     noChangeMessage: "Không có thay đổi nào để lưu",
     updateSuccessMessage: "Cập nhật thông tin độc giả thành công",
     notFoundMessage: "Không tìm thấy độc giả",
+    cardCreatedDateEditableHint: (months: number) =>
+      `Có thể sửa vì độc giả chưa phát sinh giao dịch. Khi thay đổi, ngày hết hạn sẽ tính lại theo quy định hiện hành (${months} tháng) và kiểm tra lại tuổi (QĐ1).`,
+    cardCreatedDateRecalcPreview: (expiryVN: string, months: number) =>
+      `Ngày hết hạn dự kiến sau khi lưu: ${expiryVN} (theo thời hạn thẻ hiện hành ${months} tháng).`,
+    cardCreatedDateLockedHint:
+      "Đã khóa chỉnh sửa vì độc giả đã phát sinh giao dịch trong hệ thống.",
+    cardExpiryRecalculatedTag: "Dự kiến tính lại",
+    computedAgePreserved: (age: number) => `${age} tuổi — Giữ nguyên theo QĐ11`,
 
     // MH07 — Delete Reader (ON DELETE RESTRICT)
     deleteTitle: "Xóa độc giả",

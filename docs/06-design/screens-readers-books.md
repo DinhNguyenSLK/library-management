@@ -55,15 +55,15 @@ Covers **Module 1: Reader Management (MH04–MH08)** and **Module 2: Book Manage
 ---
 
 ### MH06 — Edit Reader Info ("Màn hình Sửa thông tin độc giả")
-- **Route:** `/readers/:id/edit` | **Permission:** YC3 | **Rule:** "QĐ1" | **APIs:** `GET /catalogs/reader-types`, `GET /settings`, `GET /readers/:id`, `PUT /readers/:id`
+- **Route:** `/readers/:id/edit` | **Permission:** YC3 | **Rule:** "QĐ1", Formula (2.1) | **APIs:** `GET /catalogs/reader-types`, `GET /settings`, `GET /readers/:id`, `PUT /readers/:id`
 - **Controls (Table 5.12):**
-  - Read-only: `lblMaDocGia`, `lblNgayLapThe`, `lblNgayHetHan`, `lblTongNo`.
-  - Editable: `txtHoTen` (`<= 100`), `cboLoaiDocGia`, `dtpNgaySinh` (unchanged `NgaySinh` skips current `[TuoiToiThieu, TuoiToiDa]` re-validation per "QĐ11"; modified `NgaySinh` validates completed-year age at `NgayLapThe` and all existing `phieugiahan.NgayGiaHan` renewal dates), `txtDiaChi` (`<= 200`), `txtEmail` (`<= 100`, valid email).
+  - Summary read-only labels: `lblMaDocGia`, `lblNgayLapThe` (live-reflects `dtpNgayLapThe` when editable), `lblNgayHetHan` (preserves stored expiry when `NgayLapThe` is unchanged; live-previews recalculated `NgayLapThe + ThoiHanThe` via **(2.1)** when `NgayLapThe` changes), `lblTongNo`, plus computed age badge `lblTuoiTinhDuoc`.
+  - Editable: `txtHoTen` (`<= 100`), `cboLoaiDocGia`, `dtpNgaySinh` (unchanged `NgaySinh` + `NgayLapThe` skips current `[TuoiToiThieu, TuoiToiDa]` re-validation per "QĐ11"; modified `NgaySinh` validates completed-year age at `NgayLapThe` and all existing `phieugiahan.NgayGiaHan` renewal dates), `dtpNgayLapThe` (editable `DatePickerVN` ONLY when `can_delete == true` with `<= today` check, live Formula **(2.1)** expiry recalculation preview, and "QĐ1" age validation; disabled read-only input with lock hint `lblGoiYNgayLapThe` when `can_delete == false`), `txtDiaChi` (`<= 200`), `txtEmail` (`<= 100`, valid email).
   - Buttons: `butLuuCapNhat`, `butHuy` (-> MH04); Banner: `lblThongBao`.
 - **Events (Table 5.13):**
-  - **onLoad:** Validate positive integer `:id` (invalid -> redirect MH04 with error); fetch catalogs, `thamso`, and `GET /readers/:id` (`404` -> redirect MH04 with `"Không tìm thấy độc giả"`); save original 5-field snapshot; focus `txtHoTen`.
-  - **onChange (`dtpNgaySinh`, `txtEmail`):** Decoupled per-field live validation (email checks email syntax only; birth date checks format, `NgaySinh <= NgayLapThe`, and skips current age-bound check while `NgaySinh` equals the original snapshot).
-  - **onClick (`butLuuCapNhat`):** Trim text fields; if all 5 equal original snapshot -> show `"Không có thay đổi nào để lưu"` and do NOT send `PUT`. Validate constraints (skipping age check when `NgaySinh` is unchanged) -> `PUT /readers/:id` -> on `200`, navigate to MH04 with flash `"Cập nhật thông tin độc giả thành công"`.
+  - **onLoad:** Validate positive integer `:id` (invalid -> redirect MH04 with error); fetch catalogs, `thamso`, and `GET /readers/:id` (`404` -> redirect MH04 with `"Không tìm thấy độc giả"`); save original 6-field snapshot (`HoTen`, `MaLoaiDocGia`, `NgaySinh`, `NgayLapThe`, `DiaChi`, `Email`); focus `txtHoTen`.
+  - **onChange (`dtpNgaySinh`, `dtpNgayLapThe`, `txtEmail`):** Decoupled per-field live validation (email checks email syntax only; date inputs validate format, `NgayLapThe <= today`, `NgaySinh <= NgayLapThe`, live `lblNgayHetHan` recalculation when `NgayLapThe` changes, and skip current age-bound check only while both `NgaySinh` and `NgayLapThe` equal the original snapshot).
+  - **onClick (`butLuuCapNhat`):** Trim text fields; if all normalized fields equal original snapshot -> show `"Không có thay đổi nào để lưu"` and do NOT send `PUT`. Validate constraints -> `PUT /readers/:id` (sending `card_created_date` only when modified while `can_delete == true`) -> on `409 READER_CARD_CREATED_DATE_LOCKED`, lock & revert `dtpNgayLapThe` to original date and display error on `lblThongBao`; on `200`, navigate to MH04 with flash `"Cập nhật thông tin độc giả thành công"`.
 
 ---
 

@@ -155,6 +155,7 @@ export interface ReaderUpdatePayload {
   birth_date: string;
   address: string;
   email: string;
+  card_created_date?: string;
 }
 
 export interface RenewalContextReader {

@@ -1256,4 +1256,157 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     });
     expect(screen.queryByTestId("secSachDangMuon")).not.toBeInTheDocument();
   });
+
+  it("MH06 allows editing NgayLapThe when can_delete=true, previews live Formula (2.1), enforces QĐ1, and locks on 409", async () => {
+    // Live ThoiHanThe changed from 6 -> 12 months since reader was originally created!
+    vi.mocked(settingsApi.getSettingsApi).mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      ThoiHanThe: 12,
+    });
+    vi.mocked(readersApi.getReaderDetailApi).mockResolvedValue({
+      id: 77,
+      full_name: "Đỗ Thị Chưa Giao Dịch",
+      reader_type_id: 1,
+      reader_type_name: "X",
+      birth_date: "2007-06-01",
+      address: "15 Nguyễn Du",
+      email: "chuagiaodich@example.com",
+      card_created_date: "2025-07-01",
+      card_expiry_date: "2026-01-01", // Persisted under old 6-month setting
+      total_debt: 0,
+      can_delete: true,
+      transaction_counts: { renewals: 0, borrows: 0, returns: 0, fines: 0 },
+    });
+    vi.mocked(readersApi.updateReaderApi).mockResolvedValue({
+      id: 77,
+      full_name: "Đỗ Thị Chưa Giao Dịch",
+      reader_type_id: 1,
+      reader_type_name: "X",
+      birth_date: "2007-06-01",
+      address: "15 Nguyễn Du",
+      email: "chuagiaodich@example.com",
+      card_created_date: "2025-08-31",
+      card_expiry_date: "2026-08-31",
+      total_debt: 0,
+    });
+    vi.mocked(readersApi.searchReadersApi).mockResolvedValue({ total: 0, items: [] });
+
+    const first = renderAt("/readers/77/edit");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayLapThe")).toHaveValue("01/07/2025");
+    });
+    expect(screen.getByTestId("dtpNgayLapThe")).not.toBeDisabled();
+    // Unchanged NgayLapThe preserves original persisted NgayHetHan (QĐ11).
+    expect(screen.getByTestId("lblNgayHetHan")).toHaveTextContent("01/01/2026");
+
+    // Moving NgayLapThe earlier (01/05/2025 -> age 17 < 18) triggers live QĐ1 age warning & blocks PUT.
+    fireEvent.change(screen.getByTestId("dtpNgayLapThe"), {
+      target: { value: "01/05/2025" },
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent("18 đến 55 tuổi");
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+    expect(readersApi.updateReaderApi).not.toHaveBeenCalled();
+
+    // Moving NgayLapThe to a future date shows future error, sets expiry preview to "—", blocks PUT.
+    fireEvent.change(screen.getByTestId("dtpNgayLapThe"), {
+      target: { value: "31/12/2099" },
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Ngày lập thẻ không được sau ngày hiện tại"
+    );
+    expect(screen.getByTestId("lblNgayHetHan")).toHaveTextContent("—");
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+    expect(readersApi.updateReaderApi).not.toHaveBeenCalled();
+
+    // Reverting to original date snaps NgayHetHan back to stored 01/01/2026 and skips PUT as unchanged.
+    fireEvent.change(screen.getByTestId("dtpNgayLapThe"), {
+      target: { value: "01/07/2025" },
+    });
+    expect(screen.getByTestId("lblNgayHetHan")).toHaveTextContent("01/01/2026");
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Không có thay đổi nào để lưu"
+    );
+    expect(readersApi.updateReaderApi).not.toHaveBeenCalled();
+
+    // Changing NgayLapThe to valid 31/08/2025 previews live 12-month expiry (31/08/2026) and submits PUT.
+    fireEvent.change(screen.getByTestId("dtpNgayLapThe"), {
+      target: { value: "31/08/2025" },
+    });
+    expect(screen.getByTestId("lblNgayLapThe")).toHaveTextContent("31/08/2025");
+    expect(screen.getByTestId("lblNgayHetHan")).toHaveTextContent("31/08/2026");
+    expect(screen.getByTestId("lblGoiYNgayLapThe")).toHaveTextContent("31/08/2026");
+
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+    await waitFor(() => {
+      expect(readersApi.updateReaderApi).toHaveBeenCalledWith(77, {
+        full_name: "Đỗ Thị Chưa Giao Dịch",
+        reader_type_id: 1,
+        birth_date: "2007-06-01",
+        address: "15 Nguyễn Du",
+        email: "chuagiaodich@example.com",
+        card_created_date: "2025-08-31",
+      });
+    });
+    first.unmount();
+
+    // Concurrent 409 READER_CARD_CREATED_DATE_LOCKED immediately locks & reverts dtpNgayLapThe.
+    vi.mocked(readersApi.updateReaderApi).mockRejectedValueOnce(
+      new ApiError(
+        409,
+        "READER_CARD_CREATED_DATE_LOCKED",
+        "Không thể sửa ngày lập thẻ của độc giả đã phát sinh giao dịch trong hệ thống",
+        { transaction_counts: { renewals: 0, borrows: 1, returns: 0, fines: 0 } }
+      )
+    );
+
+    renderAt("/readers/77/edit");
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayLapThe")).toHaveValue("01/07/2025");
+    });
+
+    fireEvent.change(screen.getByTestId("dtpNgayLapThe"), {
+      target: { value: "15/08/2025" },
+    });
+    fireEvent.click(screen.getByTestId("butLuuCapNhat"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Không thể sửa ngày lập thẻ của độc giả đã phát sinh giao dịch trong hệ thống"
+      );
+    });
+    expect(screen.getByTestId("dtpNgayLapThe")).toBeDisabled();
+    expect(screen.getByTestId("dtpNgayLapThe")).toHaveValue("01/07/2025");
+    expect(screen.getByTestId("lblGoiYNgayLapThe")).toHaveTextContent(
+      "Đã khóa chỉnh sửa vì độc giả đã phát sinh giao dịch trong hệ thống."
+    );
+  });
+
+  it("MH06 locks dtpNgayLapThe when reader already has transactions (can_delete=false)", async () => {
+    vi.mocked(readersApi.getReaderDetailApi).mockResolvedValue({
+      id: 78,
+      full_name: "Lê Văn Đã Mượn",
+      reader_type_id: 1,
+      reader_type_name: "X",
+      birth_date: "1995-03-10",
+      address: "20 Cách Mạng Tháng 8",
+      email: "damuon@example.com",
+      card_created_date: "2025-01-10",
+      card_expiry_date: "2025-07-10",
+      total_debt: 0,
+      can_delete: false,
+      transaction_counts: { renewals: 0, borrows: 1, returns: 0, fines: 0 },
+    });
+
+    renderAt("/readers/78/edit");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayLapThe")).toHaveValue("10/01/2025");
+    });
+    expect(screen.getByTestId("dtpNgayLapThe")).toBeDisabled();
+    expect(screen.getByTestId("lblGoiYNgayLapThe")).toHaveTextContent(
+      "Đã khóa chỉnh sửa vì độc giả đã phát sinh giao dịch trong hệ thống."
+    );
+  });
 });

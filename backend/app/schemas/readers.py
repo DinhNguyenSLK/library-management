@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.schemas.base import NfcText, StrictIsoDate, StrictJsonBool, StrictJsonInt
 
@@ -174,7 +174,12 @@ class ReaderDuplicateCheckResponse(BaseModel):
 
 
 class ReaderUpdateRequest(BaseModel):
-    """Request payload for `PUT /api/v1/readers/{reader_id}` (MH06, "QĐ1")."""
+    """Request payload for `PUT /api/v1/readers/{reader_id}` (MH06, "QĐ1").
+
+    `card_created_date` is optional and may only be changed when the reader has zero
+    referencing transactions (`can_delete == true`), in which case `card_expiry_date` is
+    recalculated via Formula (2.1) using the current `ThoiHanThe` setting.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -183,6 +188,13 @@ class ReaderUpdateRequest(BaseModel):
     birth_date: StrictIsoDate
     address: NfcText
     email: NfcText
+    card_created_date: StrictIsoDate | None = None
+
+    @model_validator(mode="after")
+    def _reject_explicit_null_card_created_date(self) -> "ReaderUpdateRequest":
+        if "card_created_date" in self.model_fields_set and self.card_created_date is None:
+            raise ValueError("card_created_date cannot be null")
+        return self
 
 
 class RenewalContextReader(BaseModel):

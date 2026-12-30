@@ -199,7 +199,7 @@ async def update_reader(
     _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_READERS)),
     db: AsyncSession = Depends(get_db),
 ) -> ReaderResponse:
-    """Update editable reader fields obeying "QĐ1" while preserving immutable fields (MH06, YC3)."""
+    """Update reader info obeying "QĐ1" (allows `card_created_date` edit only if `can_delete`)."""
     return await readers_service.update_reader(db, reader_id, payload)
 
 
