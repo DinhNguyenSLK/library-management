@@ -10,6 +10,8 @@ export interface SystemSettings {
   SoNgayMuonToiDa: number;
   MucPhatMoiNgay: number;
   TiLeBoiThuong: number;
+  ApDungPhatTraTre?: boolean;
+  ApDungBoiThuong?: boolean;
 }
 
 export type SystemSettingsUpdatePayload = Partial<SystemSettings>;
@@ -18,6 +20,23 @@ export interface SystemSettingsUpdateResponse {
   changed: boolean;
   message: string;
   settings: SystemSettings;
+}
+
+export interface DamageLevel {
+  id: number;
+  damage_rate: number;
+  compensation_rate: number;
+  description: string;
+}
+
+export interface DamageLevelListResponse {
+  items: DamageLevel[];
+}
+
+export interface DamageLevelUpsertPayload {
+  damage_rate: number;
+  compensation_rate: number;
+  description: string;
 }
 
 export type CatalogResource = "reader-types" | "genres" | "authors";
@@ -42,6 +61,7 @@ export interface MessageResponse {
 }
 
 export const SETTINGS_QUERY_KEY = ["settings"] as const;
+export const DAMAGE_LEVELS_QUERY_KEY = ["settings", "damage-levels"] as const;
 
 export function catalogQueryKey(resource: CatalogResource) {
   return ["catalogs", resource] as const;
@@ -57,6 +77,37 @@ export function updateSettingsApi(
   return apiRequest<SystemSettingsUpdateResponse>("/settings", {
     method: "PUT",
     body: payload,
+  });
+}
+
+export function listDamageLevelsApi(): Promise<DamageLevelListResponse> {
+  return apiRequest<DamageLevelListResponse>("/settings/damage-levels", {
+    method: "GET",
+  });
+}
+
+export function createDamageLevelApi(
+  payload: DamageLevelUpsertPayload
+): Promise<DamageLevel> {
+  return apiRequest<DamageLevel>("/settings/damage-levels", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function updateDamageLevelApi(
+  levelId: number,
+  payload: DamageLevelUpsertPayload
+): Promise<DamageLevel> {
+  return apiRequest<DamageLevel>(`/settings/damage-levels/${levelId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function deleteDamageLevelApi(levelId: number): Promise<MessageResponse> {
+  return apiRequest<MessageResponse>(`/settings/damage-levels/${levelId}`, {
+    method: "DELETE",
   });
 }
 

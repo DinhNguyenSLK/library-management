@@ -82,10 +82,12 @@ EXPECTED_TABLE_COLUMNS: dict[str, set[str]] = {
         "maphieuxuly",
         "mactmuon",
         "tinhtrangsach",
+        "tilehuhongapdung",
         "trigiaapdung",
         "tileboithuongapdung",
         "tienboithuong",
     },
+    "muchuhong": {"mamuchuhong", "tilehuhong", "tileboithuong", "mota"},
     "thamso": {"tenthamso", "giatri"},
     "nhomnguoidung": {"manhom", "tennhom"},
     "chucnang": {"machucnang", "tenchucnang"},
@@ -132,6 +134,8 @@ async def test_idempotent_seed_counts_and_values(db_session: AsyncSession) -> No
         "SoNgayMuonToiDa": Decimal("4.00"),
         "MucPhatMoiNgay": Decimal("1000.00"),
         "TiLeBoiThuong": Decimal("1.00"),
+        "ApDungPhatTraTre": Decimal("1.00"),
+        "ApDungBoiThuong": Decimal("1.00"),
     }
 
     assert await db_session.scalar(select(func.count()).select_from(ReaderType)) == 2

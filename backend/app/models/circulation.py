@@ -176,6 +176,10 @@ class LossDamageRecord(Base):
         CheckConstraint("trigiaapdung > 0", name="trigiaapdung_pos"),
         CheckConstraint("tileboithuongapdung >= 0", name="tileboithuongapdung_nonneg"),
         CheckConstraint("tienboithuong >= 0", name="tienboithuong_nonneg"),
+        CheckConstraint(
+            "tilehuhongapdung IS NULL OR (tilehuhongapdung >= 1 AND tilehuhongapdung <= 100)",
+            name="tilehuhongapdung_range",
+        ),
     )
 
     id: Mapped[int] = mapped_column(
@@ -189,6 +193,9 @@ class LossDamageRecord(Base):
         unique=True,
     )
     book_condition: Mapped[str] = mapped_column("tinhtrangsach", String(20), nullable=False)
+    applied_damage_rate: Mapped[int | None] = mapped_column(
+        "tilehuhongapdung", Integer, nullable=True
+    )
     applied_price: Mapped[Decimal] = mapped_column("trigiaapdung", Numeric(12, 0), nullable=False)
     applied_comp_rate: Mapped[Decimal] = mapped_column(
         "tileboithuongapdung", Numeric(5, 2), nullable=False

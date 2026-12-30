@@ -10,6 +10,7 @@ const RETURN_DRAFT_STORAGE_KEY = "library_mh14_mh15_return_draft";
 export interface ReturnRowSelection {
   checked: boolean;
   condition: ReturnCondition;
+  damageRate?: number | null;
 }
 
 export interface StoredReturnFlowState {
@@ -63,7 +64,8 @@ export function readReturnFlowState(): StoredReturnFlowState | null {
 
 export function updateDraftLossCondition(
   copyId: number,
-  condition: LossBookCondition
+  condition: LossBookCondition,
+  damageRate?: number | null
 ): boolean {
   const existing = readReturnFlowState();
   if (!existing || existing.savedSlip !== null) {
@@ -77,7 +79,11 @@ export function updateDraftLossCondition(
     ...existing,
     rowSelections: {
       ...existing.rowSelections,
-      [copyId]: { checked: true, condition },
+      [copyId]: {
+        checked: true,
+        condition,
+        damageRate: condition === "Hư hỏng" ? (damageRate ?? currentRow.damageRate ?? null) : null,
+      },
     },
     activeLossCopyId: null,
     pendingRestore: true,

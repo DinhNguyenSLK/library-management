@@ -1,6 +1,7 @@
 """Pydantic DTOs for Book Management & Stock Retirement (YC4, YC5, YC9-Stock, MH09–MH12)."""
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -235,3 +236,45 @@ class BookReceiptListResponse(BaseModel):
     """List envelope for `GET /api/v1/book-receipts` (MH12)."""
 
     items: list[BookReceiptSummaryResponse]
+
+
+BookStockStatusFilter = Literal["in_stock", "out_of_stock"]
+
+
+class BookEditionInventoryItemResponse(BaseModel):
+    """Aggregated stock inventory row per published book edition (`SACH`, MH09)."""
+
+    edition_id: int
+    book_title_id: int
+    title: str
+    genre_name: str
+    authors: list[str]
+    publisher: str
+    publish_year: int
+    price: int
+    total_copies: int
+    available_copies: int
+    borrowed_copies: int
+    retired_copies: int
+    earliest_receipt_date: date | None = None
+
+
+class BookEditionInventoryListResponse(BaseModel):
+    """Envelope for `GET /api/v1/books/editions` with aggregated stock KPIs."""
+
+    items: list[BookEditionInventoryItemResponse]
+    total_editions: int
+    total_copies: int
+    total_available: int
+    total_borrowed: int
+    total_retired: int
+
+
+class BookEditionUpdateRequest(BaseModel):
+    """Request payload for `PUT /api/v1/books/editions/{edition_id}` (MH09, YC4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    publisher: NfcCollapsibleText
+    publish_year: StrictJsonInt
+    price: StrictJsonInt

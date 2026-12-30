@@ -68,7 +68,7 @@ FUNCTION_NAMES: dict[FunctionId, str] = {
 
 
 class ParamKey(StrEnum):
-    """Exact 8 regulation parameter keys in `thamso` (Table 4.23)."""
+    """Dynamic regulation parameter keys in `thamso` (Table 4.23 + policy toggles)."""
 
     MIN_AGE = "TuoiToiThieu"
     MAX_AGE = "TuoiToiDa"
@@ -78,6 +78,8 @@ class ParamKey(StrEnum):
     MAX_BORROW_DAYS = "SoNgayMuonToiDa"
     DAILY_FINE_RATE = "MucPhatMoiNgay"
     COMPENSATION_RATE = "TiLeBoiThuong"
+    APPLY_LATE_FINE = "ApDungPhatTraTre"
+    APPLY_COMPENSATION = "ApDungBoiThuong"
 
 
 DEFAULT_PARAMETERS: dict[ParamKey, Decimal] = {
@@ -89,7 +91,16 @@ DEFAULT_PARAMETERS: dict[ParamKey, Decimal] = {
     ParamKey.MAX_BORROW_DAYS: Decimal("4"),
     ParamKey.DAILY_FINE_RATE: Decimal("1000"),
     ParamKey.COMPENSATION_RATE: Decimal("1"),
+    ParamKey.APPLY_LATE_FINE: Decimal("1"),
+    ParamKey.APPLY_COMPENSATION: Decimal("1"),
 }
+
+DEFAULT_DAMAGE_LEVELS: tuple[tuple[int, Decimal, str], ...] = (
+    (25, Decimal("0.30"), "Hư hỏng nhẹ (rách bìa, bẩn trang)"),
+    (50, Decimal("0.50"), "Hư hỏng trung bình (rách nhiều trang)"),
+    (75, Decimal("0.80"), "Hư hỏng nặng (bong gáy, thấm nước)"),
+    (100, Decimal("1.00"), "Hư hỏng hoàn toàn (không thể phục hồi)"),
+)
 
 DEFAULT_READER_TYPES: tuple[str, ...] = ("X", "Y")
 DEFAULT_GENRES: tuple[str, ...] = ("A", "B", "C")
@@ -214,6 +225,10 @@ class Messages:
     BOOK_RECEIPT_DATE_AFTER_BORROW = (
         "Ngày nhập mới không được sau ngày mượn sớm nhất của các cuốn sách thuộc phiếu nhập này"
     )
+    BOOK_EDITION_NOT_FOUND = "Không tìm thấy sách (ấn bản)"
+    BOOK_EDITION_DUPLICATE = (
+        "Ấn bản trùng lặp (đã tồn tại sách cùng đầu sách, nhà xuất bản, năm xuất bản và trị giá)"
+    )
 
     # YC6–YC9 — Circulation, Loss/Damage Handling & Fine Collection (MH13–MH16)
     BORROW_DATE_FUTURE = "Ngày mượn không được sau ngày hiện tại"
@@ -293,6 +308,13 @@ class Messages:
     SETTINGS_COMPENSATION_INVALID = (
         "Tỉ lệ bồi thường phải là số trong khoảng từ 0 đến 999,99 (tối đa 2 chữ số thập phân)"
     )
+    SETTINGS_TOGGLE_INVALID = "Giá trị bật/tắt quy định phải là true hoặc false"
+    DAMAGE_LEVEL_NOT_FOUND = "Không tìm thấy mức hư hỏng trong bảng quy định"
+    DAMAGE_LEVEL_RATE_INVALID = "Tỉ lệ hư hỏng phải là số nguyên từ 1 đến 100 (%)"
+    DAMAGE_LEVEL_DESC_INVALID = "Mô tả mức hư hỏng không được vượt quá 100 ký tự"
+    DAMAGE_LEVEL_DUPLICATE = "Mức tỉ lệ hư hỏng này đã tồn tại trong bảng quy định"
+    DAMAGE_LEVEL_DELETE_SUCCESS = "Xóa mức hư hỏng thành công"
+    RETURN_DAMAGE_LEVEL_INVALID = "Mức tỉ lệ hư hỏng không tồn tại trong bảng quy định hiện hành"
 
     # YC11 — Master Catalogs (MH20–MH28)
     READER_TYPE_NOT_FOUND = "Không tìm thấy loại độc giả"

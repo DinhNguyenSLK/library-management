@@ -242,7 +242,15 @@ export function LossRecordPrintBM9({ record }: { record: LossRecordResponse | nu
           <tr>
             <td className="border border-black px-3 py-2">
               <span className="font-semibold">{c.lossBookConditionLabel}: </span>
-              <span>{record.book_condition}</span>
+              <span>
+                {record.applied_damage_rate !== null &&
+                record.applied_damage_rate !== undefined
+                  ? c.conditionWithDamageRate(
+                      record.book_condition,
+                      record.applied_damage_rate
+                    )
+                  : record.book_condition}
+              </span>
             </td>
             <td className="border border-black px-3 py-2">
               <span className="font-semibold">{r.readerFullNameLabel}: </span>

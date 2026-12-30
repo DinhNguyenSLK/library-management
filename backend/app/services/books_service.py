@@ -47,6 +47,7 @@ from app.core.text_utils import (
 from app.core.timezone import get_today
 from app.db.errors import (
     PG_FOREIGN_KEY_VIOLATION,
+    PG_UNIQUE_VIOLATION,
     escape_like_pattern,
     get_pg_constraint_name,
     get_pg_error_code,
@@ -77,6 +78,9 @@ from app.schemas.books import (
     BookCopyRetirementInfoResponse,
     BookCopyRetireResponse,
     BookCopySummaryResponse,
+    BookEditionInventoryItemResponse,
+    BookEditionInventoryListResponse,
+    BookEditionUpdateRequest,
     BookReceiptCreateRequest,
     BookReceiptItemResponse,
     BookReceiptListResponse,
@@ -200,12 +204,13 @@ async def search_book_copies(
     db: AsyncSession,
     *,
     copy_id: int | None = None,
+    edition_id: int | None = None,
     title: str | None = None,
     genre_id: int | None = None,
     author_id: int | None = None,
     copy_status: BookCopyStatus | None = None,
 ) -> BookCopyListResponse:
-    """Search physical book copies with 5 AND filters for MH09 / Form BM5 (YC5).
+    """Search physical book copies with AND filters for MH09 / Form BM5 (YC5).
 
     Filters `author_id` via `EXISTS` on `cttacgia` so multi-author titles never produce
     duplicate rows and still display all co-authors in the result set.
@@ -231,6 +236,8 @@ async def search_book_copies(
 
     if copy_id is not None:
         stmt = stmt.where(BookCopy.id == copy_id)
+    if edition_id is not None:
+        stmt = stmt.where(BookCopy.edition_id == edition_id)
     if title is not None:
         trimmed = normalize_collapsed_whitespace(title)
         if trimmed:
@@ -1744,3 +1751,234 @@ async def delete_book_receipt(db: AsyncSession, receipt_id: int) -> str:
     await db.commit()
 
     return Messages.BOOK_RECEIPT_DELETE_SUCCESS
+
+
+# --- Book Edition Stock Inventory & Update (`SACH`, MH09, YC5 & YC4) ---
+
+
+async def list_book_edition_inventory(
+    db: AsyncSession,
+    *,
+    edition_id: int | None = None,
+    title: str | None = None,
+    genre_id: int | None = None,
+    author_id: int | None = None,
+    stock_status: str | None = None,
+) -> BookEditionInventoryListResponse:
+    """Aggregate physical copy stock counts per published `SACH` edition (MH09, YC5)."""
+    available_expr = func.coalesce(
+        func.sum(case((BookCopy.status == BookCopyStatus.AVAILABLE.value, 1), else_=0)),
+        0,
+    )
+    borrowed_expr = func.coalesce(
+        func.sum(case((BookCopy.status == BookCopyStatus.BORROWED.value, 1), else_=0)),
+        0,
+    )
+    retired_expr = func.coalesce(
+        func.sum(case((BookCopy.status == BookCopyStatus.RETIRED.value, 1), else_=0)),
+        0,
+    )
+    total_expr = func.count(BookCopy.id)
+
+    stmt = (
+        select(
+            BookEdition.id,
+            BookTitle.id,
+            BookTitle.title,
+            Genre.name,
+            BookEdition.publisher,
+            BookEdition.publish_year,
+            BookEdition.price,
+            total_expr,
+            available_expr,
+            borrowed_expr,
+            retired_expr,
+            func.min(BookReceiptSlip.receipt_date),
+        )
+        .join(BookTitle, BookEdition.book_title_id == BookTitle.id)
+        .join(Genre, BookTitle.genre_id == Genre.id)
+        .outerjoin(BookCopy, BookCopy.edition_id == BookEdition.id)
+        .outerjoin(BookReceiptSlip, BookCopy.receipt_id == BookReceiptSlip.id)
+        .group_by(
+            BookEdition.id,
+            BookTitle.id,
+            BookTitle.title,
+            Genre.name,
+            BookEdition.publisher,
+            BookEdition.publish_year,
+            BookEdition.price,
+        )
+        .order_by(BookEdition.id.asc())
+    )
+
+    if edition_id is not None:
+        stmt = stmt.where(BookEdition.id == edition_id)
+    if title is not None:
+        trimmed = normalize_collapsed_whitespace(title)
+        if trimmed:
+            stmt = stmt.where(_match_vietnamese_substring(BookTitle.title, trimmed))
+    if genre_id is not None:
+        stmt = stmt.where(BookTitle.genre_id == genre_id)
+    if author_id is not None:
+        author_exists = exists(
+            select(1).where(
+                BookTitleAuthor.book_title_id == BookTitle.id,
+                BookTitleAuthor.author_id == author_id,
+            )
+        )
+        stmt = stmt.where(author_exists)
+    if stock_status == "in_stock":
+        stmt = stmt.having(available_expr > 0)
+    elif stock_status == "out_of_stock":
+        stmt = stmt.having(available_expr == 0)
+
+    rows = (await db.execute(stmt)).all()
+    title_ids = {int(row[1]) for row in rows}
+    authors_by_title = await _load_authors_by_title_ids(db, title_ids)
+
+    items: list[BookEditionInventoryItemResponse] = []
+    sum_copies = 0
+    sum_available = 0
+    sum_borrowed = 0
+    sum_retired = 0
+
+    for (
+        row_edition_id,
+        row_title_id,
+        row_title,
+        row_genre_name,
+        row_publisher,
+        row_publish_year,
+        row_price,
+        row_total,
+        row_available,
+        row_borrowed,
+        row_retired,
+        row_earliest_receipt,
+    ) in rows:
+        t_cnt = int(row_total)
+        a_cnt = int(row_available)
+        b_cnt = int(row_borrowed)
+        r_cnt = int(row_retired)
+        sum_copies += t_cnt
+        sum_available += a_cnt
+        sum_borrowed += b_cnt
+        sum_retired += r_cnt
+        items.append(
+            BookEditionInventoryItemResponse(
+                edition_id=int(row_edition_id),
+                book_title_id=int(row_title_id),
+                title=row_title,
+                genre_name=row_genre_name,
+                authors=[a.name for a in authors_by_title.get(int(row_title_id), [])],
+                publisher=row_publisher,
+                publish_year=int(row_publish_year),
+                price=int(row_price),
+                total_copies=t_cnt,
+                available_copies=a_cnt,
+                borrowed_copies=b_cnt,
+                retired_copies=r_cnt,
+                earliest_receipt_date=row_earliest_receipt,
+            )
+        )
+
+    return BookEditionInventoryListResponse(
+        items=items,
+        total_editions=len(items),
+        total_copies=sum_copies,
+        total_available=sum_available,
+        total_borrowed=sum_borrowed,
+        total_retired=sum_retired,
+    )
+
+
+async def update_book_edition(
+    db: AsyncSession,
+    edition_id: int,
+    payload: BookEditionUpdateRequest,
+) -> BookEditionInventoryItemResponse:
+    """Update published `SACH` edition metadata obeying QĐ4 & duplicate-edition guards (YC4)."""
+    _validate_positive_int32(edition_id, Messages.BOOK_EDITION_NOT_FOUND)
+
+    normalized_publisher = normalize_collapsed_whitespace(payload.publisher)
+    if not normalized_publisher or len(normalized_publisher) > MAX_PUBLISHER_LENGTH:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_PUBLISHER",
+            message=Messages.BOOK_RECEIPT_PUBLISHER_INVALID,
+        )
+
+    if payload.price < 1 or payload.price > MAX_BOOK_PRICE:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="INVALID_PRICE",
+            message=Messages.BOOK_RECEIPT_PRICE_INVALID,
+        )
+
+    edition = await db.scalar(
+        select(BookEdition).where(BookEdition.id == edition_id).with_for_update()
+    )
+    if edition is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.BOOK_EDITION_NOT_FOUND,
+        )
+
+    earliest_receipt_date = await db.scalar(
+        select(func.min(BookReceiptSlip.receipt_date))
+        .join(BookReceiptDetail, BookReceiptDetail.receipt_id == BookReceiptSlip.id)
+        .where(BookReceiptDetail.edition_id == edition.id)
+    )
+    reference_year = (
+        earliest_receipt_date.year if earliest_receipt_date is not None else get_today().year
+    )
+    try:
+        params = await get_settings_map(db)
+        validate_publish_year_rule(
+            publish_year=payload.publish_year,
+            receipt_year=reference_year,
+            max_publish_year_gap=int(params[ParamKey.MAX_PUBLISH_YEAR_GAP]),
+        )
+    except AppError:
+        await db.rollback()
+        raise
+
+    price_decimal = Decimal(payload.price)
+    duplicate_id = await db.scalar(
+        select(BookEdition.id).where(
+            BookEdition.book_title_id == edition.book_title_id,
+            func.lower(BookEdition.publisher) == normalized_publisher.lower(),
+            BookEdition.publish_year == payload.publish_year,
+            BookEdition.price == price_decimal,
+            BookEdition.id != edition.id,
+        )
+    )
+    if duplicate_id is not None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="DUPLICATE_BOOK_EDITION",
+            message=Messages.BOOK_EDITION_DUPLICATE,
+            details={"existing_edition_id": int(duplicate_id)},
+        )
+
+    edition.publisher = normalized_publisher
+    edition.publish_year = payload.publish_year
+    edition.price = price_decimal
+
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if get_pg_error_code(exc) == PG_UNIQUE_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="DUPLICATE_BOOK_EDITION",
+                message=Messages.BOOK_EDITION_DUPLICATE,
+            ) from exc
+        raise
+
+    refreshed = await list_book_edition_inventory(db, edition_id=edition.id)
+    return refreshed.items[0]

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Ban,
@@ -8,10 +8,14 @@ import {
   BookPlus,
   Eye,
   FileSpreadsheet,
+  Layers,
+  List,
   PackagePlus,
+  Pencil,
   Printer,
   RotateCcw,
   Search,
+  X,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
@@ -35,14 +39,20 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
   BOOK_COPIES_QUERY_KEY,
+  BOOK_EDITIONS_QUERY_KEY,
   bookCopyDetailQueryKey,
   exportBookCopiesXlsxApi,
   getBookCopyDetailApi,
+  listBookEditionsApi,
   searchBookCopiesApi,
   type BookCopySearchParams,
   type BookCopyStatus,
+  type BookEditionInventoryItem,
+  type BookEditionSearchParams,
+  type BookStockStatusFilter,
 } from "@/features/books/api/books-api";
 import { BookCopyDetailDialog } from "@/features/books/components/BookCopyDetailDialog";
+import { EditBookEditionDialog } from "@/features/books/components/BookEditionManageDialog";
 import { BookListPrintBM5 } from "@/features/books/components/BookPrintTemplates";
 import { catalogQueryKey, listCatalogApi } from "@/features/settings/api/settings-api";
 import { ApiError, triggerBrowserDownload } from "@/lib/api-client";
@@ -95,6 +105,7 @@ function parseStatusParam(raw: string | null): "" | BookCopyStatus {
 export function BooksPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
   const { hasPermission, hasAnyPermission } = useAuth();
   const [flash, setFlash] = useRouteFlash();
 
@@ -110,7 +121,9 @@ export function BooksPage() {
 
   const initialStatusFromUrl = parseStatusParam(searchParams.get("status"));
 
-  // Draft filter inputs.
+  const [viewMode, setViewMode] = useState<"copies" | "editions">("copies");
+
+  // Draft filter inputs (Tab 1: Copies BM5).
   const [copyIdInput, setCopyIdInput] = useState("");
   const [titleInput, setTitleInput] = useState("");
   const [genreInput, setGenreInput] = useState("");
@@ -118,6 +131,26 @@ export function BooksPage() {
   const [statusInput, setStatusInput] = useState<"" | BookCopyStatus>(
     () => initialStatusFromUrl
   );
+  const [selectedEditionFilter, setSelectedEditionFilter] = useState<{
+    editionId: number;
+    title: string;
+  } | null>(null);
+
+  // Draft filter inputs (Tab 2: Editions Stock Inventory).
+  const [editionIdInput, setEditionIdInput] = useState("");
+  const [editionTitleInput, setEditionTitleInput] = useState("");
+  const [editionGenreInput, setEditionGenreInput] = useState("");
+  const [editionAuthorInput, setEditionAuthorInput] = useState("");
+  const [stockStatusInput, setStockStatusInput] = useState<"" | BookStockStatusFilter>(
+    ""
+  );
+  const [activeEditionFilters, setActiveEditionFilters] =
+    useState<BookEditionSearchParams>({});
+  const [editionValidationError, setEditionValidationError] = useState<string | null>(
+    null
+  );
+  const [editingEdition, setEditingEdition] =
+    useState<BookEditionInventoryItem | null>(null);
 
   // Active filters sent to `GET /api/v1/books/copies`.
   const [activeFilters, setActiveFilters] = useState<BookCopySearchParams>(() =>
@@ -142,6 +175,14 @@ export function BooksPage() {
   const copiesQuery = useQuery({
     queryKey: [...BOOK_COPIES_QUERY_KEY, activeFilters],
     queryFn: () => searchBookCopiesApi(activeFilters),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const editionsQuery = useQuery({
+    queryKey: [...BOOK_EDITIONS_QUERY_KEY, activeEditionFilters],
+    queryFn: () => listBookEditionsApi(activeEditionFilters),
+    enabled: viewMode === "editions",
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -175,6 +216,9 @@ export function BooksPage() {
     if (parsedId !== undefined) {
       nextFilters.copy_id = parsedId;
     }
+    if (selectedEditionFilter !== null) {
+      nextFilters.edition_id = selectedEditionFilter.editionId;
+    }
     if (trimmedTitle) {
       nextFilters.title = trimmedTitle;
     }
@@ -206,9 +250,68 @@ export function BooksPage() {
     authorInput,
     copyIdInput,
     genreInput,
+    selectedEditionFilter,
     setFlash,
     statusInput,
     titleInput,
+  ]);
+
+  // Realtime debounced filtering for Tab 2 (Editions Stock Inventory).
+  useEffect(() => {
+    if (viewMode !== "editions") {
+      return;
+    }
+    const trimmedId = normalizeTrimmedText(editionIdInput);
+    let parsedId: number | undefined;
+    if (trimmedId) {
+      const validId = parsePrefixedPositiveIntId(trimmedId, BOOK_COPY_ID_PREFIXES);
+      if (validId === null) {
+        return;
+      }
+      parsedId = validId;
+    }
+    const trimmedTitle = normalizeTrimmedText(editionTitleInput);
+    if (trimmedTitle.length > 200) {
+      return;
+    }
+
+    const nextFilters: BookEditionSearchParams = {};
+    if (parsedId !== undefined) {
+      nextFilters.edition_id = parsedId;
+    }
+    if (trimmedTitle) {
+      nextFilters.title = trimmedTitle;
+    }
+    if (editionGenreInput) {
+      nextFilters.genre_id = Number(editionGenreInput);
+    }
+    if (editionAuthorInput) {
+      nextFilters.author_id = Number(editionAuthorInput);
+    }
+    if (stockStatusInput) {
+      nextFilters.stock_status = stockStatusInput;
+    }
+
+    if (JSON.stringify(nextFilters) === JSON.stringify(activeEditionFilters)) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setEditionValidationError(null);
+      setActiveEditionFilters(nextFilters);
+    }, FILTER_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [
+    activeEditionFilters,
+    editionAuthorInput,
+    editionGenreInput,
+    editionIdInput,
+    editionTitleInput,
+    stockStatusInput,
+    viewMode,
   ]);
 
   const genres = useMemo(
@@ -287,6 +390,9 @@ export function BooksPage() {
     if (parsedId !== undefined) {
       nextFilters.copy_id = parsedId;
     }
+    if (selectedEditionFilter !== null) {
+      nextFilters.edition_id = selectedEditionFilter.editionId;
+    }
     if (trimmedTitle) {
       nextFilters.title = trimmedTitle;
     }
@@ -315,6 +421,7 @@ export function BooksPage() {
     setGenreInput("");
     setAuthorInput("");
     setStatusInput("");
+    setSelectedEditionFilter(null);
     setValidationError(null);
     setFlash(null);
 
@@ -324,6 +431,87 @@ export function BooksPage() {
     } else {
       void copiesQuery.refetch();
     }
+  }
+
+  function handleEditionSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmedId = normalizeTrimmedText(editionIdInput);
+    let parsedId: number | undefined;
+    if (trimmedId) {
+      const validId = parsePrefixedPositiveIntId(trimmedId, BOOK_COPY_ID_PREFIXES);
+      if (validId === null) {
+        setEditionValidationError(b.errors.copyIdInvalid);
+        return;
+      }
+      parsedId = validId;
+    }
+    const trimmedTitle = normalizeTrimmedText(editionTitleInput);
+    if (trimmedTitle.length > 200) {
+      setEditionValidationError(b.errors.titleFilterTooLong);
+      return;
+    }
+    setEditionValidationError(null);
+
+    const nextFilters: BookEditionSearchParams = {};
+    if (parsedId !== undefined) {
+      nextFilters.edition_id = parsedId;
+    }
+    if (trimmedTitle) {
+      nextFilters.title = trimmedTitle;
+    }
+    if (editionGenreInput) {
+      nextFilters.genre_id = Number(editionGenreInput);
+    }
+    if (editionAuthorInput) {
+      nextFilters.author_id = Number(editionAuthorInput);
+    }
+    if (stockStatusInput) {
+      nextFilters.stock_status = stockStatusInput;
+    }
+
+    if (JSON.stringify(nextFilters) !== JSON.stringify(activeEditionFilters)) {
+      setActiveEditionFilters(nextFilters);
+    } else if (!editionsQuery.isFetching) {
+      void editionsQuery.refetch();
+    }
+  }
+
+  function handleResetEditionFilters() {
+    setEditionIdInput("");
+    setEditionTitleInput("");
+    setEditionGenreInput("");
+    setEditionAuthorInput("");
+    setStockStatusInput("");
+    setEditionValidationError(null);
+    if (Object.keys(activeEditionFilters).length > 0) {
+      setActiveEditionFilters({});
+    } else {
+      void editionsQuery.refetch();
+    }
+  }
+
+  function handleViewCopiesOfEdition(edition: BookEditionInventoryItem) {
+    setSelectedEditionFilter({
+      editionId: edition.edition_id,
+      title: edition.title,
+    });
+    setCopyIdInput("");
+    setTitleInput("");
+    setGenreInput("");
+    setAuthorInput("");
+    setStatusInput("");
+    setValidationError(null);
+    setActiveFilters({ edition_id: edition.edition_id });
+    setViewMode("copies");
+  }
+
+  function handleClearEditionFilter() {
+    setSelectedEditionFilter(null);
+    setActiveFilters((prev) => {
+      const next = { ...prev };
+      delete next.edition_id;
+      return next;
+    });
   }
 
   function handlePrintList() {
@@ -456,8 +644,79 @@ export function BooksPage() {
           }
         />
 
-        {/* 5 AND Filters Card */}
-        <Card>
+        {/* View Mode Switcher: BM5 Physical Copies vs. Book Edition Stock Inventory */}
+        <div
+          role="tablist"
+          aria-label={b.searchTitle}
+          className="inline-flex rounded-xl border border-slate-200/90 bg-slate-100/80 p-1"
+        >
+          <button
+            id="tabDanhSachCuonSach"
+            data-testid="tabDanhSachCuonSach"
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "copies"}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all",
+              viewMode === "copies"
+                ? "bg-white text-[#1B4D3E] shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            )}
+            onClick={() => setViewMode("copies")}
+          >
+            <List className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{b.viewModeCopiesTab}</span>
+          </button>
+          <button
+            id="tabTonKhoAnBan"
+            data-testid="tabTonKhoAnBan"
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "editions"}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all",
+              viewMode === "editions"
+                ? "bg-white text-[#1B4D3E] shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            )}
+            onClick={() => setViewMode("editions")}
+          >
+            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{b.viewModeEditionsTab}</span>
+          </button>
+        </div>
+
+        {viewMode === "copies" ? (
+          <>
+            {selectedEditionFilter ? (
+              <div
+                id="barLocTheoAnBan"
+                data-testid="barLocTheoAnBan"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#BFE0D4] bg-[#ECF6F2]/75 px-4 py-2.5 text-xs font-medium text-[#1B4D3E]"
+              >
+                <span>
+                  {b.activeEditionFilterBanner(
+                    selectedEditionFilter.editionId,
+                    selectedEditionFilter.title
+                  )}
+                </span>
+                <Button
+                  id="butBoLocAnBan"
+                  data-testid="butBoLocAnBan"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 border-[#BFE0D4] bg-white px-2.5 text-xs text-[#1B4D3E] hover:bg-[#ECF6F2]"
+                  onClick={handleClearEditionFilter}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{b.clearEditionFilterButton}</span>
+                </Button>
+              </div>
+            ) : null}
+
+            {/* 5 AND Filters Card */}
+            <Card>
           <CardContent className="pt-6">
             <form onSubmit={handleSearchSubmit} className="space-y-4" noValidate>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -742,7 +1001,387 @@ export function BooksPage() {
             </Table>
           </CardContent>
         </Card>
+          </>
+        ) : (
+          <>
+            {/* Tab 2: Book Edition Stock Inventory (`SACH`) */}
+            {editionsQuery.data ? (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    {b.editionKpiEditions}
+                  </div>
+                  <div className="mt-1 text-lg font-bold text-slate-900 tabular-nums">
+                    {formatIntegerVN(editionsQuery.data.total_editions)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200/90 bg-white px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    {b.editionKpiTotal}
+                  </div>
+                  <div className="mt-1 text-lg font-bold text-slate-900 tabular-nums">
+                    {formatIntegerVN(editionsQuery.data.total_copies)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#BFE0D4] bg-[#ECF6F2]/60 px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#1B4D3E]">
+                    {b.editionKpiAvailable}
+                  </div>
+                  <div
+                    data-testid="lblKpiTonSan"
+                    className="mt-1 text-lg font-bold text-[#1B4D3E] tabular-nums"
+                  >
+                    {formatIntegerVN(editionsQuery.data.total_available)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-sky-200/80 bg-sky-50/50 px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-800">
+                    {b.editionKpiBorrowed}
+                  </div>
+                  <div className="mt-1 text-lg font-bold text-sky-800 tabular-nums">
+                    {formatIntegerVN(editionsQuery.data.total_borrowed)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    {b.editionKpiRetired}
+                  </div>
+                  <div className="mt-1 text-lg font-bold text-slate-600 tabular-nums">
+                    {formatIntegerVN(editionsQuery.data.total_retired)}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Edition Inventory Filters */}
+            <Card>
+              <CardContent className="pt-6">
+                <form
+                  onSubmit={handleEditionSearchSubmit}
+                  className="space-y-4"
+                  noValidate
+                >
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="txtMaAnBan">{b.filterEditionIdLabel}</Label>
+                      <Input
+                        id="txtMaAnBan"
+                        data-testid="txtMaAnBan"
+                        type="text"
+                        placeholder={b.filterEditionIdPlaceholder}
+                        value={editionIdInput}
+                        onChange={(e) => {
+                          setEditionIdInput(e.target.value);
+                          setEditionValidationError(null);
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="txtTenSachAnBan">{b.filterTitleLabel}</Label>
+                      <Input
+                        id="txtTenSachAnBan"
+                        data-testid="txtTenSachAnBan"
+                        type="text"
+                        maxLength={200}
+                        placeholder={b.filterTitlePlaceholder}
+                        value={editionTitleInput}
+                        onChange={(e) => {
+                          setEditionTitleInput(e.target.value);
+                          setEditionValidationError(null);
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cboTheLoaiAnBan">{b.filterGenreLabel}</Label>
+                      <Select
+                        id="cboTheLoaiAnBan"
+                        data-testid="cboTheLoaiAnBan"
+                        value={editionGenreInput}
+                        onChange={(e) => setEditionGenreInput(e.target.value)}
+                      >
+                        <option value="">{UI_STRINGS.common.all}</option>
+                        {genres.map((genre) => (
+                          <option key={genre.id} value={String(genre.id)}>
+                            {genre.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cboTacGiaAnBan">{b.filterAuthorLabel}</Label>
+                      <SearchableCombobox
+                        id="cboTacGiaAnBan"
+                        data-testid="cboTacGiaAnBan"
+                        options={authorOptions}
+                        value={editionAuthorInput}
+                        allOptionLabel={UI_STRINGS.common.all}
+                        placeholder={b.filterAuthorPlaceholder}
+                        onChange={setEditionAuthorInput}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cboTrangThaiTon">
+                        {b.filterStockStatusLabel}
+                      </Label>
+                      <Select
+                        id="cboTrangThaiTon"
+                        data-testid="cboTrangThaiTon"
+                        value={stockStatusInput}
+                        onChange={(e) =>
+                          setStockStatusInput(
+                            e.target.value as "" | BookStockStatusFilter
+                          )
+                        }
+                      >
+                        <option value="">{UI_STRINGS.common.all}</option>
+                        <option value="in_stock">{b.stockStatusInStock}</option>
+                        <option value="out_of_stock">{b.stockStatusOutOfStock}</option>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <Button
+                      id="butLamMoiAnBan"
+                      data-testid="butLamMoiAnBan"
+                      type="button"
+                      variant="outline"
+                      onClick={handleResetEditionFilters}
+                    >
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      <span>{UI_STRINGS.common.clearFilters}</span>
+                    </Button>
+                    <Button
+                      id="butTimKiemAnBan"
+                      data-testid="butTimKiemAnBan"
+                      type="submit"
+                      disabled={editionsQuery.isFetching}
+                    >
+                      <Search className="h-4 w-4" aria-hidden="true" />
+                      <span>{UI_STRINGS.common.search}</span>
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            {editionValidationError ? (
+              <Alert variant="error">{editionValidationError}</Alert>
+            ) : flash ? (
+              <Alert variant={flash.type}>{flash.message}</Alert>
+            ) : editionsQuery.isError ? (
+              <Alert variant="error">
+                {editionsQuery.error instanceof ApiError
+                  ? editionsQuery.error.message
+                  : UI_STRINGS.errors.unexpectedError}
+              </Alert>
+            ) : null}
+
+            {/* Editions Stock Table */}
+            <Card className="overflow-hidden">
+              {editionsQuery.data ? (
+                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-5 py-3">
+                  <p
+                    id="lblThongBaoTonKho"
+                    data-testid="lblThongBaoTonKho"
+                    className="text-xs font-medium text-slate-600 tabular-nums"
+                  >
+                    {editionsQuery.data.items.length === 0
+                      ? b.editionInventoryEmpty
+                      : b.editionInventorySummary(
+                          formatIntegerVN(editionsQuery.data.total_editions),
+                          formatIntegerVN(editionsQuery.data.total_available),
+                          formatIntegerVN(editionsQuery.data.total_copies)
+                        )}
+                  </p>
+                </div>
+              ) : null}
+              <CardContent className="table-flush p-0">
+                <Table id="tblTonKhoAnBan" data-testid="tblTonKhoAnBan">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-10 px-2.5 text-center">
+                        {UI_STRINGS.common.stt}
+                      </TableHead>
+                      <TableHead className="w-20 px-2.5">
+                        {b.colEditionIdShort}
+                      </TableHead>
+                      <TableHead className="min-w-[200px] px-3">
+                        {b.colBookTitle}
+                      </TableHead>
+                      <TableHead className="w-36 px-2.5">
+                        {b.colPubAndYear}
+                      </TableHead>
+                      <TableHead className="w-28 px-2.5 text-right">
+                        {b.colPrice}
+                      </TableHead>
+                      <TableHead className="w-16 px-2 text-right">
+                        {b.colStockTotal}
+                      </TableHead>
+                      <TableHead className="w-24 px-2 text-right">
+                        {b.colStockAvailable}
+                      </TableHead>
+                      <TableHead className="w-20 px-2 text-right">
+                        {b.colStockBorrowed}
+                      </TableHead>
+                      <TableHead className="w-20 px-2 text-right">
+                        {b.colStockRetired}
+                      </TableHead>
+                      <TableHead className="w-56 px-3 text-right">
+                        {UI_STRINGS.common.actions}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {editionsQuery.isLoading ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={10}
+                          className="py-8 text-center text-slate-500"
+                        >
+                          {UI_STRINGS.app.loading}
+                        </TableCell>
+                      </TableRow>
+                    ) : (editionsQuery.data?.items ?? []).length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={10}
+                          className="py-8 text-center text-slate-500"
+                        >
+                          {b.editionInventoryEmpty}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      (editionsQuery.data?.items ?? []).map((item, idx) => {
+                        const isOutOfStock = item.available_copies === 0;
+                        return (
+                          <TableRow
+                            key={item.edition_id}
+                            data-testid={`rowAnBan-${item.edition_id}`}
+                            className={
+                              isOutOfStock ? "bg-red-50/35" : undefined
+                            }
+                          >
+                            <TableCell className="px-2.5 text-center text-xs tabular-nums text-slate-400">
+                              {idx + 1}
+                            </TableCell>
+                            <TableCell className="px-2.5 font-mono text-sm font-medium text-slate-700 tabular-nums">
+                              #{item.edition_id}
+                            </TableCell>
+                            <TableCell className="px-3">
+                              <div className="font-medium text-slate-900">
+                                {item.title}
+                              </div>
+                              <div className="mt-0.5 text-xs text-slate-500">
+                                {item.genre_name} · {item.authors.join(", ")}
+                              </div>
+                            </TableCell>
+                            <TableCell className="px-2.5 text-xs text-slate-700">
+                              <div>{item.publisher}</div>
+                              <div className="text-slate-500 tabular-nums">
+                                {item.publish_year}
+                              </div>
+                            </TableCell>
+                            <TableCell className="px-2.5 text-right text-xs font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                              {formatCurrencyVND(item.price)}
+                            </TableCell>
+                            <TableCell className="px-2 text-right text-sm font-semibold text-slate-700 tabular-nums">
+                              {formatIntegerVN(item.total_copies)}
+                            </TableCell>
+                            <TableCell className="px-2 text-right tabular-nums whitespace-nowrap">
+                              {isOutOfStock ? (
+                                <Badge variant="danger">{b.outOfStockBadge}</Badge>
+                              ) : (
+                                <Badge variant="available">
+                                  {formatIntegerVN(item.available_copies)}
+                                </Badge>
+                              )}
+                            </TableCell>
+                            <TableCell className="px-2 text-right text-sm font-medium text-sky-700 tabular-nums">
+                              {formatIntegerVN(item.borrowed_copies)}
+                            </TableCell>
+                            <TableCell className="px-2 text-right text-sm text-slate-500 tabular-nums">
+                              {formatIntegerVN(item.retired_copies)}
+                            </TableCell>
+                            <TableCell className="px-3 whitespace-nowrap text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <Button
+                                  id={`butXemCuonTheoAnBan-${item.edition_id}`}
+                                  data-testid={`butXemCuonTheoAnBan-${item.edition_id}`}
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 px-2 text-xs"
+                                  onClick={() => handleViewCopiesOfEdition(item)}
+                                >
+                                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>{b.viewEditionCopiesButton}</span>
+                                </Button>
+                                {canReceiveBooks ? (
+                                  <>
+                                    <Button
+                                      id={`butSuaAnBan-${item.edition_id}`}
+                                      data-testid={`butSuaAnBan-${item.edition_id}`}
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8 px-2 text-xs"
+                                      onClick={() => setEditingEdition(item)}
+                                    >
+                                      <Pencil
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>{b.editEditionButton}</span>
+                                    </Button>
+                                    <Button
+                                      id={`butNhapThemAnBan-${item.edition_id}`}
+                                      data-testid={`butNhapThemAnBan-${item.edition_id}`}
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8 border-[#BFE0D4] px-2 text-xs text-[#1B4D3E] hover:bg-[#ECF6F2]"
+                                      onClick={() =>
+                                        navigate(
+                                          `/books/receipts/new?titleId=${item.book_title_id}`
+                                        )
+                                      }
+                                    >
+                                      <PackagePlus
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>{b.restockEditionButton}</span>
+                                    </Button>
+                                  </>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </>
+        )}
       </div>
+
+      {/* Edit Book Edition Modal (`dlgSuaAnBan`, YC4) */}
+      <EditBookEditionDialog
+        edition={editingEdition}
+        onClose={() => setEditingEdition(null)}
+        onUpdated={(updated) => {
+          setEditingEdition(null);
+          setFlash({
+            type: "success",
+            message: b.editEditionSuccessMessage(updated.edition_id),
+          });
+          void queryClient.invalidateQueries({ queryKey: BOOK_EDITIONS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+        }}
+      />
 
       {/* Book Copy Detail Dialog (`dlgChiTietCuonSach`) */}
       <BookCopyDetailDialog

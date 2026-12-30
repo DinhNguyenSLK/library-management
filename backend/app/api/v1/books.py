@@ -16,10 +16,14 @@ from app.schemas.books import (
     BookCopyListResponse,
     BookCopyLookupListResponse,
     BookCopyRetireResponse,
+    BookEditionInventoryItemResponse,
+    BookEditionInventoryListResponse,
+    BookEditionUpdateRequest,
     BookReceiptCreateRequest,
     BookReceiptListResponse,
     BookReceiptResponse,
     BookReceiptUpdateRequest,
+    BookStockStatusFilter,
     BookTitleCreateRequest,
     BookTitleListResponse,
     BookTitleResponse,
@@ -39,6 +43,7 @@ book_receipts_router = APIRouter(prefix="/book-receipts", tags=["Book Receipts"]
 @books_router.get("/copies", response_model=BookCopyListResponse)
 async def list_book_copies(
     copy_id: CopyIdParam | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    edition_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     title: str | None = Query(default=None, max_length=200),
     genre_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     author_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
@@ -46,15 +51,48 @@ async def list_book_copies(
     _user: CurrentUser = Depends(require_permissions(FunctionId.SEARCH_BOOKS)),
     db: AsyncSession = Depends(get_db),
 ) -> BookCopyListResponse:
-    """Search physical book copies with 5 AND filters for MH09 / Form BM5 (YC5)."""
+    """Search physical book copies with AND filters for MH09 / Form BM5 (YC5)."""
     return await books_service.search_book_copies(
         db,
         copy_id=copy_id,
+        edition_id=edition_id,
         title=title,
         genre_id=genre_id,
         author_id=author_id,
         copy_status=status_filter,
     )
+
+
+@books_router.get("/editions", response_model=BookEditionInventoryListResponse)
+async def list_book_editions(
+    edition_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    title: str | None = Query(default=None, max_length=200),
+    genre_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    author_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
+    stock_status: BookStockStatusFilter | None = Query(default=None),
+    _user: CurrentUser = Depends(require_permissions(FunctionId.SEARCH_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BookEditionInventoryListResponse:
+    """Aggregate real-time physical stock inventory per `SACH` edition (MH09, YC5)."""
+    return await books_service.list_book_edition_inventory(
+        db,
+        edition_id=edition_id,
+        title=title,
+        genre_id=genre_id,
+        author_id=author_id,
+        stock_status=stock_status,
+    )
+
+
+@books_router.put("/editions/{edition_id}", response_model=BookEditionInventoryItemResponse)
+async def update_book_edition(
+    edition_id: int,
+    payload: BookEditionUpdateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> BookEditionInventoryItemResponse:
+    """Update published `SACH` edition metadata obeying QĐ4 & duplicate guards (MH09, YC4)."""
+    return await books_service.update_book_edition(db, edition_id, payload)
 
 
 @books_router.get("/copies/export")

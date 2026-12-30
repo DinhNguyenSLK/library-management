@@ -31,6 +31,7 @@ from app.models import (
     BookTitleAuthor,
     BorrowDetail,
     BorrowSlip,
+    DamageLevel,
     FineReceipt,
     Genre,
     LossDamageRecord,
@@ -59,6 +60,7 @@ from app.schemas.circulation import (
     ReturnContextReader,
     ReturnContextResponse,
     ReturnCreateRequest,
+    ReturnDamageLevelOption,
     ReturnPolicyParams,
     ReturnSlipItemResponse,
     ReturnSlipListResponse,
@@ -604,6 +606,9 @@ async def get_return_context(db: AsyncSession, reader_id: int) -> ReturnContextR
     )
     loan_rows = (await db.execute(open_loans_stmt)).all()
     params = await get_settings_map(db)
+    damage_rows = (
+        await db.scalars(select(DamageLevel).order_by(DamageLevel.damage_rate.asc()))
+    ).all()
 
     return ReturnContextResponse(
         reader=ReturnContextReader(
@@ -627,6 +632,19 @@ async def get_return_context(db: AsyncSession, reader_id: int) -> ReturnContextR
             compensation_rate=float(
                 params[ParamKey.COMPENSATION_RATE].quantize(_TWO_DECIMALS)
             ),
+            apply_late_fine=params[ParamKey.APPLY_LATE_FINE] != Decimal("0"),
+            apply_compensation=params[ParamKey.APPLY_COMPENSATION] != Decimal("0"),
+            damage_levels=[
+                ReturnDamageLevelOption(
+                    id=int(lvl.id),
+                    damage_rate=int(lvl.damage_rate),
+                    compensation_rate=float(
+                        Decimal(lvl.compensation_rate).quantize(_TWO_DECIMALS)
+                    ),
+                    description=lvl.description,
+                )
+                for lvl in damage_rows
+            ],
         ),
     )
 
@@ -642,6 +660,8 @@ class _ComputedReturnLine:
     borrow_days: int
     late_days: int
     return_condition: ReturnCondition
+    applied_damage_rate: int | None
+    applied_comp_rate: Decimal
     late_fine: int
     compensation_amount: int
 
@@ -681,6 +701,7 @@ async def create_return_slip(
         )
 
     parsed_conditions: dict[int, ReturnCondition] = {}
+    requested_damage_rates: dict[int, int | None] = {}
     ordered_copy_ids: list[int] = []
     requires_loss_perm = False
 
@@ -713,7 +734,24 @@ async def create_return_slip(
         if condition in (ReturnCondition.LOST, ReturnCondition.DAMAGED):
             requires_loss_perm = True
 
+        if raw_item.damage_rate is not None:
+            if condition != ReturnCondition.DAMAGED:
+                raise AppError(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    code="INVALID_DAMAGE_LEVEL",
+                    message=Messages.RETURN_DAMAGE_LEVEL_INVALID,
+                    details={"copy_id": raw_item.copy_id},
+                )
+            if raw_item.damage_rate < 1 or raw_item.damage_rate > 100:
+                raise AppError(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    code="INVALID_DAMAGE_LEVEL",
+                    message=Messages.DAMAGE_LEVEL_RATE_INVALID,
+                    details={"copy_id": raw_item.copy_id, "damage_rate": raw_item.damage_rate},
+                )
+
         parsed_conditions[raw_item.copy_id] = condition
+        requested_damage_rates[raw_item.copy_id] = raw_item.damage_rate
         ordered_copy_ids.append(raw_item.copy_id)
 
     if requires_loss_perm and not has_loss_permission:
@@ -740,8 +778,22 @@ async def create_return_slip(
     except AppError:
         await db.rollback()
         raise
-    daily_fine_rate = int(params[ParamKey.DAILY_FINE_RATE])
-    comp_rate = Decimal(params[ParamKey.COMPENSATION_RATE]).quantize(_TWO_DECIMALS)
+    apply_late_fine = params[ParamKey.APPLY_LATE_FINE] != Decimal("0")
+    apply_compensation = params[ParamKey.APPLY_COMPENSATION] != Decimal("0")
+    daily_fine_rate = int(params[ParamKey.DAILY_FINE_RATE]) if apply_late_fine else 0
+    default_comp_rate = (
+        Decimal(params[ParamKey.COMPENSATION_RATE]).quantize(_TWO_DECIMALS)
+        if apply_compensation
+        else Decimal("0.00")
+    )
+
+    damage_comp_by_rate: dict[int, Decimal] = {}
+    if any(rate is not None for rate in requested_damage_rates.values()):
+        damage_rows = (await db.scalars(select(DamageLevel))).all()
+        damage_comp_by_rate = {
+            int(lvl.damage_rate): Decimal(lvl.compensation_rate).quantize(_TWO_DECIMALS)
+            for lvl in damage_rows
+        }
 
     reader_id = reader.id
     reader_full_name = reader.full_name
@@ -802,11 +854,37 @@ async def create_return_slip(
             )
 
         condition = parsed_conditions[cid]
+        req_damage_rate = requested_damage_rates[cid]
         borrow_days = calculate_borrow_days(borrow_date, payload.return_date)
         late_days = calculate_late_days(due_date, payload.return_date)
         late_fine = calculate_late_fine(late_days, daily_fine_rate)
+
+        applied_damage_rate: int | None = None
+        if condition == ReturnCondition.LOST:
+            line_comp_rate = default_comp_rate
+        elif condition == ReturnCondition.DAMAGED:
+            if req_damage_rate is not None:
+                if req_damage_rate not in damage_comp_by_rate:
+                    await db.rollback()
+                    raise AppError(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        code="INVALID_DAMAGE_LEVEL",
+                        message=f"{Messages.RETURN_DAMAGE_LEVEL_INVALID} ({req_damage_rate}%)",
+                        details={"copy_id": cid, "damage_rate": req_damage_rate},
+                    )
+                applied_damage_rate = req_damage_rate
+                line_comp_rate = (
+                    damage_comp_by_rate[req_damage_rate]
+                    if apply_compensation
+                    else Decimal("0.00")
+                )
+            else:
+                line_comp_rate = default_comp_rate
+        else:
+            line_comp_rate = Decimal("0.00")
+
         compensation_amount = (
-            calculate_compensation_amount(edition_price, comp_rate)
+            calculate_compensation_amount(edition_price, line_comp_rate)
             if condition in (ReturnCondition.LOST, ReturnCondition.DAMAGED)
             else 0
         )
@@ -834,6 +912,8 @@ async def create_return_slip(
             borrow_days=borrow_days,
             late_days=late_days,
             return_condition=condition,
+            applied_damage_rate=applied_damage_rate,
+            applied_comp_rate=line_comp_rate,
             late_fine=late_fine,
             compensation_amount=compensation_amount,
         )
@@ -924,8 +1004,9 @@ async def create_return_slip(
             loss_record = LossDamageRecord(
                 borrow_detail_id=line.borrow_detail_id,
                 book_condition=line.return_condition.value,
+                applied_damage_rate=line.applied_damage_rate,
                 applied_price=line.edition_price,
-                applied_comp_rate=comp_rate,
+                applied_comp_rate=line.applied_comp_rate,
                 compensation_amount=Decimal(line.compensation_amount),
             )
             db.add(loss_record)
@@ -956,6 +1037,13 @@ async def create_return_slip(
                 borrow_days=computed_by_copy[cid].borrow_days,
                 late_days=computed_by_copy[cid].late_days,
                 return_condition=computed_by_copy[cid].return_condition.value,
+                applied_damage_rate=computed_by_copy[cid].applied_damage_rate,
+                applied_comp_rate=(
+                    float(computed_by_copy[cid].applied_comp_rate)
+                    if computed_by_copy[cid].return_condition
+                    in (ReturnCondition.LOST, ReturnCondition.DAMAGED)
+                    else None
+                ),
                 late_fine=computed_by_copy[cid].late_fine,
                 compensation_amount=computed_by_copy[cid].compensation_amount,
                 loss_record_id=loss_record_ids_by_copy[cid],
@@ -979,6 +1067,7 @@ async def get_loss_record(db: AsyncSession, record_id: int) -> LossRecordRespons
             BookTitle.title,
             ReturnSlip.return_date,
             LossDamageRecord.book_condition,
+            LossDamageRecord.applied_damage_rate,
             Reader.full_name,
             LossDamageRecord.applied_price,
             LossDamageRecord.applied_comp_rate,
@@ -1007,6 +1096,7 @@ async def get_loss_record(db: AsyncSession, record_id: int) -> LossRecordRespons
         title,
         return_date,
         book_condition,
+        applied_damage_rate,
         reader_full_name,
         applied_price,
         applied_comp_rate,
@@ -1020,6 +1110,7 @@ async def get_loss_record(db: AsyncSession, record_id: int) -> LossRecordRespons
         title=title,
         return_date=return_date,
         book_condition=book_condition,
+        applied_damage_rate=int(applied_damage_rate) if applied_damage_rate is not None else None,
         reader_full_name=reader_full_name,
         applied_price=int(applied_price),
         applied_comp_rate=float(Decimal(applied_comp_rate).quantize(_TWO_DECIMALS)),
@@ -1722,6 +1813,8 @@ async def get_return_slip_detail(
                 BookTitle.title,
                 LossDamageRecord.id,
                 LossDamageRecord.book_condition,
+                LossDamageRecord.applied_damage_rate,
+                LossDamageRecord.applied_comp_rate,
                 LossDamageRecord.compensation_amount,
             )
             .join(BorrowSlip, BorrowDetail.borrow_slip_id == BorrowSlip.id)
@@ -1744,6 +1837,8 @@ async def get_return_slip_detail(
         title,
         loss_id,
         loss_condition,
+        applied_damage_rate,
+        applied_comp_rate,
         compensation_amount,
     ) in detail_rows:
         borrow_days = calculate_borrow_days(borrow_date, slip.return_date)
@@ -1758,6 +1853,14 @@ async def get_return_slip_detail(
                 borrow_days=borrow_days,
                 late_days=late_days,
                 return_condition=loss_condition or ReturnCondition.NORMAL.value,
+                applied_damage_rate=(
+                    int(applied_damage_rate) if applied_damage_rate is not None else None
+                ),
+                applied_comp_rate=(
+                    float(Decimal(applied_comp_rate).quantize(_TWO_DECIMALS))
+                    if applied_comp_rate is not None
+                    else None
+                ),
                 late_fine=int(late_fine),
                 compensation_amount=int(compensation_amount) if compensation_amount else 0,
                 loss_record_id=int(loss_id) if loss_id is not None else None,

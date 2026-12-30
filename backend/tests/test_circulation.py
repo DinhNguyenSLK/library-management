@@ -383,7 +383,16 @@ async def test_return_slip_late_fine_loss_damage_bm9_and_immutability(
     assert ret_ctx_res.status_code == 200
     ret_ctx = ret_ctx_res.json()
     assert len(ret_ctx["active_loans"]) == 3
-    assert ret_ctx["params"] == {"daily_fine_rate": 1000, "compensation_rate": 1.25}
+    assert ret_ctx["params"]["daily_fine_rate"] == 1000
+    assert ret_ctx["params"]["compensation_rate"] == 1.25
+    assert ret_ctx["params"]["apply_late_fine"] is True
+    assert ret_ctx["params"]["apply_compensation"] is True
+    assert [lvl["damage_rate"] for lvl in ret_ctx["params"]["damage_levels"]] == [
+        25,
+        50,
+        75,
+        100,
+    ]
 
     # Return on `today - 2` -> borrow_days = 8, late_days = 4 (using original due_date = today - 6).
     return_date = today - timedelta(days=2)
@@ -477,6 +486,7 @@ async def test_return_slip_late_fine_loss_damage_bm9_and_immutability(
         "title": "Sách Bị Mất",
         "return_date": return_date.isoformat(),
         "book_condition": LossBookCondition.LOST.value,
+        "applied_damage_rate": None,
         "reader_full_name": reader["full_name"],
         "applied_price": 33330,
         "applied_comp_rate": 1.25,
