@@ -95,6 +95,17 @@ async def update_book_edition(
     return await books_service.update_book_edition(db, edition_id, payload)
 
 
+@books_router.delete("/editions/{edition_id}", response_model=MessageResponse)
+async def delete_book_edition(
+    edition_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RECEIVE_BOOKS)),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Delete a published `SACH` edition when zero copies have been borrowed or retired (YC4)."""
+    message = await books_service.delete_book_edition(db, edition_id)
+    return MessageResponse(message=message)
+
+
 @books_router.get("/copies/export")
 async def export_book_copies_bm5(
     copy_id: CopyIdParam | None = Query(default=None, ge=1, le=MAX_PG_INT32),

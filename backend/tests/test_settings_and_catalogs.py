@@ -301,14 +301,21 @@ async def test_policy_toggles_and_damage_levels_end_to_end_on_return(
     """Verify fine/compensation toggles, damage tier CRUD, and BM9 historical snapshot."""
     from datetime import timedelta
 
-    from app.core.constants import ReturnCondition
+    from app.core.constants import BookCopyStatus, ReturnCondition
     from app.core.timezone import get_today
+    from app.models import BookCopy
 
-    # Librarian can read damage levels but gets 403 on write operations.
+    # Librarian can read damage levels (including default retires_book) but gets 403 on write.
     await _create_and_login_librarian(client, db_session)
     lib_list = await client.get("/api/v1/settings/damage-levels")
     assert lib_list.status_code == 200
     assert [item["damage_rate"] for item in lib_list.json()["items"]] == [25, 50, 75, 100]
+    assert [item["retires_book"] for item in lib_list.json()["items"]] == [
+        False,
+        False,
+        True,
+        True,
+    ]
     assert (
         await client.post(
             "/api/v1/settings/damage-levels",
@@ -318,15 +325,21 @@ async def test_policy_toggles_and_damage_levels_end_to_end_on_return(
 
     await _login_admin(client)
 
-    # Create a custom damage tier (30% -> 45% compensation) & verify duplicate guard.
+    # Create a custom non-retiring damage tier (30% -> 45% comp, book stays AVAILABLE).
     create_lvl = await client.post(
         "/api/v1/settings/damage-levels",
-        json={"damage_rate": 30, "compensation_rate": 0.45, "description": "Rách mép trang"},
+        json={
+            "damage_rate": 30,
+            "compensation_rate": 0.45,
+            "retires_book": False,
+            "description": "Rách mép trang",
+        },
     )
     assert create_lvl.status_code == 201
     custom_level_id = create_lvl.json()["id"]
     assert create_lvl.json()["damage_rate"] == 30
     assert create_lvl.json()["compensation_rate"] == 0.45
+    assert create_lvl.json()["retires_book"] is False
 
     dup_lvl = await client.post(
         "/api/v1/settings/damage-levels",
@@ -334,13 +347,19 @@ async def test_policy_toggles_and_damage_levels_end_to_end_on_return(
     )
     assert dup_lvl.status_code == 409
 
-    # Update custom tier description.
+    # Update custom tier description (keeping retires_book=False).
     upd_lvl = await client.put(
         f"/api/v1/settings/damage-levels/{custom_level_id}",
-        json={"damage_rate": 30, "compensation_rate": 0.45, "description": "Hư nhẹ 30%"},
+        json={
+            "damage_rate": 30,
+            "compensation_rate": 0.45,
+            "retires_book": False,
+            "description": "Hư nhẹ 30%",
+        },
     )
     assert upd_lvl.status_code == 200
     assert upd_lvl.json()["description"] == "Hư nhẹ 30%"
+    assert upd_lvl.json()["retires_book"] is False
 
     # Seed reader + 2 copies (price = 100.000) and borrow 10 days ago (6 days overdue today).
     today = get_today()
@@ -424,6 +443,9 @@ async def test_policy_toggles_and_damage_levels_end_to_end_on_return(
     assert r1_data["items"][0]["compensation_amount"] == 45000
     loss_id_1 = r1_data["items"][0]["loss_record_id"]
     assert loss_id_1 is not None
+    # Because custom 30% tier has `retires_book=False`, copy c1 returns to `"Có thể mượn"`.
+    db_c1 = await db_session.get(BookCopy, c1)
+    assert db_c1 is not None and db_c1.status == BookCopyStatus.AVAILABLE.value
 
     # Deleting the 30% damage tier does NOT alter historical BM9 snapshot.
     assert (
@@ -450,3 +472,6 @@ async def test_policy_toggles_and_damage_levels_end_to_end_on_return(
     assert ret2.json()["items"][0]["late_fine"] == 0
     assert ret2.json()["items"][0]["compensation_amount"] == 0
     assert ret2.json()["new_total_debt"] == 45000
+    # LOST copy always transitions to `"Ngừng lưu hành"`.
+    db_c2 = await db_session.get(BookCopy, c2)
+    assert db_c2 is not None and db_c2.status == BookCopyStatus.RETIRED.value

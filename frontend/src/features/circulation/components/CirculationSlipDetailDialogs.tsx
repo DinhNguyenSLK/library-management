@@ -430,7 +430,7 @@ export function ReturnSlipDetailDialog({
 
             <p className="flex items-center gap-1.5 text-xs text-slate-500">
               <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-              <span>{c.immutableFinancialSlipNotice}</span>
+              <span>{c.returnHistoryManageNotice}</span>
             </p>
           </div>
         )}
@@ -501,13 +501,28 @@ export function FineReceiptDetailDialog({
 
         {receipt ? (
           <div className="space-y-3">
+            {receipt.is_voided ? (
+              <Alert variant="error">
+                <div className="font-semibold">
+                  {c.fineVoidedBadge} — {c.fineVoidAuditLabel}
+                </div>
+                <div className="mt-1 text-xs">
+                  {c.fineVoidReasonLabel}:{" "}
+                  <span className="font-medium">{receipt.void_reason || "—"}</span>
+                  {receipt.voided_by ? ` · Người hủy: ${receipt.voided_by}` : ""}
+                </div>
+              </Alert>
+            ) : null}
             <dl className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {c.fineSlipIdLabel}
                 </dt>
-                <dd className="mt-1 font-mono font-semibold text-slate-900 tabular-nums">
-                  #{receipt.fine_receipt_id}
+                <dd className="mt-1 flex items-center gap-2 font-mono font-semibold text-slate-900 tabular-nums">
+                  <span>#{receipt.fine_receipt_id}</span>
+                  <Badge variant={receipt.is_voided ? "danger" : "available"}>
+                    {receipt.is_voided ? c.fineVoidedBadge : c.fineActiveBadge}
+                  </Badge>
                 </dd>
               </div>
               <div>
@@ -562,7 +577,7 @@ export function FineReceiptDetailDialog({
             </dl>
             <p className="flex items-center gap-1.5 text-xs text-slate-500">
               <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-              <span>{c.immutableFinancialSlipNotice}</span>
+              <span>{c.fineHistoryAuditNotice}</span>
             </p>
           </div>
         ) : null}
@@ -581,7 +596,7 @@ export function FineReceiptDetailDialog({
             id="butInLaiBM8"
             data-testid="butInLaiBM8"
             type="button"
-            disabled={!receipt}
+            disabled={!receipt || Boolean(receipt.is_voided)}
             onClick={onReprint}
           >
             <Printer className="h-4 w-4" aria-hidden="true" />

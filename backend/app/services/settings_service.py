@@ -411,11 +411,14 @@ def _to_damage_level_response(level: DamageLevel) -> DamageLevelResponse:
         id=int(level.id),
         damage_rate=int(level.damage_rate),
         compensation_rate=float(Decimal(level.compensation_rate).quantize(_TWO_DECIMALS)),
+        retires_book=bool(level.retires_book),
         description=level.description,
     )
 
 
-def _validate_damage_level_payload(payload: DamageLevelUpsertRequest) -> tuple[int, Decimal, str]:
+def _validate_damage_level_payload(
+    payload: DamageLevelUpsertRequest,
+) -> tuple[int, Decimal, bool, str]:
     if payload.damage_rate < 1 or payload.damage_rate > 100:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -430,7 +433,7 @@ def _validate_damage_level_payload(payload: DamageLevelUpsertRequest) -> tuple[i
             code="INVALID_DAMAGE_DESCRIPTION",
             message=Messages.DAMAGE_LEVEL_DESC_INVALID,
         )
-    return int(payload.damage_rate), comp_rate, desc
+    return int(payload.damage_rate), comp_rate, bool(payload.retires_book), desc
 
 
 async def list_damage_levels(db: AsyncSession) -> DamageLevelListResponse:
@@ -446,7 +449,7 @@ async def create_damage_level(
     payload: DamageLevelUpsertRequest,
 ) -> DamageLevelResponse:
     """Insert a new damage percentage -> compensation rate tier (MH19, YC11)."""
-    damage_rate, comp_rate, desc = _validate_damage_level_payload(payload)
+    damage_rate, comp_rate, retires_book, desc = _validate_damage_level_payload(payload)
 
     existing = await db.scalar(
         select(DamageLevel.id).where(DamageLevel.damage_rate == damage_rate)
@@ -462,6 +465,7 @@ async def create_damage_level(
     level = DamageLevel(
         damage_rate=damage_rate,
         compensation_rate=comp_rate,
+        retires_book=retires_book,
         description=desc,
     )
     db.add(level)
@@ -493,7 +497,7 @@ async def update_damage_level(
             code="NOT_FOUND",
             message=Messages.DAMAGE_LEVEL_NOT_FOUND,
         )
-    damage_rate, comp_rate, desc = _validate_damage_level_payload(payload)
+    damage_rate, comp_rate, retires_book, desc = _validate_damage_level_payload(payload)
 
     level = await db.scalar(
         select(DamageLevel).where(DamageLevel.id == level_id).with_for_update()
@@ -523,6 +527,7 @@ async def update_damage_level(
 
     level.damage_rate = damage_rate
     level.compensation_rate = comp_rate
+    level.retires_book = retires_book
     level.description = desc
     try:
         await db.commit()

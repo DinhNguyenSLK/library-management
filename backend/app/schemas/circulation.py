@@ -1,10 +1,10 @@
 """Pydantic schemas for Circulation, Loss/Damage Records, and Fines (YC6–YC9, MH13–MH16)."""
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from app.schemas.base import NfcText, StrictIsoDate, StrictJsonInt
+from app.schemas.base import NfcCollapsibleText, NfcText, StrictIsoDate, StrictJsonInt
 
 # --- MH13: Create Borrow Slip (BM6, "QĐ6", Formula 2.4) ---
 
@@ -145,6 +145,7 @@ class ReturnDamageLevelOption(BaseModel):
     id: int
     damage_rate: int
     compensation_rate: float
+    retires_book: bool = True
     description: str
 
 
@@ -213,6 +214,45 @@ class ReturnSlipResponse(BaseModel):
     items: list[ReturnSlipItemResponse]
 
 
+class ReturnUpdateRequest(BaseModel):
+    """Request payload for `PUT /api/v1/returns/{return_slip_id}` (MH14, YC7 & YC9)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    return_date: StrictIsoDate
+    items: list[ReturnItemRequest]
+
+
+class ReturnEditLoanOption(BaseModel):
+    """Selectable loan row inside the MH14 Edit Return Slip modal."""
+
+    borrow_detail_id: int
+    copy_id: int
+    title: str
+    borrow_date: date
+    due_date: date
+    price: int
+    initially_selected: bool
+    return_condition: str
+    applied_damage_rate: int | None = None
+
+
+class ReturnEditContextResponse(BaseModel):
+    """Edit context for `GET /api/v1/returns/{return_slip_id}/edit-context` (MH14)."""
+
+    return_slip_id: int
+    reader_id: int
+    full_name: str
+    return_date: date
+    period_fine_total: int
+    reader_current_debt: int
+    base_debt_without_slip: int
+    can_modify: bool
+    lock_reason: str | None = None
+    items: list[ReturnEditLoanOption]
+    params: ReturnPolicyParams
+
+
 class ReturnSlipSummaryResponse(BaseModel):
     """Single return slip history row returned by `GET /api/v1/returns` (MH14)."""
 
@@ -224,6 +264,8 @@ class ReturnSlipSummaryResponse(BaseModel):
     loss_damage_count: int
     period_fine_total: int
     new_total_debt: int
+    can_modify: bool = True
+    lock_reason: str | None = None
 
 
 class ReturnSlipListResponse(BaseModel):
@@ -270,6 +312,14 @@ class FineCreateRequest(BaseModel):
     amount_collected: StrictJsonInt
 
 
+class FineVoidRequest(BaseModel):
+    """Request payload for `POST /api/v1/fines/{fine_receipt_id}/void` (MH16, YC8)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: NfcCollapsibleText
+
+
 class FineReceiptResponse(BaseModel):
     """Response payload for `POST/GET /api/v1/fines` (MH16, BM8)."""
 
@@ -280,6 +330,10 @@ class FineReceiptResponse(BaseModel):
     debt_before: int
     amount_collected: int
     remaining_debt: int
+    is_voided: bool = False
+    void_reason: str | None = None
+    voided_by: str | None = None
+    voided_at: datetime | None = None
 
 
 class FineReceiptListResponse(BaseModel):

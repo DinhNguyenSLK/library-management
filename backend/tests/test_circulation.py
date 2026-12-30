@@ -1041,6 +1041,8 @@ async def test_circulation_history_and_detail_endpoints_with_rbac(
             "loss_damage_count": 1,
             "period_fine_total": 36000,
             "new_total_debt": 36000,
+            "can_modify": False,
+            "lock_reason": Messages.RETURN_SLIP_LOCKED_DEBT_PAID,
         }
     ]
 
@@ -1060,6 +1062,10 @@ async def test_circulation_history_and_detail_endpoints_with_rbac(
             "debt_before": 36000,
             "amount_collected": 10000,
             "remaining_debt": 26000,
+            "is_voided": False,
+            "void_reason": None,
+            "voided_by": None,
+            "voided_at": None,
         }
     ]
 
@@ -1210,3 +1216,120 @@ async def test_update_and_delete_borrow_slip_lifecycle_and_guards(
         )
     ).status_code == 403
     assert (await client.delete(f"/api/v1/borrows/{slip_id}")).status_code == 403
+
+
+async def test_return_slip_edit_cancel_and_fine_void_end_to_end(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify return slip edit (swap B->A), return cancel, fine void, and lock guards."""
+    await _login_admin(client)
+    today = get_today()
+    reader = await _seed_reader(client, card_created_date=today - timedelta(days=30))
+    copy_a, copy_b = await _seed_book_copies(
+        client, receipt_date=today - timedelta(days=20), quantity=2, price=100000
+    )
+
+    # Borrow A and B 10 days ago (6 days late today -> 6.000đ fine per copy).
+    borrow_res = await client.post(
+        "/api/v1/borrows",
+        json={
+            "reader_id": reader["id"],
+            "borrow_date": (today - timedelta(days=10)).isoformat(),
+            "copy_ids": [copy_a, copy_b],
+        },
+    )
+    assert borrow_res.status_code == 201
+
+    # Librarian mistakenly checks copy_b instead of copy_a!
+    ret_res = await client.post(
+        "/api/v1/returns",
+        json={
+            "reader_id": reader["id"],
+            "return_date": today.isoformat(),
+            "items": [{"copy_id": copy_b, "return_condition": ReturnCondition.NORMAL.value}],
+        },
+    )
+    assert ret_res.status_code == 201
+    slip_id = ret_res.json()["return_slip_id"]
+    assert ret_res.json()["period_fine_total"] == 6000
+    assert ret_res.json()["new_total_debt"] == 6000
+
+    # Edit context lists both copy_b (selected) and copy_a (unselected open loan).
+    ctx = (await client.get(f"/api/v1/returns/{slip_id}/edit-context")).json()
+    assert ctx["can_modify"] is True
+    assert ctx["base_debt_without_slip"] == 0
+    by_cid = {item["copy_id"]: item for item in ctx["items"]}
+    assert by_cid[copy_b]["initially_selected"] is True
+    assert by_cid[copy_a]["initially_selected"] is False
+
+    # Edit return slip in-place: swap copy_b -> copy_a (with 25% mild damage -> +30.000 comp).
+    edit_res = await client.put(
+        f"/api/v1/returns/{slip_id}",
+        json={
+            "return_date": today.isoformat(),
+            "items": [
+                {
+                    "copy_id": copy_a,
+                    "return_condition": ReturnCondition.DAMAGED.value,
+                    "damage_rate": 25,
+                }
+            ],
+        },
+    )
+    assert edit_res.status_code == 200
+    edited = edit_res.json()
+    assert edited["return_slip_id"] == slip_id
+    assert [item["copy_id"] for item in edited["items"]] == [copy_a]
+    assert edited["period_fine_total"] == 36000
+    assert edited["new_total_debt"] == 36000
+
+    # Verify copy_b is back to BORROWED and copy_a is AVAILABLE (25% mild damage doesn't retire).
+    assert (await client.get(f"/api/v1/books/copies/{copy_b}")).json()["status"] == (
+        BookCopyStatus.BORROWED.value
+    )
+    assert (await client.get(f"/api/v1/books/copies/{copy_a}")).json()["status"] == (
+        BookCopyStatus.AVAILABLE.value
+    )
+
+    # Librarian accidentally collects full 36.000 instead of 10.000!
+    fine_res = await client.post(
+        "/api/v1/fines",
+        json={"reader_id": reader["id"], "amount_collected": 36000},
+    )
+    assert fine_res.status_code == 201
+    fine_id = fine_res.json()["fine_receipt_id"]
+    assert fine_res.json()["remaining_debt"] == 0
+
+    # Because debt was paid (0 < 36.000), return slip edit/cancel is now locked (409)!
+    locked_del = await client.delete(f"/api/v1/returns/{slip_id}")
+    assert locked_del.status_code == 409
+    assert locked_del.json()["code"] == "RETURN_SLIP_LOCKED"
+
+    # Void fine receipt with mandatory reason -> restores 36.000 debt, keeps audit record!
+    bad_void = await client.post(f"/api/v1/fines/{fine_id}/void", json={"reason": "a"})
+    assert bad_void.status_code == 400
+    void_res = await client.post(
+        f"/api/v1/fines/{fine_id}/void",
+        json={"reason": "Nhập nhầm số tiền thu thực tế"},
+    )
+    assert void_res.status_code == 200
+    voided = void_res.json()
+    assert voided["is_voided"] is True
+    assert voided["void_reason"] == "Nhập nhầm số tiền thu thực tế"
+    assert voided["voided_by"] == "admin"
+
+    # Double-void must return 409.
+    assert (
+        await client.post(f"/api/v1/fines/{fine_id}/void", json={"reason": "Hủy lại lần 2"})
+    ).status_code == 409
+
+    # Debt is restored to 36.000 -> now return slip can be cancelled cleanly!
+    del_ret = await client.delete(f"/api/v1/returns/{slip_id}")
+    assert del_ret.status_code == 200
+    assert (await client.get(f"/api/v1/returns/{slip_id}")).status_code == 404
+    assert (await client.get(f"/api/v1/books/copies/{copy_a}")).json()["status"] == (
+        BookCopyStatus.BORROWED.value
+    )
+    db_reader = await db_session.get(Reader, reader["id"])
+    assert db_reader is not None and int(db_reader.total_debt) == 0

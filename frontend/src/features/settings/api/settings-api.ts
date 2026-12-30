@@ -26,6 +26,7 @@ export interface DamageLevel {
   id: number;
   damage_rate: number;
   compensation_rate: number;
+  retires_book?: boolean;
   description: string;
 }
 
@@ -36,6 +37,7 @@ export interface DamageLevelListResponse {
 export interface DamageLevelUpsertPayload {
   damage_rate: number;
   compensation_rate: number;
+  retires_book?: boolean;
   description: string;
 }
 

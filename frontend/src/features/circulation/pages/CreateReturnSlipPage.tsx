@@ -7,11 +7,13 @@ import {
   Eye,
   FileWarning,
   Lock,
+  Pencil,
   Printer,
   ReceiptText,
   RotateCcw,
   Save,
   Search,
+  Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
@@ -48,9 +50,14 @@ import {
   type ReturnContextActiveLoan,
   type ReturnContextResponse,
   type ReturnSlipResponse,
+  type ReturnSlipSummary,
 } from "@/features/circulation/api/circulation-api";
 import { ReturnSlipPrintBM7 } from "@/features/circulation/components/CirculationPrintTemplates";
 import { ReturnSlipDetailDialog } from "@/features/circulation/components/CirculationSlipDetailDialogs";
+import {
+  DeleteReturnSlipDialog,
+  EditReturnSlipDialog,
+} from "@/features/circulation/components/ReturnAndFineManageDialogs";
 import {
   clearReturnFlowState,
   readReturnFlowState,
@@ -177,6 +184,9 @@ export function CreateReturnSlipPage() {
   const [savedSlip, setSavedSlip] = useState<ReturnSlipResponse | null>(
     () => restoredFlow?.savedSlip ?? null
   );
+  const [editingReturnId, setEditingReturnId] = useState<number | null>(null);
+  const [deletingReturnSlip, setDeletingReturnSlip] =
+    useState<ReturnSlipSummary | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -1202,33 +1212,64 @@ export function CreateReturnSlipPage() {
                             {sel.checked &&
                             sel.condition === cond.damaged &&
                             damageLevels.length > 0 ? (
-                              <Select
-                                id={`cboMucHuHong-${loan.copy_id}`}
-                                data-testid={`cboMucHuHong-${loan.copy_id}`}
-                                aria-label={`${c.damageLevelSelectLabel} ${loan.copy_id}`}
-                                className="h-7 min-w-[136px] border-amber-200/90 bg-amber-50/50 pl-2 pr-7 text-[11px] font-medium text-amber-900"
-                                disabled={isLocked || isSubmitting}
-                                value={String(
-                                  sel.damageRate ?? damageLevels[0].damage_rate
-                                )}
-                                onChange={(e) =>
-                                  handleDamageRateChange(
-                                    loan.copy_id,
-                                    Number(e.target.value)
-                                  )
-                                }
+                              <>
+                                <Select
+                                  id={`cboMucHuHong-${loan.copy_id}`}
+                                  data-testid={`cboMucHuHong-${loan.copy_id}`}
+                                  aria-label={`${c.damageLevelSelectLabel} ${loan.copy_id}`}
+                                  className="h-7 min-w-[136px] border-amber-200/90 bg-amber-50/50 pl-2 pr-7 text-[11px] font-medium text-amber-900"
+                                  disabled={isLocked || isSubmitting}
+                                  value={String(
+                                    sel.damageRate ?? damageLevels[0].damage_rate
+                                  )}
+                                  onChange={(e) =>
+                                    handleDamageRateChange(
+                                      loan.copy_id,
+                                      Number(e.target.value)
+                                    )
+                                  }
+                                >
+                                  {damageLevels.map((lvl) => (
+                                    <option key={lvl.id} value={String(lvl.damage_rate)}>
+                                      {c.damageLevelShortOption(
+                                        lvl.damage_rate,
+                                        formatCompensationRatePercent(
+                                          lvl.compensation_rate
+                                        )
+                                      )}
+                                    </option>
+                                  ))}
+                                </Select>
+                                {(() => {
+                                  const activeTier = damageLevels.find(
+                                    (lvl) =>
+                                      lvl.damage_rate ===
+                                      (sel.damageRate ?? damageLevels[0].damage_rate)
+                                  );
+                                  const willRetire = activeTier?.retires_book ?? true;
+                                  return (
+                                    <p
+                                      data-testid={`lblTrangThaiSauTra-${loan.copy_id}`}
+                                      className={
+                                        willRetire
+                                          ? "text-[11px] font-medium text-red-700"
+                                          : "text-[11px] font-medium text-[#1B4D3E]"
+                                      }
+                                    >
+                                      {willRetire
+                                        ? c.returnStatusWillRetire
+                                        : c.returnStatusWillStayAvailable}
+                                    </p>
+                                  );
+                                })()}
+                              </>
+                            ) : sel.checked && sel.condition === cond.lost ? (
+                              <p
+                                data-testid={`lblTrangThaiSauTra-${loan.copy_id}`}
+                                className="text-[11px] font-medium text-red-700"
                               >
-                                {damageLevels.map((lvl) => (
-                                  <option key={lvl.id} value={String(lvl.damage_rate)}>
-                                    {c.damageLevelShortOption(
-                                      lvl.damage_rate,
-                                      formatCompensationRatePercent(
-                                        lvl.compensation_rate
-                                      )
-                                    )}
-                                  </option>
-                                ))}
-                              </Select>
+                                {c.returnStatusWillRetire}
+                              </p>
                             ) : null}
                           </div>
                         </TableCell>
@@ -1321,7 +1362,7 @@ export function CreateReturnSlipPage() {
               <CardTitle className="text-base">{c.returnHistorySectionTitle}</CardTitle>
               <p className="flex items-center gap-1.5 text-xs text-slate-500">
                 <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                <span>{c.immutableFinancialSlipNotice}</span>
+                <span>{c.returnHistoryManageNotice}</span>
               </p>
             </div>
             <div className="relative w-full sm:w-64">
@@ -1355,7 +1396,7 @@ export function CreateReturnSlipPage() {
                     {c.colLossDamageCount}
                   </TableHead>
                   <TableHead className="w-36 text-right">{c.periodFineLabel}</TableHead>
-                  <TableHead className="w-36 text-right">
+                  <TableHead className="w-48 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -1429,18 +1470,59 @@ export function CreateReturnSlipPage() {
                         {formatCurrencyVND(item.period_fine_total)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right">
-                        <Button
-                          id={`butXemPhieuTra-${item.return_slip_id}`}
-                          data-testid={`butXemPhieuTra-${item.return_slip_id}`}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 px-2.5 text-xs"
-                          onClick={() => setViewingReturnId(item.return_slip_id)}
-                        >
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{c.viewSlipDetailButton}</span>
-                        </Button>
+                        {(() => {
+                          const needsYc9 =
+                            item.loss_damage_count > 0 && !canHandleLostDamaged;
+                          const canEditOrCancel =
+                            item.can_modify !== false && !needsYc9;
+                          const disabledTooltip = needsYc9
+                            ? c.returnLockedYc9Tooltip
+                            : item.lock_reason ?? undefined;
+                          return (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <Button
+                                id={`butXemPhieuTra-${item.return_slip_id}`}
+                                data-testid={`butXemPhieuTra-${item.return_slip_id}`}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 px-2 text-xs"
+                                onClick={() => setViewingReturnId(item.return_slip_id)}
+                              >
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{c.viewSlipShortButton}</span>
+                              </Button>
+                              <Button
+                                id={`butSuaPhieuTra-${item.return_slip_id}`}
+                                data-testid={`butSuaPhieuTra-${item.return_slip_id}`}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 px-2 text-xs"
+                                disabled={!canEditOrCancel}
+                                title={disabledTooltip}
+                                onClick={() => setEditingReturnId(item.return_slip_id)}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{c.editReturnButton}</span>
+                              </Button>
+                              <Button
+                                id={`butHuyPhieuTra-${item.return_slip_id}`}
+                                data-testid={`butHuyPhieuTra-${item.return_slip_id}`}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 border-red-200/90 px-2 text-xs text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 disabled:border-slate-200 disabled:text-slate-400"
+                                disabled={!canEditOrCancel}
+                                title={disabledTooltip}
+                                onClick={() => setDeletingReturnSlip(item)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{c.deleteReturnButton}</span>
+                              </Button>
+                            </div>
+                          );
+                        })()}
                       </TableCell>
                     </TableRow>
                   ))
@@ -1473,6 +1555,63 @@ export function CreateReturnSlipPage() {
         onOpenLossRecord={(lossRecordId) => {
           setViewingReturnId(null);
           navigate(`/circulation/loss-records/${lossRecordId}`);
+        }}
+      />
+
+      {/* Edit Return Slip Modal (`dlgSuaPhieuTra`) */}
+      <EditReturnSlipDialog
+        slipId={editingReturnId}
+        canHandleLostDamaged={canHandleLostDamaged}
+        onClose={() => setEditingReturnId(null)}
+        onUpdated={(updated) => {
+          setEditingReturnId(null);
+          if (savedSlip?.return_slip_id === updated.return_slip_id) {
+            setSavedSlip(updated);
+          }
+          setFeedback({
+            type: "success",
+            message: c.editReturnSuccessMessage(updated.return_slip_id),
+          });
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
+            queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: RETURNS_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: BORROWS_QUERY_KEY }),
+            queryClient.invalidateQueries({
+              queryKey: returnDetailQueryKey(updated.return_slip_id),
+            }),
+          ]);
+        }}
+      />
+
+      {/* Cancel/Undo Return Slip Modal (`dlgHuyPhieuTra`) */}
+      <DeleteReturnSlipDialog
+        slip={deletingReturnSlip}
+        onClose={() => setDeletingReturnSlip(null)}
+        onDeleted={(deletedId) => {
+          const affectedReaderId = deletingReturnSlip?.reader_id ?? null;
+          setDeletingReturnSlip(null);
+          if (savedSlip?.return_slip_id === deletedId) {
+            setSavedSlip(null);
+          }
+          if (viewingReturnId === deletedId) {
+            setViewingReturnId(null);
+          }
+          setFeedback({
+            type: "success",
+            message: c.deleteReturnSuccessMessage(deletedId),
+          });
+          if (affectedReaderId && context?.reader.id === affectedReaderId) {
+            void loadReaderContext(affectedReaderId);
+          }
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
+            queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: RETURNS_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: BORROWS_QUERY_KEY }),
+          ]);
         }}
       />
 

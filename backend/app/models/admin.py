@@ -2,7 +2,17 @@
 
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Identity, Index, Integer, Numeric, String, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -33,6 +43,9 @@ class DamageLevel(Base):
     damage_rate: Mapped[int] = mapped_column("tilehuhong", Integer, nullable=False, unique=True)
     compensation_rate: Mapped[Decimal] = mapped_column(
         "tileboithuong", Numeric(5, 2), nullable=False
+    )
+    retires_book: Mapped[bool] = mapped_column(
+        "ngungluuhanh", Boolean, nullable=False, server_default=text("true")
     )
     description: Mapped[str] = mapped_column(
         "mota", String(100), nullable=False, server_default=text("''")

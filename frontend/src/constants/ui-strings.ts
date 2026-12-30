@@ -497,12 +497,12 @@ export const UI_STRINGS = {
     searchSubtitle:
       "Tra cứu danh sách các cuốn sách theo nhiều tiêu chí kết hợp, xem quá trình lưu hành, in và xuất tệp Excel",
     filterCopyIdLabel: "Mã cuốn sách",
-    filterCopyIdPlaceholder: "Nhập mã cuốn sách...",
+    filterCopyIdPlaceholder: "VD: 1, CS001...",
     filterTitleLabel: "Tên sách",
-    filterTitlePlaceholder: "Nhập tên sách (có/không dấu)...",
+    filterTitlePlaceholder: "Nhập tên sách...",
     filterGenreLabel: "Thể loại",
     filterAuthorLabel: "Tác giả",
-    filterAuthorPlaceholder: "Tất cả (gõ để lọc tác giả...)",
+    filterAuthorPlaceholder: "Tất cả (gõ lọc...)",
     filterStatusLabel: "Tình trạng",
     addTitleButton: "Thêm đầu sách",
     createReceiptButton: "Lập phiếu nhập",
@@ -549,7 +549,7 @@ export const UI_STRINGS = {
     viewModeCopiesTab: "Danh sách cuốn sách (BM5)",
     viewModeEditionsTab: "Tồn kho theo sách (ấn bản)",
     filterEditionIdLabel: "Mã sách (ấn bản)",
-    filterEditionIdPlaceholder: "Nhập mã sách (VD: 1, MS001)...",
+    filterEditionIdPlaceholder: "VD: 1, MS001...",
     filterStockStatusLabel: "Tình trạng tồn kho",
     stockStatusInStock: "Còn sách cho mượn",
     stockStatusOutOfStock: "Hết sách sẵn có",
@@ -568,9 +568,11 @@ export const UI_STRINGS = {
     colStockBorrowed: "Đang mượn",
     colStockRetired: "Ngừng LH",
     outOfStockBadge: "Hết sách",
-    viewEditionCopiesButton: "Xem cuốn",
+    viewEditionCopiesButton: "Xem",
+    viewEditionCopiesTooltip: "Xem danh sách các cuốn sách thuộc ấn bản này",
     editEditionButton: "Sửa",
-    restockEditionButton: "Nhập thêm",
+    restockEditionButton: "Nhập",
+    restockEditionTooltip: "Lập phiếu nhập thêm sách cho đầu sách này",
     activeEditionFilterBanner: (editionId: number, title: string) =>
       `Đang lọc các cuốn sách thuộc Mã sách (ấn bản) #${editionId} – ${title}`,
     clearEditionFilterButton: "Xem tất cả cuốn sách",
@@ -583,6 +585,16 @@ export const UI_STRINGS = {
     editEditionSavingButton: "Đang cập nhật...",
     editEditionSuccessMessage: (id: number) =>
       `Đã cập nhật thông tin sách (ấn bản) #${id} thành công`,
+    deleteEditionButton: "Xóa",
+    deleteEditionDisabledTooltip:
+      "Không thể xóa sách (ấn bản) vì đã có cuốn sách phát sinh lượt mượn hoặc ngừng lưu hành",
+    deleteEditionModalTitle: (id: number) => `Xác nhận xóa sách (ấn bản) #${id}`,
+    deleteEditionModalDescription: (title: string, totalCopies: number) =>
+      `Xóa sách (ấn bản) "${title}" sẽ xóa vĩnh viễn toàn bộ ${totalCopies} cuốn sách chưa sử dụng thuộc ấn bản này khỏi kho (và tự động dọn phiếu nhập nếu chỉ chứa duy nhất ấn bản này). Thao tác không thể hoàn tác.`,
+    deleteEditionConfirmButton: "Xác nhận xóa ấn bản",
+    deleteEditionDeletingButton: "Đang xóa...",
+    deleteEditionSuccessMessage: (id: number) =>
+      `Đã xóa sách (ấn bản) #${id} thành công`,
 
     // MH10 — Retire Damaged Book in Stock ("QĐ9" without PHIEUXULY)
     retireTitle: "Ghi nhận sách ngừng lưu hành trong kho",
@@ -733,7 +745,9 @@ export const UI_STRINGS = {
       `Không thể hủy phiếu nhập vì đã có ${locked} cuốn sách phát sinh giao dịch mượn hoặc ngừng lưu hành`,
     editReceiptModalTitle: (id: number) => `Điều chỉnh phiếu nhập sách #${id}`,
     editReceiptModalDescription:
-      "Tăng số lượng sẽ tự động cấp thêm mã cuốn sách mới; giảm số lượng sẽ xóa các cuốn đang có sẵn và chưa từng phát sinh giao dịch mượn.",
+      "Cho phép điều chỉnh ngày nhập, nhà xuất bản, năm xuất bản, trị giá và số lượng từng ấn bản. Không thể giảm số lượng thấp hơn số cuốn đã phát sinh mượn hoặc ngừng lưu hành.",
+    editReceiptSharedEditionHint: (count: number) =>
+      `Dùng chung ${count} phiếu nhập — sửa NXB/Năm/Trị giá sẽ cập nhật cho ấn bản`,
     editReceiptColLocked: "Đã dùng",
     editReceiptLockedNone: "Chưa dùng",
     editReceiptLockedCount: (count: number) => `${count} đã dùng`,
@@ -882,6 +896,8 @@ export const UI_STRINGS = {
       `Hư ${damageRate}% (Đền ${compPercent})`,
     conditionWithDamageRate: (condition: string, damageRate: number) =>
       `${condition} (${damageRate}%)`,
+    returnStatusWillRetire: "→ Sách sẽ ngừng lưu hành",
+    returnStatusWillStayAvailable: "→ Sách vẫn có thể mượn",
     returnSlipIdLabel: "Mã phiếu trả",
     returnDateLabel: "Ngày trả",
     currentDebtLabel: "Tổng nợ hiện tại",
@@ -914,6 +930,34 @@ export const UI_STRINGS = {
     bm7PrintTitle: "Phiếu Trả Sách",
     returnHistorySectionTitle: "Lịch sử phiếu trả sách",
     returnHistoryEmpty: "Chưa có phiếu trả sách nào trong hệ thống.",
+    returnHistoryManageNotice:
+      "Có thể sửa hoặc hủy (hoàn tác) phiếu trả khi sách chưa bị mượn lại, chưa thanh lý trong kho và độc giả chưa thanh toán hết khoản phạt phát sinh từ phiếu.",
+    editReturnButton: "Sửa",
+    deleteReturnButton: "Hủy",
+    editReturnModalTitle: (id: number) => `Chỉnh sửa phiếu trả sách #${id}`,
+    editReturnModalDescription:
+      "Điều chỉnh ngày trả, đổi sách được chọn trả hoặc cập nhật tình trạng trả/mức hư hỏng. Hệ thống giữ nguyên mã phiếu trả và tự động đồng bộ trạng thái sách, BM9 và tổng nợ.",
+    editReturnBaseDebtLabel: "Nợ gốc (chưa tính phiếu này)",
+    editReturnNewPeriodFineLabel: "Tiền phạt kỳ này (mới)",
+    editReturnProjectedDebtLabel: "Tổng nợ mới dự kiến",
+    editReturnSaveButton: "Lưu thay đổi",
+    editReturnSavingButton: "Đang cập nhật...",
+    editReturnNoChange: "Không có thay đổi nào để lưu",
+    editReturnSuccessMessage: (id: number) =>
+      `Đã cập nhật phiếu trả sách #${id} thành công`,
+    deleteReturnModalTitle: (id: number) => `Xác nhận hủy (hoàn tác) phiếu trả #${id}`,
+    deleteReturnModalDescription: (
+      readerName: string,
+      totalBooks: number,
+      periodFineVN: string
+    ) =>
+      `Hủy phiếu trả của độc giả "${readerName}" sẽ đưa toàn bộ ${totalBooks} cuốn sách trở lại trạng thái "Đang được mượn", xóa biên bản mất/hư hỏng (BM9) đi kèm và trừ lại ${periodFineVN} khỏi tổng nợ hiện tại. Thao tác không thể hoàn tác.`,
+    deleteReturnConfirmButton: "Xác nhận hủy phiếu trả",
+    deleteReturnDeletingButton: "Đang hủy phiếu...",
+    deleteReturnSuccessMessage: (id: number) =>
+      `Đã hủy phiếu trả sách #${id} và hoàn trả trạng thái sách cùng công nợ`,
+    returnLockedYc9Tooltip:
+      "Phiếu trả có ghi nhận mất/hư hỏng — cần quyền \"Xử lý sách mất, hư hỏng\" để sửa hoặc hủy",
     colReturnSlipId: "Mã Phiếu Trả",
     colReturnCount: "Số Sách Trả",
     colLossDamageCount: "Mất / Hư Hỏng",
@@ -965,6 +1009,23 @@ export const UI_STRINGS = {
     bm8PrintTitle: "Phiếu Thu Tiền Phạt",
     fineHistorySectionTitle: "Lịch sử phiếu thu tiền phạt",
     fineHistoryEmpty: "Chưa có phiếu thu tiền phạt nào trong hệ thống.",
+    fineHistoryAuditNotice:
+      "Chứng từ thu tiền không cho sửa đè hoặc xóa vật lý. Nếu nhập nhầm số tiền thu, dùng nút Hủy phiếu (kèm lý do) để hoàn lại nợ cho độc giả và lập lại phiếu mới.",
+    voidFineButton: "Hủy phiếu",
+    fineVoidedBadge: "Đã hủy",
+    fineActiveBadge: "Hiệu lực",
+    fineVoidModalTitle: (id: number) => `Hủy phiếu thu tiền phạt #${id} (có lưu vết)`,
+    fineVoidModalDescription: (readerName: string, amountVN: string) =>
+      `Phiếu thu của độc giả "${readerName}" sẽ được giữ nguyên trong lịch sử với trạng thái "Đã hủy" và tự động cộng hoàn ${amountVN} vào tổng nợ của độc giả để lập lại phiếu thu đúng.`,
+    fineVoidReasonLabel: "Lý do hủy phiếu thu",
+    fineVoidReasonPlaceholder:
+      "VD: Nhập nhầm số tiền thu thực tế (khách đóng 5.000đ thay vì 10.000đ)",
+    fineVoidReasonInvalid: "Vui lòng nhập lý do hủy từ 3 đến 255 ký tự",
+    fineVoidConfirmButton: "Xác nhận hủy phiếu thu",
+    fineVoidConfirmingButton: "Đang hủy phiếu...",
+    fineVoidSuccessMessage: (id: number, amountVN: string) =>
+      `Đã hủy phiếu thu #${id} và hoàn lại ${amountVN} vào tổng nợ độc giả`,
+    fineVoidAuditLabel: "Thông tin hủy chứng từ",
     colFineReceiptId: "Mã Phiếu Thu",
     fineDetailModalTitle: (id: number) => `Chi tiết phiếu thu tiền phạt #${id}`,
     fineDetailModalDescription:
@@ -1154,6 +1215,10 @@ export const UI_STRINGS = {
       "Cấu hình các mức độ hư hỏng (%) và tỉ lệ bồi thường (%) tương ứng khi độc giả làm hư hỏng sách. Người dùng có thể thêm, sửa hoặc xóa tùy ý.",
     damageRateCol: "Tỉ lệ hư hỏng (%)",
     damageCompRateCol: "Tỉ lệ bồi thường (%)",
+    damageRetireCol: "Sau khi trả",
+    damageRetireCheckboxLabel: "Ngừng lưu hành sách",
+    damageRetireBadgeYes: "Ngừng lưu hành",
+    damageRetireBadgeNo: "Vẫn cho mượn",
     damageDescCol: "Mô tả mức độ",
     damageRatePlaceholder: "VD: 30",
     damageCompPercentPlaceholder: "VD: 40",
