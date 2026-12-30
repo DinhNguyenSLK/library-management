@@ -2078,3 +2078,40 @@ async def test_book_edition_inventory_filters_and_update_guards(
         await client.get("/api/v1/books/editions", params={"edition_id": ed1_id})
     ).json()["items"][0]
     assert ed1_after_merge["total_copies"] == 5
+
+    # Auto-split test: `ed1_id` is now shared by Receipt #1 (3 copies) and `typo_rid` (2 copies).
+    # Editing `typo_rid`'s publish_year from `today.year - 1` -> `today.year` MUST create a brand
+    # new edition for `typo_rid` (2 copies) while keeping `ed1_id` (3 copies, old year) untouched!
+    split_res = await client.put(
+        f"/api/v1/book-receipts/{typo_rid}",
+        json={
+            "receipt_date": today.isoformat(),
+            "items": [
+                {
+                    "edition_id": ed1_id,
+                    "quantity": 2,
+                    "publisher": "NXB ĐHQG TP.HCM",
+                    "publish_year": today.year,
+                    "price": 85000,
+                }
+            ],
+        },
+    )
+    assert split_res.status_code == 200
+    split_item = split_res.json()["items"][0]
+    split_new_eid = split_item["edition_id"]
+    assert split_new_eid != ed1_id
+    assert split_item["publish_year"] == today.year
+    assert sorted(split_item["copy_ids"]) == sorted(typo_copy_ids)
+
+    ed1_after_split = (
+        await client.get("/api/v1/books/editions", params={"edition_id": ed1_id})
+    ).json()["items"][0]
+    assert ed1_after_split["publish_year"] == today.year - 1
+    assert ed1_after_split["total_copies"] == 3
+
+    new_ed_after_split = (
+        await client.get("/api/v1/books/editions", params={"edition_id": split_new_eid})
+    ).json()["items"][0]
+    assert new_ed_after_split["publish_year"] == today.year
+    assert new_ed_after_split["total_copies"] == 2

@@ -1579,9 +1579,10 @@ async def update_book_receipt(
     max_publish_year_gap = int(params[ParamKey.MAX_PUBLISH_YEAR_GAP])
     receipt_year = payload.receipt_date.year
 
-    # Resolve target edition metadata updates, QĐ4 checks, and auto-merge into existing editions.
+    # Resolve target edition metadata updates, auto-merge (existing) & auto-split (shared -> new).
     edition_meta_updates: dict[int, tuple[str, int, Decimal]] = {}
     merge_target_by_edition: dict[int, int] = {}
+    split_new_meta_by_edition: dict[int, tuple[int, str, int, Decimal]] = {}
     planned_keys: dict[tuple[int, str, int, Decimal], int] = {}
 
     # Seed unchanged positive-quantity lines first so edited lines can merge into them cleanly.
@@ -1648,29 +1649,28 @@ async def update_book_receipt(
             planned_keys[key] = int(existing_match_id)
             continue
 
-        # Updating `edition` in-place: also verify QĐ4 against any earlier receipt sharing it.
-        earliest_other_date = await db.scalar(
-            select(func.min(BookReceiptSlip.receipt_date))
-            .join(BookReceiptDetail, BookReceiptDetail.receipt_id == BookReceiptSlip.id)
+        # Check if any OTHER receipt shares `eid`.
+        # If shared -> split THIS receipt's line into a brand-new `SACH` edition so other
+        # receipts remain untouched on the old edition!
+        shared_other_receipt = await db.scalar(
+            select(BookReceiptDetail.receipt_id)
             .where(
                 BookReceiptDetail.edition_id == eid,
                 BookReceiptDetail.receipt_id != receipt.id,
             )
+            .limit(1)
         )
-        if earliest_other_date is not None and earliest_other_date.year != receipt_year:
-            try:
-                validate_publish_year_rule(
-                    publish_year=target_year,
-                    receipt_year=earliest_other_date.year,
-                    max_publish_year_gap=max_publish_year_gap,
-                    line_number=idx,
-                )
-            except AppError:
-                await db.rollback()
-                raise
-
-        planned_keys[key] = eid
-        edition_meta_updates[eid] = (target_pub, target_year, target_price)
+        if shared_other_receipt is not None:
+            split_new_meta_by_edition[eid] = (
+                int(edition.book_title_id),
+                target_pub,
+                target_year,
+                target_price,
+            )
+            planned_keys[key] = eid
+        else:
+            planned_keys[key] = eid
+            edition_meta_updates[eid] = (target_pub, target_year, target_price)
 
     locked_copies_rows = (
         await db.scalars(
@@ -1796,7 +1796,31 @@ async def update_book_receipt(
             ) from exc
         raise
 
-    # Merge any receipt lines whose edited (NXB, NamXB, TriGia) matched an existing `SACH`.
+    # Create brand-new `SACH` editions for shared lines split to new (NXB, NamXB, TriGia).
+    for old_eid, (btitle_id, target_pub, target_year, target_price) in (
+        split_new_meta_by_edition.items()
+    ):
+        new_edition = BookEdition(
+            book_title_id=btitle_id,
+            publisher=target_pub,
+            publish_year=target_year,
+            price=target_price,
+        )
+        db.add(new_edition)
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            await db.rollback()
+            if get_pg_error_code(exc) == PG_UNIQUE_VIOLATION:
+                raise AppError(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="DUPLICATE_BOOK_EDITION",
+                    message=Messages.BOOK_EDITION_DUPLICATE,
+                ) from exc
+            raise
+        merge_target_by_edition[old_eid] = int(new_edition.id)
+
+    # Merge or split receipt lines into their target `SACH` editions.
     for old_eid, raw_target_eid in merge_target_by_edition.items():
         moved_qty = final_qty_by_edition.get(old_eid, 0)
         if moved_qty <= 0:
