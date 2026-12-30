@@ -25,8 +25,10 @@ from app.schemas.readers import (
     ReaderUpdateRequest,
     RenewalContextResponse,
     RenewalCreateRequest,
+    RenewalDetailResponse,
     RenewalListResponse,
     RenewalResponse,
+    RenewalUpdateRequest,
 )
 from app.services import readers_service, reports_service
 from app.services.auth_service import CurrentUser
@@ -145,6 +147,38 @@ async def list_renewals(
 ) -> RenewalListResponse:
     """List persisted card renewal slips ordered newest first (MH08, YC2)."""
     return await readers_service.list_renewals(db)
+
+
+@router.get("/renewals/{renewal_id}", response_model=RenewalDetailResponse)
+async def get_renewal_detail(
+    renewal_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> RenewalDetailResponse:
+    """Fetch complete card renewal slip detail with edit/delete guards (MH08, YC2)."""
+    return await readers_service.get_renewal_detail(db, renewal_id)
+
+
+@router.put("/renewals/{renewal_id}", response_model=RenewalResponse)
+async def update_renewal_slip(
+    renewal_id: int,
+    payload: RenewalUpdateRequest,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> RenewalResponse:
+    """Update the latest card renewal slip's date obeying QĐ2, QĐ6, and QĐ11 (MH08, YC2)."""
+    return await readers_service.update_renewal_slip(db, renewal_id, payload)
+
+
+@router.delete("/renewals/{renewal_id}", response_model=MessageResponse)
+async def delete_renewal_slip(
+    renewal_id: int,
+    _user: CurrentUser = Depends(require_permissions(FunctionId.RENEW_READER)),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Cancel the latest card renewal slip and restore `DOCGIA.NgayHetHan` (MH08, YC2)."""
+    message = await readers_service.delete_renewal_slip(db, renewal_id)
+    return MessageResponse(message=message)
 
 
 @router.post("/check-duplicate", response_model=ReaderDuplicateCheckResponse)

@@ -71,9 +71,11 @@ from app.schemas.readers import (
     RenewalContextReader,
     RenewalContextResponse,
     RenewalCreateRequest,
+    RenewalDetailResponse,
     RenewalListResponse,
     RenewalPolicyParams,
     RenewalResponse,
+    RenewalUpdateRequest,
 )
 from app.services.settings_service import get_settings_map
 
@@ -1109,36 +1111,409 @@ async def renew_reader_card(
     db.add(slip)
     reader.card_expiry_date = new_expiry_date
 
+    max_borrow_date = await db.scalar(
+        select(func.max(BorrowSlip.borrow_date)).where(BorrowSlip.reader_id == reader.id)
+    )
+
     await db.commit()
     await db.refresh(slip)
 
+    return _to_renewal_response(
+        slip,
+        full_name=reader.full_name,
+        is_latest=True,
+        max_borrow_date=max_borrow_date,
+    )
+
+
+def _to_renewal_response(
+    slip: CardRenewalSlip,
+    *,
+    full_name: str,
+    is_latest: bool,
+    max_borrow_date: date | None,
+) -> RenewalResponse:
+    can_edit = is_latest
+    can_delete = is_latest and (
+        max_borrow_date is None or max_borrow_date <= slip.old_expiry_date
+    )
     return RenewalResponse(
+        id=slip.id,
+        reader_id=slip.reader_id,
+        full_name=full_name,
+        renewal_date=slip.renewal_date,
+        old_expiry_date=slip.old_expiry_date,
+        new_expiry_date=slip.new_expiry_date,
+        is_latest=is_latest,
+        can_edit=can_edit,
+        can_delete=can_delete,
+        max_borrow_date=max_borrow_date,
+    )
+
+
+async def list_renewals(db: AsyncSession) -> RenewalListResponse:
+    """List persisted card renewal slips ordered newest first (`MaPhieuGiaHan DESC`, MH08)."""
+    latest_renewal_subq = (
+        select(
+            CardRenewalSlip.reader_id.label("reader_id"),
+            func.max(CardRenewalSlip.id).label("latest_id"),
+        )
+        .group_by(CardRenewalSlip.reader_id)
+        .subquery()
+    )
+    max_borrow_subq = (
+        select(
+            BorrowSlip.reader_id.label("reader_id"),
+            func.max(BorrowSlip.borrow_date).label("max_borrow_date"),
+        )
+        .group_by(BorrowSlip.reader_id)
+        .subquery()
+    )
+    stmt = (
+        select(
+            CardRenewalSlip,
+            Reader.full_name,
+            Reader.card_expiry_date,
+            latest_renewal_subq.c.latest_id,
+            max_borrow_subq.c.max_borrow_date,
+        )
+        .join(Reader, CardRenewalSlip.reader_id == Reader.id)
+        .join(latest_renewal_subq, CardRenewalSlip.reader_id == latest_renewal_subq.c.reader_id)
+        .outerjoin(max_borrow_subq, CardRenewalSlip.reader_id == max_borrow_subq.c.reader_id)
+        .order_by(CardRenewalSlip.id.desc())
+    )
+    rows = (await db.execute(stmt)).all()
+    items = [
+        _to_renewal_response(
+            slip,
+            full_name=full_name,
+            is_latest=(
+                latest_id is not None
+                and slip.id == int(latest_id)
+                and slip.new_expiry_date == reader_expiry
+            ),
+            max_borrow_date=max_borrow_date,
+        )
+        for slip, full_name, reader_expiry, latest_id, max_borrow_date in rows
+    ]
+    return RenewalListResponse(items=items)
+
+
+async def get_renewal_detail(
+    db: AsyncSession,
+    renewal_id: int,
+) -> RenewalDetailResponse:
+    """Fetch complete card renewal slip context and live edit/delete guards (MH08, YC2)."""
+    _validate_positive_int32(renewal_id, Messages.RENEWAL_SLIP_NOT_FOUND)
+
+    stmt = (
+        select(CardRenewalSlip, Reader)
+        .join(Reader, CardRenewalSlip.reader_id == Reader.id)
+        .where(CardRenewalSlip.id == renewal_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.RENEWAL_SLIP_NOT_FOUND,
+        )
+    slip, reader = row
+
+    latest_id = await db.scalar(
+        select(func.max(CardRenewalSlip.id)).where(CardRenewalSlip.reader_id == reader.id)
+    )
+    previous_renewal_date = await db.scalar(
+        select(func.max(CardRenewalSlip.renewal_date)).where(
+            CardRenewalSlip.reader_id == reader.id,
+            CardRenewalSlip.id < slip.id,
+        )
+    )
+    max_borrow_date = await db.scalar(
+        select(func.max(BorrowSlip.borrow_date)).where(BorrowSlip.reader_id == reader.id)
+    )
+    params = await get_settings_map(db)
+
+    is_latest = (
+        latest_id is not None
+        and slip.id == int(latest_id)
+        and slip.new_expiry_date == reader.card_expiry_date
+    )
+    can_edit = is_latest
+    can_delete = is_latest and (
+        max_borrow_date is None or max_borrow_date <= slip.old_expiry_date
+    )
+
+    return RenewalDetailResponse(
         id=slip.id,
         reader_id=reader.id,
         full_name=reader.full_name,
         renewal_date=slip.renewal_date,
         old_expiry_date=slip.old_expiry_date,
         new_expiry_date=slip.new_expiry_date,
+        is_latest=is_latest,
+        can_edit=can_edit,
+        can_delete=can_delete,
+        max_borrow_date=max_borrow_date,
+        birth_date=reader.birth_date,
+        card_created_date=reader.card_created_date,
+        card_expiry_date=reader.card_expiry_date,
+        previous_renewal_date=previous_renewal_date,
+        params=RenewalPolicyParams(
+            min_age=int(params[ParamKey.MIN_AGE]),
+            max_age=int(params[ParamKey.MAX_AGE]),
+            card_validity_months=int(params[ParamKey.CARD_VALIDITY_MONTHS]),
+        ),
     )
 
 
-async def list_renewals(db: AsyncSession) -> RenewalListResponse:
-    """List persisted card renewal slips ordered newest first (`MaPhieuGiaHan DESC`, MH08)."""
-    stmt = (
-        select(CardRenewalSlip, Reader.full_name)
-        .join(Reader, CardRenewalSlip.reader_id == Reader.id)
-        .order_by(CardRenewalSlip.id.desc())
-    )
-    rows = (await db.execute(stmt)).all()
-    items = [
-        RenewalResponse(
-            id=slip.id,
-            reader_id=slip.reader_id,
-            full_name=full_name,
-            renewal_date=slip.renewal_date,
-            old_expiry_date=slip.old_expiry_date,
-            new_expiry_date=slip.new_expiry_date,
+async def update_renewal_slip(
+    db: AsyncSession,
+    renewal_id: int,
+    payload: RenewalUpdateRequest,
+) -> RenewalResponse:
+    """Update the latest card renewal slip's date while enforcing QĐ2, QĐ6, and QĐ11 (MH08).
+
+    Lock order: `DOCGIA FOR UPDATE` FIRST, then `PHIEUGIAHAN FOR UPDATE` SECOND to match
+    all circulation and reader write paths and avoid deadlocks.
+    """
+    _validate_positive_int32(renewal_id, Messages.RENEWAL_SLIP_NOT_FOUND)
+
+    today = get_today()
+    if payload.renewal_date > today:
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="FUTURE_DATE_NOT_ALLOWED",
+            message=Messages.RENEWAL_DATE_FUTURE,
         )
-        for slip, full_name in rows
-    ]
-    return RenewalListResponse(items=items)
+
+    reader_id_preview = await db.scalar(
+        select(CardRenewalSlip.reader_id).where(CardRenewalSlip.id == renewal_id)
+    )
+    if reader_id_preview is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.RENEWAL_SLIP_NOT_FOUND,
+        )
+
+    # Lock `DOCGIA` first, then `PHIEUGIAHAN`, matching the deadlock-free lock hierarchy.
+    reader = await db.scalar(
+        select(Reader).where(Reader.id == reader_id_preview).with_for_update()
+    )
+    slip = await db.scalar(
+        select(CardRenewalSlip).where(CardRenewalSlip.id == renewal_id).with_for_update()
+    )
+    if reader is None or slip is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.RENEWAL_SLIP_NOT_FOUND,
+        )
+
+    old_expiry_date = slip.old_expiry_date
+    reader_full_name = reader.full_name
+
+    latest_id = await db.scalar(
+        select(func.max(CardRenewalSlip.id)).where(CardRenewalSlip.reader_id == reader.id)
+    )
+    if (
+        latest_id is None
+        or slip.id != int(latest_id)
+        or slip.new_expiry_date != reader.card_expiry_date
+    ):
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="RENEWAL_NOT_LATEST",
+            message=Messages.RENEWAL_NOT_LATEST,
+            details={
+                "latest_renewal_id": int(latest_id) if latest_id is not None else None,
+            },
+        )
+
+    max_borrow_date = await db.scalar(
+        select(func.max(BorrowSlip.borrow_date)).where(BorrowSlip.reader_id == reader.id)
+    )
+
+    # Preserve historical `new_expiry_date` & age per QĐ11 when `renewal_date` is unchanged.
+    if payload.renewal_date == slip.renewal_date:
+        response = _to_renewal_response(
+            slip,
+            full_name=reader_full_name,
+            is_latest=True,
+            max_borrow_date=max_borrow_date,
+        )
+        await db.rollback()
+        return response
+
+    if payload.renewal_date < reader.card_created_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="RENEWAL_BEFORE_CREATED",
+            message=Messages.RENEWAL_DATE_BEFORE_CREATED,
+        )
+
+    previous_renewal_date = await db.scalar(
+        select(func.max(CardRenewalSlip.renewal_date)).where(
+            CardRenewalSlip.reader_id == reader.id,
+            CardRenewalSlip.id < slip.id,
+        )
+    )
+    if previous_renewal_date is not None and payload.renewal_date < previous_renewal_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="RENEWAL_BEFORE_PREVIOUS",
+            message=(
+                f"{Messages.RENEWAL_DATE_BEFORE_PREVIOUS} "
+                f"({previous_renewal_date.strftime('%d/%m/%Y')})"
+            ),
+            details={"previous_renewal_date": previous_renewal_date.isoformat()},
+        )
+
+    try:
+        params = await get_settings_map(db)
+        min_age = int(params[ParamKey.MIN_AGE])
+        max_age = int(params[ParamKey.MAX_AGE])
+        card_months = int(params[ParamKey.CARD_VALIDITY_MONTHS])
+
+        _validate_age_bounds(
+            birth_date=reader.birth_date,
+            reference_date=payload.renewal_date,
+            min_age=min_age,
+            max_age=max_age,
+            for_renewal=True,
+        )
+        anchor_date = max(payload.renewal_date, old_expiry_date)
+        new_expiry_date = add_months_clamped(anchor_date, card_months)
+    except AppError:
+        await db.rollback()
+        raise
+
+    if new_expiry_date <= old_expiry_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="RENEWAL_NOT_EXTENDING",
+            message=(
+                f"Ngày hết hạn mới ({new_expiry_date.strftime('%d/%m/%Y')}) phải sau "
+                f"ngày hết hạn cũ ({old_expiry_date.strftime('%d/%m/%Y')})"
+            ),
+            details={
+                "old_expiry_date": old_expiry_date.isoformat(),
+                "new_expiry_date": new_expiry_date.isoformat(),
+            },
+        )
+
+    if max_borrow_date is not None and new_expiry_date < max_borrow_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="RENEWAL_EXPIRY_BEFORE_BORROW",
+            message=(
+                f"Ngày hết hạn mới ({new_expiry_date.strftime('%d/%m/%Y')}) không được "
+                f"trước ngày mượn gần nhất của độc giả ({max_borrow_date.strftime('%d/%m/%Y')})"
+            ),
+            details={
+                "new_expiry_date": new_expiry_date.isoformat(),
+                "max_borrow_date": max_borrow_date.isoformat(),
+            },
+        )
+
+    slip.renewal_date = payload.renewal_date
+    slip.new_expiry_date = new_expiry_date
+    reader.card_expiry_date = new_expiry_date
+
+    await db.commit()
+    await db.refresh(slip)
+
+    return _to_renewal_response(
+        slip,
+        full_name=reader_full_name,
+        is_latest=True,
+        max_borrow_date=max_borrow_date,
+    )
+
+
+async def delete_renewal_slip(db: AsyncSession, renewal_id: int) -> str:
+    """Cancel the latest card renewal slip and revert `DOCGIA.NgayHetHan` to `NgayHetHanCu`.
+
+    Blocked with `409 Conflict` if a newer renewal slip exists (`RENEWAL_NOT_LATEST`) or
+    if the reader already has a borrow slip dated after `old_expiry_date`
+    (`RENEWAL_LOCKED_BY_BORROW`).
+    """
+    _validate_positive_int32(renewal_id, Messages.RENEWAL_SLIP_NOT_FOUND)
+
+    reader_id_preview = await db.scalar(
+        select(CardRenewalSlip.reader_id).where(CardRenewalSlip.id == renewal_id)
+    )
+    if reader_id_preview is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.RENEWAL_SLIP_NOT_FOUND,
+        )
+
+    # Lock `DOCGIA` first, then `PHIEUGIAHAN`, matching the deadlock-free lock hierarchy.
+    reader = await db.scalar(
+        select(Reader).where(Reader.id == reader_id_preview).with_for_update()
+    )
+    slip = await db.scalar(
+        select(CardRenewalSlip).where(CardRenewalSlip.id == renewal_id).with_for_update()
+    )
+    if reader is None or slip is None:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="NOT_FOUND",
+            message=Messages.RENEWAL_SLIP_NOT_FOUND,
+        )
+
+    old_expiry_date = slip.old_expiry_date
+    slip_id = slip.id
+
+    latest_id = await db.scalar(
+        select(func.max(CardRenewalSlip.id)).where(CardRenewalSlip.reader_id == reader.id)
+    )
+    if (
+        latest_id is None
+        or slip_id != int(latest_id)
+        or slip.new_expiry_date != reader.card_expiry_date
+    ):
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="RENEWAL_NOT_LATEST",
+            message=Messages.RENEWAL_NOT_LATEST,
+            details={
+                "latest_renewal_id": int(latest_id) if latest_id is not None else None,
+            },
+        )
+
+    max_borrow_date = await db.scalar(
+        select(func.max(BorrowSlip.borrow_date)).where(BorrowSlip.reader_id == reader.id)
+    )
+    if max_borrow_date is not None and max_borrow_date > old_expiry_date:
+        await db.rollback()
+        raise AppError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="RENEWAL_LOCKED_BY_BORROW",
+            message=(
+                f"Không thể hủy phiếu gia hạn vì độc giả đã mượn sách vào ngày "
+                f"{max_borrow_date.strftime('%d/%m/%Y')} "
+                f"(sau ngày hết hạn cũ {old_expiry_date.strftime('%d/%m/%Y')})"
+            ),
+            details={
+                "max_borrow_date": max_borrow_date.isoformat(),
+                "old_expiry_date": old_expiry_date.isoformat(),
+            },
+        )
+
+    reader.card_expiry_date = old_expiry_date
+    await db.execute(delete(CardRenewalSlip).where(CardRenewalSlip.id == slip_id))
+    await db.commit()
+
+    return Messages.RENEWAL_DELETE_SUCCESS

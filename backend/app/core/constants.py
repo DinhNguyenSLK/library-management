@@ -171,11 +171,23 @@ class Messages:
     RENEWAL_DATE_FUTURE = "Ngày gia hạn không được sau ngày hiện tại"
     RENEWAL_DATE_BEFORE_CREATED = "Ngày gia hạn không được trước ngày lập thẻ"
     RENEWAL_DATE_BEFORE_LAST = "Ngày gia hạn không được trước ngày gia hạn gần nhất"
+    RENEWAL_DATE_BEFORE_PREVIOUS = "Ngày gia hạn không được trước ngày gia hạn của phiếu liền trước"
     RENEWAL_NOT_EXTENDING = "Ngày hết hạn mới phải sau ngày hết hạn hiện tại của thẻ"
     RENEWAL_CONFIRMATION_REQUIRED = (
         "Thẻ độc giả vẫn còn hạn sử dụng. Gia hạn sớm sẽ làm mất phần thời hạn còn lại, "
         "vui lòng xác nhận trước khi lưu phiếu"
     )
+    RENEWAL_SLIP_NOT_FOUND = "Không tìm thấy phiếu gia hạn thẻ độc giả"
+    RENEWAL_NOT_LATEST = (
+        "Chỉ có thể sửa hoặc hủy phiếu gia hạn mới nhất của độc giả để bảo toàn chuỗi thời hạn thẻ"
+    )
+    RENEWAL_LOCKED_BY_BORROW = (
+        "Không thể hủy phiếu gia hạn vì độc giả đã phát sinh phiếu mượn sau ngày hết hạn cũ của thẻ"
+    )
+    RENEWAL_EXPIRY_BEFORE_BORROW = (
+        "Ngày hết hạn mới không được trước ngày mượn gần nhất của độc giả"
+    )
+    RENEWAL_DELETE_SUCCESS = "Hủy phiếu gia hạn thẻ độc giả thành công"
 
     # YC4, YC5 & YC9-Stock — Book Management & Stock Retirement (MH09–MH12)
     BOOK_COPY_NOT_FOUND = "Không tìm thấy cuốn sách"

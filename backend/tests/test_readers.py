@@ -22,7 +22,11 @@ from app.models import (
     UserAccount,
     UserGroup,
 )
-from app.schemas.readers import ReaderUpdateRequest, RenewalCreateRequest
+from app.schemas.readers import (
+    ReaderUpdateRequest,
+    RenewalCreateRequest,
+    RenewalUpdateRequest,
+)
 from app.services import readers_service
 from app.services.readers_service import add_months_clamped, calculate_completed_age
 from tests.helpers import (
@@ -1917,5 +1921,585 @@ async def test_update_reader_card_created_date_concurrent_renewal_serializes_wit
             assert refreshed is not None
             assert refreshed.card_created_date == card_created
             assert refreshed.card_expiry_date == expected_renewed_expiry
+    finally:
+        await engine.dispose()
+
+
+# --- Guarded Card Renewal Edit & Delete Tests (MH08, YC2, BM2) ---
+
+
+async def test_renewal_edit_delete_rbac_and_input_validation(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify 401/403 RBAC, 404 bounds, and 422 extra-field guards on renewal edit/delete."""
+    today = get_today()
+    card_created = date(today.year - 2, 1, 10)
+    old_expiry = add_months_clamped(card_created, 6)
+    renewal_day = date(today.year - 1, 8, 1)
+    new_expiry = add_months_clamped(renewal_day, 6)
+
+    reader = Reader(
+        full_name="Độc giả kiểm thử RBAC gia hạn",
+        reader_type_id=1,
+        birth_date=date(today.year - 26, 4, 15),
+        address="TP.HCM",
+        email="rbac_renewal_manage@example.com",
+        card_created_date=card_created,
+        card_expiry_date=new_expiry,
+        total_debt=Decimal("0"),
+    )
+    db_session.add(reader)
+    await db_session.flush()
+    slip = CardRenewalSlip(
+        reader_id=reader.id,
+        renewal_date=renewal_day,
+        old_expiry_date=old_expiry,
+        new_expiry_date=new_expiry,
+    )
+    db_session.add(slip)
+    await db_session.commit()
+    slip_id = slip.id
+
+    # Logged-out requests -> 401.
+    assert (await client.get(f"/api/v1/readers/renewals/{slip_id}")).status_code == 401
+    assert (
+        await client.put(
+            f"/api/v1/readers/renewals/{slip_id}",
+            json={"renewal_date": renewal_day.isoformat()},
+        )
+    ).status_code == 401
+    assert (await client.delete(f"/api/v1/readers/renewals/{slip_id}")).status_code == 401
+
+    # YC3-only user (lacks YC2) -> 403 across detail/edit/delete.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc3_no_renew_edit",
+        group_name="Chỉ quản lý độc giả",
+        function_ids=[FunctionId.MANAGE_READERS],
+    )
+    assert (await client.get(f"/api/v1/readers/renewals/{slip_id}")).status_code == 403
+    assert (
+        await client.put(
+            f"/api/v1/readers/renewals/{slip_id}",
+            json={"renewal_date": renewal_day.isoformat()},
+        )
+    ).status_code == 403
+    assert (await client.delete(f"/api/v1/readers/renewals/{slip_id}")).status_code == 403
+
+    # YC2-only user can access all 3 endpoints.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc2_manage_renewals",
+        group_name="Quản lý phiếu gia hạn",
+        function_ids=[FunctionId.RENEW_READER],
+    )
+    detail_res = await client.get(f"/api/v1/readers/renewals/{slip_id}")
+    assert detail_res.status_code == 200
+    assert detail_res.json()["id"] == slip_id
+
+    # Invalid / out-of-range int32 IDs -> 404 (no PG overflow).
+    for bad_id in (0, -5, 999999, 2_147_483_648):
+        assert (await client.get(f"/api/v1/readers/renewals/{bad_id}")).status_code == 404
+        assert (
+            await client.put(
+                f"/api/v1/readers/renewals/{bad_id}",
+                json={"renewal_date": renewal_day.isoformat()},
+            )
+        ).status_code == 404
+        assert (await client.delete(f"/api/v1/readers/renewals/{bad_id}")).status_code == 404
+
+    # Extra / immutable fields rejected via `extra="forbid"` -> 422.
+    for bad_payload in (
+        {"renewal_date": renewal_day.isoformat(), "reader_id": reader.id},
+        {"renewal_date": renewal_day.isoformat(), "old_expiry_date": old_expiry.isoformat()},
+        {"renewal_date": renewal_day.isoformat(), "new_expiry_date": new_expiry.isoformat()},
+        {"renewal_date": "2026-02-30"},
+        {"renewal_date": 12345},
+    ):
+        res = await client.put(f"/api/v1/readers/renewals/{slip_id}", json=bad_payload)
+        assert res.status_code == 422
+
+
+async def test_renewal_edit_delete_guards_chain_borrow_and_qd11(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify multi-slip latest guard, borrow guards, QĐ2/QĐ11, clamping, and delete unlock."""
+    await _login_admin(client)
+    today = get_today()
+    base_year = today.year - 2
+
+    # Create reader born on leap day Feb 29 to also verify leap-day QĐ2 boundary on edit.
+    # Choose a leap year so reader is 18 at `card_created` and turns 19/20 across renewals.
+    birth_year = base_year - 20
+    while not (birth_year % 4 == 0 and (birth_year % 100 != 0 or birth_year % 400 == 0)):
+        birth_year -= 1
+    birth_date = date(birth_year, 2, 29)
+    card_created = date(base_year, 1, 15)
+
+    created = await client.post(
+        "/api/v1/readers",
+        json={
+            "full_name": "Nguyễn Văn Gia Hạn Chuỗi",
+            "reader_type_id": 1,
+            "birth_date": birth_date.isoformat(),
+            "address": "123 Lý Tự Trọng",
+            "email": "chain_renew@example.com",
+            "card_created_date": card_created.isoformat(),
+        },
+    )
+    assert created.status_code == 201, created.text
+    reader_id = created.json()["id"]
+    initial_expiry = add_months_clamped(card_created, 6)
+    assert created.json()["card_expiry_date"] == initial_expiry.isoformat()
+
+    # Slip 1: Renew after expiry on Aug 31 (clamps +6m -> Feb 28/29 of next year).
+    slip1_date = date(base_year, 8, 31)
+    r1 = await client.post(
+        f"/api/v1/readers/{reader_id}/renewals",
+        json={"renewal_date": slip1_date.isoformat(), "confirmed": True},
+    )
+    assert r1.status_code == 201, r1.text
+    slip1 = r1.json()
+    slip1_id = slip1["id"]
+    slip1_expiry = add_months_clamped(slip1_date, 6)
+    assert slip1["old_expiry_date"] == initial_expiry.isoformat()
+    assert slip1["new_expiry_date"] == slip1_expiry.isoformat()
+    assert slip1["is_latest"] is True
+    assert slip1["can_edit"] is True
+    assert slip1["can_delete"] is True
+
+    # Slip 2: Stacked renewal on the EXACT SAME DAY as Slip 1 (`slip1_date`), testing tie-breaking
+    # by `MaPhieuGiaHan` rather than `NgayGiaHan`.
+    r2 = await client.post(
+        f"/api/v1/readers/{reader_id}/renewals",
+        json={"renewal_date": slip1_date.isoformat(), "confirmed": True},
+    )
+    assert r2.status_code == 201, r2.text
+    slip2 = r2.json()
+    slip2_id = slip2["id"]
+    slip2_expiry = add_months_clamped(slip1_expiry, 6)
+    assert slip2["old_expiry_date"] == slip1_expiry.isoformat()
+    assert slip2["new_expiry_date"] == slip2_expiry.isoformat()
+
+    # `GET /readers/renewals`: Slip 2 is editable/deletable, Slip 1 is strictly locked!
+    list_res = await client.get("/api/v1/readers/renewals")
+    assert list_res.status_code == 200
+    by_id = {item["id"]: item for item in list_res.json()["items"]}
+    assert by_id[slip2_id]["is_latest"] is True
+    assert by_id[slip2_id]["can_edit"] is True
+    assert by_id[slip2_id]["can_delete"] is True
+    assert by_id[slip1_id]["is_latest"] is False
+    assert by_id[slip1_id]["can_edit"] is False
+    assert by_id[slip1_id]["can_delete"] is False
+
+    # `GET /readers/renewals/{slip2_id}` reports `previous_renewal_date == slip1_date`.
+    d2 = (await client.get(f"/api/v1/readers/renewals/{slip2_id}")).json()
+    assert d2["previous_renewal_date"] == slip1_date.isoformat()
+    assert d2["card_created_date"] == card_created.isoformat()
+    assert d2["birth_date"] == birth_date.isoformat()
+
+    # Attempting to edit (even no-op!) or delete non-latest Slip 1 -> 409 RENEWAL_NOT_LATEST.
+    for resp in (
+        await client.put(
+            f"/api/v1/readers/renewals/{slip1_id}",
+            json={"renewal_date": slip1_date.isoformat()},
+        ),
+        await client.delete(f"/api/v1/readers/renewals/{slip1_id}"),
+    ):
+        assert resp.status_code == 409
+        assert resp.json()["code"] == "RENEWAL_NOT_LATEST"
+        assert resp.json()["details"]["latest_renewal_id"] == slip2_id
+
+    # Validation errors on editing Slip 2:
+    # 1) Future date -> 400
+    res_future = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": (today + timedelta(days=1)).isoformat()},
+    )
+    assert res_future.status_code == 400
+    assert res_future.json()["code"] == "FUTURE_DATE_NOT_ALLOWED"
+
+    # 2) Before card_created_date -> 400
+    res_before_created = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": (card_created - timedelta(days=1)).isoformat()},
+    )
+    assert res_before_created.status_code == 400
+    assert res_before_created.json()["code"] == "RENEWAL_BEFORE_CREATED"
+
+    # 3) Before previous renewal slip date (`slip1_date - 1 day`) -> 400
+    res_before_prev = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": (slip1_date - timedelta(days=1)).isoformat()},
+    )
+    assert res_before_prev.status_code == 400
+    assert res_before_prev.json()["code"] == "RENEWAL_BEFORE_PREVIOUS"
+
+    # 4) QĐ11 check: change `ThoiHanThe` 6 -> 12 and tighten `TuoiToiDa` below reader's age.
+    #    Unchanged `renewal_date` MUST succeed without changing `new_expiry_date`!
+    age_at_slip2 = calculate_completed_age(birth_date, slip1_date)
+    assert (
+        await client.put(
+            "/api/v1/settings",
+            json={"ThoiHanThe": 12, "TuoiToiDa": age_at_slip2 - 1},
+        )
+    ).status_code == 200
+    noop_res = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": slip1_date.isoformat()},
+    )
+    assert noop_res.status_code == 200, noop_res.text
+    assert noop_res.json()["new_expiry_date"] == slip2_expiry.isoformat()
+
+    #    Changed `renewal_date` under tightened `TuoiToiDa` -> 400 INVALID_READER_AGE.
+    age_fail = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": (slip1_date + timedelta(days=5)).isoformat()},
+    )
+    assert age_fail.status_code == 400
+    assert age_fail.json()["code"] == "INVALID_READER_AGE"
+
+    #    Restore `TuoiToiDa = 55`, keep `ThoiHanThe = 12`:
+    #    Editing `renewal_date` to a post-expiry date (`base_year + 1`, May 10 > `slip1_expiry`)
+    #    recalculates `new_expiry_date` using live `ThoiHanThe = 12`!
+    assert (await client.put("/api/v1/settings", json={"TuoiToiDa": 55})).status_code == 200
+    edited_post_date = date(base_year + 1, 5, 10)
+    expected_12m_expiry = add_months_clamped(edited_post_date, 12)
+    edit_ok = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": edited_post_date.isoformat()},
+    )
+    assert edit_ok.status_code == 200, edit_ok.text
+    assert edit_ok.json()["renewal_date"] == edited_post_date.isoformat()
+    assert edit_ok.json()["old_expiry_date"] == slip1_expiry.isoformat()
+    assert edit_ok.json()["new_expiry_date"] == expected_12m_expiry.isoformat()
+    assert (
+        await client.get(f"/api/v1/readers/{reader_id}")
+    ).json()["card_expiry_date"] == expected_12m_expiry.isoformat()
+
+    # Restore `ThoiHanThe = 6` to test borrow dependency guard (A1) cleanly!
+    assert (await client.put("/api/v1/settings", json={"ThoiHanThe": 6})).status_code == 200
+
+    # Add a borrow slip dated AFTER `slip2.old_expiry_date` (`slip1_expiry`):
+    # `borrow_date = date(base_year + 1, 10, 20)` (> `slip1_expiry`, <= `expected_12m_expiry`).
+    borrow_after_old = BorrowSlip(
+        reader_id=reader_id,
+        borrow_date=date(base_year + 1, 10, 20),
+        due_date=date(base_year + 1, 10, 24),
+    )
+    db_session.add(borrow_after_old)
+    await db_session.commit()
+    borrow_id = borrow_after_old.id
+
+    # Now Slip 2 has `can_edit=True`, `can_delete=False`, `max_borrow_date=2025-10-20`.
+    d2_borrowed = (await client.get(f"/api/v1/readers/renewals/{slip2_id}")).json()
+    assert d2_borrowed["can_edit"] is True
+    assert d2_borrowed["can_delete"] is False
+    assert d2_borrowed["max_borrow_date"] == date(base_year + 1, 10, 20).isoformat()
+
+    # DELETE Slip 2 is blocked with 409 RENEWAL_LOCKED_BY_BORROW.
+    del_blocked = await client.delete(f"/api/v1/readers/renewals/{slip2_id}")
+    assert del_blocked.status_code == 409
+    assert del_blocked.json()["code"] == "RENEWAL_LOCKED_BY_BORROW"
+    assert (
+        del_blocked.json()["details"]["max_borrow_date"]
+        == date(base_year + 1, 10, 20).isoformat()
+    )
+
+    # PUT Slip 2 moving `renewal_date` to `base_year + 1, 4, 15`:
+    # `new_expiry = base_year + 1, 10, 15 < 10, 20` -> 400 RENEWAL_EXPIRY_BEFORE_BORROW!
+    edit_short = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": date(base_year + 1, 4, 15).isoformat()},
+    )
+    assert edit_short.status_code == 400
+    assert edit_short.json()["code"] == "RENEWAL_EXPIRY_BEFORE_BORROW"
+    assert (
+        edit_short.json()["details"]["max_borrow_date"]
+        == date(base_year + 1, 10, 20).isoformat()
+    )
+
+    # PUT Slip 2 to exact boundary `base_year + 1, 4, 20` -> `new_expiry == 10, 20` -> 200 OK!
+    edit_boundary = await client.put(
+        f"/api/v1/readers/renewals/{slip2_id}",
+        json={"renewal_date": date(base_year + 1, 4, 20).isoformat()},
+    )
+    assert edit_boundary.status_code == 200, edit_boundary.text
+    assert edit_boundary.json()["new_expiry_date"] == date(base_year + 1, 10, 20).isoformat()
+    assert edit_boundary.json()["can_delete"] is False
+
+    # Remove the post-old-expiry borrow slip and add an earlier borrow dated `<= initial_expiry`
+    # to confirm borrows BEFORE/ON `old_expiry_date` do NOT block deleting renewal slips!
+    await db_session.delete(borrow_after_old)
+    borrow_before_old = BorrowSlip(
+        reader_id=reader_id,
+        borrow_date=initial_expiry,  # Exact boundary: `borrow_date == initial_expiry`
+        due_date=initial_expiry + timedelta(days=4),
+    )
+    db_session.add(borrow_before_old)
+    await db_session.commit()
+    assert borrow_id > 0
+
+    # Delete Slip 2 -> succeeds, reverts `docgia.card_expiry_date` to `slip1_expiry`,
+    # and automatically unlocks Slip 1 as the new latest slip!
+    del2 = await client.delete(f"/api/v1/readers/renewals/{slip2_id}")
+    assert del2.status_code == 200, del2.text
+    assert del2.json()["message"] == Messages.RENEWAL_DELETE_SUCCESS
+
+    reader_after_del2 = (await client.get(f"/api/v1/readers/{reader_id}")).json()
+    assert reader_after_del2["card_expiry_date"] == slip1_expiry.isoformat()
+    assert reader_after_del2["transaction_counts"]["renewals"] == 1
+
+    d1_unlocked = (await client.get(f"/api/v1/readers/renewals/{slip1_id}")).json()
+    assert d1_unlocked["is_latest"] is True
+    assert d1_unlocked["can_edit"] is True
+    assert d1_unlocked["can_delete"] is True
+    assert d1_unlocked["previous_renewal_date"] is None
+
+    # Delete Slip 1 -> succeeds even with borrow on `initial_expiry`, reverting expiry back.
+    del1 = await client.delete(f"/api/v1/readers/renewals/{slip1_id}")
+    assert del1.status_code == 200, del1.text
+
+    reader_after_del1 = (await client.get(f"/api/v1/readers/{reader_id}")).json()
+    assert reader_after_del1["card_expiry_date"] == initial_expiry.isoformat()
+    assert reader_after_del1["transaction_counts"]["renewals"] == 0
+    # Still has `borrow_before_old`, so `can_delete` is False until borrow is removed.
+    assert reader_after_del1["can_delete"] is False
+
+    # Remove `borrow_before_old` -> reader now has 0 transactions, so `can_delete` becomes True
+    # and reader can be hard-deleted cleanly!
+    await db_session.delete(borrow_before_old)
+    await db_session.commit()
+    reader_clean = (await client.get(f"/api/v1/readers/{reader_id}")).json()
+    assert reader_clean["can_delete"] is True
+    assert (await client.delete(f"/api/v1/readers/{reader_id}")).status_code == 200
+
+
+async def test_renewal_delete_concurrent_with_new_renewal_borrow_and_double_delete(
+    db_session: AsyncSession,
+    migrate_test_database: str,
+) -> None:
+    """Verify `DOCGIA FOR UPDATE` serializes delete vs new renewal, borrow, and double delete."""
+    today = get_today()
+    card_created = today - timedelta(days=360)
+    initial_expiry = add_months_clamped(card_created, 6)
+    renewal1_day = today - timedelta(days=60)
+    renewal1_expiry = add_months_clamped(renewal1_day, 6)
+    renewal2_day = today - timedelta(days=10)
+
+    engine = create_async_engine(migrate_test_database, poolclass=NullPool)
+    session_factory = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+
+    try:
+        # --- Scenario A: Concurrent new renewal vs delete of Slip 1 -> 409 RENEWAL_NOT_LATEST ---
+        r_a = Reader(
+            full_name="Độc giả đồng thời hủy vs gia hạn mới",
+            reader_type_id=1,
+            birth_date=date(today.year - 25, 3, 15),
+            address="TP.HCM",
+            email="concurrent_del_vs_renew@example.com",
+            card_created_date=card_created,
+            card_expiry_date=renewal1_expiry,
+            total_debt=Decimal("0"),
+        )
+        db_session.add(r_a)
+        await db_session.flush()
+        s_a = CardRenewalSlip(
+            reader_id=r_a.id,
+            renewal_date=renewal1_day,
+            old_expiry_date=initial_expiry,
+            new_expiry_date=renewal1_expiry,
+        )
+        db_session.add(s_a)
+        await db_session.commit()
+        r_a_id, s_a_id = r_a.id, s_a.id
+
+        lock_a = asyncio.Event()
+
+        async def worker_a_renews() -> int:
+            async with session_factory() as session:
+                locked = await session.scalar(
+                    select(Reader).where(Reader.id == r_a_id).with_for_update()
+                )
+                assert locked is not None
+                lock_a.set()
+                await asyncio.sleep(0.05)
+                res = await readers_service.renew_reader_card(
+                    session,
+                    r_a_id,
+                    RenewalCreateRequest(renewal_date=renewal2_day, confirmed=True),
+                )
+                return res.id
+
+        async def worker_a_deletes_old() -> tuple[int, str]:
+            await lock_a.wait()
+            async with session_factory() as session:
+                try:
+                    await readers_service.delete_renewal_slip(session, s_a_id)
+                except AppError as exc:
+                    return exc.status_code, exc.code
+                raise AssertionError("Expected 409 RENEWAL_NOT_LATEST")
+
+        new_slip_id, del_a_result = await asyncio.gather(
+            worker_a_renews(),
+            worker_a_deletes_old(),
+        )
+        assert new_slip_id > s_a_id
+        assert del_a_result == (409, "RENEWAL_NOT_LATEST")
+
+        # --- Scenario B: Concurrent borrow after old_expiry vs delete -> 409 LOCKED_BY_BORROW ---
+        r_b = Reader(
+            full_name="Độc giả đồng thời hủy vs mượn sách",
+            reader_type_id=1,
+            birth_date=date(today.year - 25, 3, 15),
+            address="TP.HCM",
+            email="concurrent_del_vs_borrow@example.com",
+            card_created_date=card_created,
+            card_expiry_date=renewal1_expiry,
+            total_debt=Decimal("0"),
+        )
+        db_session.add(r_b)
+        await db_session.flush()
+        s_b = CardRenewalSlip(
+            reader_id=r_b.id,
+            renewal_date=renewal1_day,
+            old_expiry_date=initial_expiry,
+            new_expiry_date=renewal1_expiry,
+        )
+        db_session.add(s_b)
+        await db_session.commit()
+        r_b_id, s_b_id = r_b.id, s_b.id
+
+        lock_b = asyncio.Event()
+
+        async def worker_b_borrows() -> None:
+            async with session_factory() as session:
+                locked = await session.scalar(
+                    select(Reader).where(Reader.id == r_b_id).with_for_update()
+                )
+                assert locked is not None
+                lock_b.set()
+                await asyncio.sleep(0.05)
+                session.add(
+                    BorrowSlip(
+                        reader_id=r_b_id,
+                        borrow_date=renewal1_day + timedelta(days=5),
+                        due_date=renewal1_day + timedelta(days=9),
+                    )
+                )
+                await session.commit()
+
+        async def worker_b_deletes() -> tuple[int, str]:
+            await lock_b.wait()
+            async with session_factory() as session:
+                try:
+                    await readers_service.delete_renewal_slip(session, s_b_id)
+                except AppError as exc:
+                    return exc.status_code, exc.code
+                raise AssertionError("Expected 409 RENEWAL_LOCKED_BY_BORROW")
+
+        _, del_b_result = await asyncio.gather(worker_b_borrows(), worker_b_deletes())
+        assert del_b_result == (409, "RENEWAL_LOCKED_BY_BORROW")
+
+        # --- Scenario C: Double concurrent delete -> 1 succeeds, 1 cleanly gets 404 ---
+        r_c = Reader(
+            full_name="Độc giả đồng thời hủy 2 lần",
+            reader_type_id=1,
+            birth_date=date(today.year - 25, 3, 15),
+            address="TP.HCM",
+            email="concurrent_double_del@example.com",
+            card_created_date=card_created,
+            card_expiry_date=renewal1_expiry,
+            total_debt=Decimal("0"),
+        )
+        db_session.add(r_c)
+        await db_session.flush()
+        s_c = CardRenewalSlip(
+            reader_id=r_c.id,
+            renewal_date=renewal1_day,
+            old_expiry_date=initial_expiry,
+            new_expiry_date=renewal1_expiry,
+        )
+        db_session.add(s_c)
+        await db_session.commit()
+        r_c_id, s_c_id = r_c.id, s_c.id
+
+        async def worker_c_delete() -> str:
+            async with session_factory() as session:
+                try:
+                    await readers_service.delete_renewal_slip(session, s_c_id)
+                    return "OK"
+                except AppError as exc:
+                    return f"{exc.status_code}:{exc.code}"
+
+        c_outcomes = sorted(await asyncio.gather(worker_c_delete(), worker_c_delete()))
+        assert c_outcomes == ["404:NOT_FOUND", "OK"]
+
+        async with session_factory() as verify_session:
+            refreshed_c = await verify_session.get(Reader, r_c_id)
+            assert refreshed_c is not None
+            assert refreshed_c.card_expiry_date == initial_expiry
+            remaining_c = await verify_session.get(CardRenewalSlip, s_c_id)
+            assert remaining_c is None
+
+        # --- Scenario D: Concurrent edit while slip is deleted -> 404 NOT_FOUND ---
+        r_d = Reader(
+            full_name="Độc giả đồng thời sửa vs hủy",
+            reader_type_id=1,
+            birth_date=date(today.year - 25, 3, 15),
+            address="TP.HCM",
+            email="concurrent_edit_vs_del@example.com",
+            card_created_date=card_created,
+            card_expiry_date=renewal1_expiry,
+            total_debt=Decimal("0"),
+        )
+        db_session.add(r_d)
+        await db_session.flush()
+        s_d = CardRenewalSlip(
+            reader_id=r_d.id,
+            renewal_date=renewal1_day,
+            old_expiry_date=initial_expiry,
+            new_expiry_date=renewal1_expiry,
+        )
+        db_session.add(s_d)
+        await db_session.commit()
+        r_d_id, s_d_id = r_d.id, s_d.id
+
+        lock_d = asyncio.Event()
+
+        async def worker_d_deletes() -> str:
+            async with session_factory() as session:
+                locked = await session.scalar(
+                    select(Reader).where(Reader.id == r_d_id).with_for_update()
+                )
+                assert locked is not None
+                lock_d.set()
+                await asyncio.sleep(0.05)
+                return await readers_service.delete_renewal_slip(session, s_d_id)
+
+        async def worker_d_edits() -> tuple[int, str]:
+            await lock_d.wait()
+            async with session_factory() as session:
+                try:
+                    await readers_service.update_renewal_slip(
+                        session,
+                        s_d_id,
+                        RenewalUpdateRequest(renewal_date=renewal2_day),
+                    )
+                except AppError as exc:
+                    return exc.status_code, exc.code
+                raise AssertionError("Expected 404 NOT_FOUND")
+
+        _, edit_d_result = await asyncio.gather(worker_d_deletes(), worker_d_edits())
+        assert edit_d_result == (404, "NOT_FOUND")
     finally:
         await engine.dispose()

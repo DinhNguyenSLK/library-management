@@ -32,6 +32,9 @@ vi.mock("@/features/readers/api/readers-api", async (importOriginal) => {
     getRenewalContextApi: vi.fn(),
     renewReaderCardApi: vi.fn(),
     listRenewalsApi: vi.fn(),
+    getRenewalDetailApi: vi.fn(),
+    updateRenewalSlipApi: vi.fn(),
+    deleteRenewalSlipApi: vi.fn(),
   };
 });
 
@@ -1408,5 +1411,359 @@ describe("Phase 3 Reader Management screens (MH04–MH08)", () => {
     expect(screen.getByTestId("lblGoiYNgayLapThe")).toHaveTextContent(
       "Đã khóa chỉnh sửa vì độc giả đã phát sinh giao dịch trong hệ thống."
     );
+  });
+
+  it("MH08 gates edit/cancel buttons by latest & borrow guards, validates edit modal, and handles cancel rollback", async () => {
+    vi.mocked(readersApi.listRenewalsApi).mockResolvedValue({
+      items: [
+        {
+          id: 92,
+          reader_id: 20,
+          full_name: "Trần Gia Hạn Mới Nhất",
+          renewal_date: "2026-06-10",
+          old_expiry_date: "2026-06-01",
+          new_expiry_date: "2026-12-10",
+          is_latest: true,
+          can_edit: true,
+          can_delete: false,
+          max_borrow_date: "2026-11-15",
+        },
+        {
+          id: 91,
+          reader_id: 20,
+          full_name: "Trần Gia Hạn Mới Nhất",
+          renewal_date: "2026-01-01",
+          old_expiry_date: "2025-12-01",
+          new_expiry_date: "2026-06-01",
+          is_latest: false,
+          can_edit: false,
+          can_delete: false,
+          max_borrow_date: "2026-11-15",
+        },
+        {
+          id: 93,
+          reader_id: 21,
+          full_name: "Lê Hủy Được",
+          renewal_date: "2026-07-01",
+          old_expiry_date: "2026-06-15",
+          new_expiry_date: "2027-01-01",
+          is_latest: true,
+          can_edit: true,
+          can_delete: true,
+          max_borrow_date: null,
+        },
+      ],
+    });
+
+    vi.mocked(readersApi.getRenewalDetailApi).mockResolvedValue({
+      id: 92,
+      reader_id: 20,
+      full_name: "Trần Gia Hạn Mới Nhất",
+      renewal_date: "2026-06-10",
+      old_expiry_date: "2026-06-01",
+      new_expiry_date: "2026-12-10",
+      is_latest: true,
+      can_edit: true,
+      can_delete: false,
+      max_borrow_date: "2026-11-15",
+      birth_date: "2000-01-01",
+      card_created_date: "2025-06-01",
+      card_expiry_date: "2026-12-10",
+      previous_renewal_date: "2026-01-01",
+      params: {
+        min_age: 18,
+        max_age: 55,
+        card_validity_months: 6,
+      },
+    });
+
+    vi.mocked(readersApi.updateRenewalSlipApi).mockResolvedValue({
+      id: 92,
+      reader_id: 20,
+      full_name: "Trần Gia Hạn Mới Nhất",
+      renewal_date: "2026-06-20",
+      old_expiry_date: "2026-06-01",
+      new_expiry_date: "2026-12-20",
+      is_latest: true,
+      can_edit: true,
+      can_delete: false,
+      max_borrow_date: "2026-11-15",
+    });
+
+    vi.mocked(readersApi.deleteRenewalSlipApi).mockResolvedValue({
+      message: "Hủy phiếu gia hạn thẻ độc giả thành công",
+    });
+
+    renderAt("/readers/renew");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butSuaPhieuGiaHan-92")).toBeInTheDocument();
+    });
+
+    // Row 92 (latest, borrowed after old_expiry): edit enabled, cancel disabled with borrow tooltip.
+    expect(screen.getByTestId("butSuaPhieuGiaHan-92")).not.toBeDisabled();
+    expect(screen.getByTestId("butXoaPhieuGiaHan-92")).toBeDisabled();
+    expect(screen.getByTestId("butXoaPhieuGiaHan-92")).toHaveAttribute(
+      "title",
+      expect.stringContaining("15/11/2026")
+    );
+
+    // Row 91 (superseded older slip): both edit and cancel disabled.
+    expect(screen.getByTestId("butSuaPhieuGiaHan-91")).toBeDisabled();
+    expect(screen.getByTestId("butXoaPhieuGiaHan-91")).toBeDisabled();
+
+    // Row 93 (latest, no borrow): both edit and cancel enabled.
+    expect(screen.getByTestId("butSuaPhieuGiaHan-93")).not.toBeDisabled();
+    expect(screen.getByTestId("butXoaPhieuGiaHan-93")).not.toBeDisabled();
+
+    // Open Edit dialog for slip #92.
+    fireEvent.click(screen.getByTestId("butSuaPhieuGiaHan-92"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayGiaHanSua")).toHaveValue("10/06/2026");
+    });
+    expect(screen.getByTestId("lblNgayHetHanMoiSua")).toHaveTextContent("10/12/2026");
+
+    // Unchanged save displays warning and skips PUT.
+    fireEvent.click(screen.getByTestId("butLuuSuaPhieuGiaHan"));
+    expect(screen.getByTestId("lblThongBaoSuaPhieuGiaHan")).toHaveTextContent(
+      "Không có thay đổi nào để lưu"
+    );
+    expect(readersApi.updateRenewalSlipApi).not.toHaveBeenCalled();
+
+    // Date before previous renewal slip (31/12/2025 < 01/01/2026) -> client error, skips PUT.
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHanSua"), {
+      target: { value: "31/12/2025" },
+    });
+    expect(screen.getByTestId("lblThongBaoSuaPhieuGiaHan")).toHaveTextContent("01/01/2026");
+    fireEvent.click(screen.getByTestId("butLuuSuaPhieuGiaHan"));
+    expect(readersApi.updateRenewalSlipApi).not.toHaveBeenCalled();
+
+    // Valid new date (20/06/2026) -> live recalculated preview 20/12/2026 -> PUT succeeds.
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHanSua"), {
+      target: { value: "20/06/2026" },
+    });
+    expect(screen.getByTestId("lblNgayHetHanMoiSua")).toHaveTextContent("20/12/2026");
+    fireEvent.click(screen.getByTestId("butLuuSuaPhieuGiaHan"));
+
+    await waitFor(() => {
+      expect(readersApi.updateRenewalSlipApi).toHaveBeenCalledWith(92, {
+        renewal_date: "2026-06-20",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgSuaPhieuGiaHan")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Cập nhật phiếu gia hạn #92 thành công"
+    );
+
+    // Open Cancel dialog for slip #93 -> verify rollback preview & confirm DELETE.
+    fireEvent.click(screen.getByTestId("butXoaPhieuGiaHan-93"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgXoaPhieuGiaHan")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("dlgXoaPhieuGiaHan")).toHaveTextContent("15/06/2026");
+    expect(screen.getByTestId("dlgXoaPhieuGiaHan")).toHaveTextContent("01/01/2027");
+
+    fireEvent.click(screen.getByTestId("butXacNhanXoaPhieuGiaHan"));
+    await waitFor(() => {
+      expect(readersApi.deleteRenewalSlipApi).toHaveBeenCalledWith(93);
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId("dlgXoaPhieuGiaHan")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+      "Hủy phiếu gia hạn #93 thành công"
+    );
+  });
+
+  it("MH08 locks edit & cancel modals cleanly on concurrent 409 conflicts and borrow-expiry violation", async () => {
+    vi.mocked(readersApi.listRenewalsApi).mockResolvedValue({
+      items: [
+        {
+          id: 95,
+          reader_id: 25,
+          full_name: "Phạm Đồng Thời",
+          renewal_date: "2026-06-15",
+          old_expiry_date: "2026-06-01",
+          new_expiry_date: "2026-12-15",
+          is_latest: true,
+          can_edit: true,
+          can_delete: true,
+          max_borrow_date: null,
+        },
+      ],
+    });
+    vi.mocked(readersApi.getRenewalDetailApi).mockResolvedValue({
+      id: 95,
+      reader_id: 25,
+      full_name: "Phạm Đồng Thời",
+      renewal_date: "2026-06-15",
+      old_expiry_date: "2026-06-01",
+      new_expiry_date: "2026-12-15",
+      is_latest: true,
+      can_edit: true,
+      can_delete: true,
+      max_borrow_date: null,
+      birth_date: "2000-01-01",
+      card_created_date: "2025-12-01",
+      card_expiry_date: "2026-12-15",
+      previous_renewal_date: null,
+      params: { min_age: 18, max_age: 55, card_validity_months: 6 },
+    });
+    vi.mocked(readersApi.updateRenewalSlipApi).mockRejectedValueOnce(
+      new ApiError(
+        409,
+        "RENEWAL_NOT_LATEST",
+        "Chỉ có thể sửa hoặc hủy phiếu gia hạn mới nhất của độc giả để bảo toàn chuỗi thời hạn thẻ",
+        { latest_renewal_id: 96 }
+      )
+    );
+    vi.mocked(readersApi.deleteRenewalSlipApi).mockRejectedValueOnce(
+      new ApiError(
+        409,
+        "RENEWAL_LOCKED_BY_BORROW",
+        "Không thể hủy phiếu gia hạn vì độc giả đã mượn sách vào ngày 20/06/2026 (sau ngày hết hạn cũ 01/06/2026)",
+        { max_borrow_date: "2026-06-20", old_expiry_date: "2026-06-01" }
+      )
+    );
+
+    renderAt("/readers/renew");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butSuaPhieuGiaHan-95")).toBeInTheDocument();
+    });
+
+    // Concurrent 409 RENEWAL_NOT_LATEST locks the edit dialog input & save button.
+    fireEvent.click(screen.getByTestId("butSuaPhieuGiaHan-95"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayGiaHanSua")).toHaveValue("15/06/2026");
+    });
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHanSua"), {
+      target: { value: "20/06/2026" },
+    });
+    fireEvent.click(screen.getByTestId("butLuuSuaPhieuGiaHan"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBaoSuaPhieuGiaHan")).toHaveTextContent(
+        "phiếu gia hạn mới nhất"
+      );
+    });
+    expect(screen.getByTestId("dtpNgayGiaHanSua")).toBeDisabled();
+    expect(screen.getByTestId("butLuuSuaPhieuGiaHan")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("butDongSuaPhieuGiaHan"));
+
+    // Concurrent 409 RENEWAL_LOCKED_BY_BORROW disables confirm button in cancel dialog.
+    fireEvent.click(screen.getByTestId("butXoaPhieuGiaHan-95"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgXoaPhieuGiaHan")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butXacNhanXoaPhieuGiaHan"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBaoXoaPhieuGiaHan")).toHaveTextContent(
+        "20/06/2026"
+      );
+    });
+    expect(screen.getByTestId("butXacNhanXoaPhieuGiaHan")).toBeDisabled();
+  });
+
+  it("MH08 edit modal enforces live QĐ11 ThoiHanThe recalc, revert snap-back, and max_borrow_date guard", async () => {
+    vi.mocked(readersApi.listRenewalsApi).mockResolvedValue({
+      items: [
+        {
+          id: 97,
+          reader_id: 27,
+          full_name: "Hoàng Kiểm Tra QĐ11",
+          renewal_date: "2026-07-01",
+          old_expiry_date: "2026-06-01",
+          new_expiry_date: "2027-01-01", // Originally stored under old 6-month setting
+          is_latest: true,
+          can_edit: true,
+          can_delete: false,
+          max_borrow_date: "2026-12-20",
+        },
+      ],
+    });
+    // Live ThoiHanThe is now 12 months; reader borrowed on 20/12/2026!
+    vi.mocked(readersApi.getRenewalDetailApi).mockResolvedValue({
+      id: 97,
+      reader_id: 27,
+      full_name: "Hoàng Kiểm Tra QĐ11",
+      renewal_date: "2026-07-01",
+      old_expiry_date: "2026-06-01",
+      new_expiry_date: "2027-01-01",
+      is_latest: true,
+      can_edit: true,
+      can_delete: false,
+      max_borrow_date: "2026-12-20",
+      birth_date: "2000-01-01",
+      card_created_date: "2025-12-01",
+      card_expiry_date: "2027-01-01",
+      previous_renewal_date: null,
+      params: { min_age: 18, max_age: 55, card_validity_months: 12 },
+    });
+
+    renderAt("/readers/renew");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("butSuaPhieuGiaHan-97")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("butSuaPhieuGiaHan-97"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayGiaHanSua")).toHaveValue("01/07/2026");
+    });
+
+    // Unchanged date preserves historical 01/01/2027 (QĐ11) despite live ThoiHanThe=12.
+    expect(screen.getByTestId("lblNgayHetHanMoiSua")).toHaveTextContent("01/01/2027");
+    expect(screen.getByTestId("lblGoiYSuaPhieuGiaHan")).toHaveTextContent("QĐ11");
+
+    // Changing date to 02/07/2026 recalculates with live 12 months -> 02/07/2027.
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHanSua"), {
+      target: { value: "02/07/2026" },
+    });
+    expect(screen.getByTestId("lblNgayHetHanMoiSua")).toHaveTextContent("02/07/2027");
+    expect(screen.getByTestId("lblGoiYSuaPhieuGiaHan")).toHaveTextContent("12 tháng");
+
+    // Reverting back to original 01/07/2026 snaps preview back to historical 01/01/2027.
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHanSua"), {
+      target: { value: "01/07/2026" },
+    });
+    expect(screen.getByTestId("lblNgayHetHanMoiSua")).toHaveTextContent("01/01/2027");
+    expect(screen.getByTestId("lblGoiYSuaPhieuGiaHan")).toHaveTextContent("QĐ11");
+
+    // Now test borrow-expiry client guard under 6-month setting: 10/06/2026 + 6m = 10/12/2026 < 20/12/2026!
+    fireEvent.click(screen.getByTestId("butDongSuaPhieuGiaHan"));
+    vi.mocked(readersApi.getRenewalDetailApi).mockResolvedValueOnce({
+      id: 97,
+      reader_id: 27,
+      full_name: "Hoàng Kiểm Tra QĐ11",
+      renewal_date: "2026-07-01",
+      old_expiry_date: "2026-06-01",
+      new_expiry_date: "2027-01-01",
+      is_latest: true,
+      can_edit: true,
+      can_delete: false,
+      max_borrow_date: "2026-12-20",
+      birth_date: "2000-01-01",
+      card_created_date: "2025-12-01",
+      card_expiry_date: "2027-01-01",
+      previous_renewal_date: null,
+      params: { min_age: 18, max_age: 55, card_validity_months: 6 },
+    });
+    fireEvent.click(screen.getByTestId("butSuaPhieuGiaHan-97"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dtpNgayGiaHanSua")).toHaveValue("01/07/2026");
+    });
+
+    fireEvent.change(screen.getByTestId("dtpNgayGiaHanSua"), {
+      target: { value: "10/06/2026" },
+    });
+    expect(screen.getByTestId("lblThongBaoSuaPhieuGiaHan")).toHaveTextContent(
+      "20/12/2026"
+    );
+    fireEvent.click(screen.getByTestId("butLuuSuaPhieuGiaHan"));
+    expect(readersApi.updateRenewalSlipApi).not.toHaveBeenCalled();
   });
 });

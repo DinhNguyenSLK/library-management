@@ -408,10 +408,52 @@ export const UI_STRINGS = {
     renewalHistoryEmpty: "Chưa có phiếu gia hạn thẻ nào trong hệ thống.",
     colRenewalSlipId: "Mã Phiếu Gia Hạn",
     viewRenewalDetailButton: "Xem chi tiết",
+    viewRenewalShortButton: "Xem",
+    editRenewalButton: "Sửa",
+    deleteRenewalButton: "Hủy",
+    renewalSupersededBadge: "Đã cũ",
     renewalDetailModalTitle: (id: number) => `Chi tiết phiếu gia hạn #${id}`,
     renewalDetailModalDescription:
       "Thông tin chi tiết phiếu gia hạn thẻ độc giả đã lưu.",
     reprintRenewalButton: "In lại phiếu gia hạn",
+    editRenewalNotLatestTooltip:
+      "Chỉ có thể sửa phiếu gia hạn mới nhất của độc giả để bảo toàn chuỗi thời hạn thẻ.",
+    deleteRenewalNotLatestTooltip:
+      "Chỉ có thể hủy phiếu gia hạn mới nhất của độc giả để bảo toàn chuỗi thời hạn thẻ.",
+    deleteRenewalBlockedByBorrowTooltip: (maxBorrowVN: string) =>
+      maxBorrowVN
+        ? `Không thể hủy vì độc giả đã mượn sách vào ngày ${maxBorrowVN} (sau ngày hết hạn cũ).`
+        : "Không thể hủy vì độc giả đã phát sinh phiếu mượn sau ngày hết hạn cũ.",
+    editRenewalModalTitle: (id: number) => `Sửa phiếu gia hạn #${id}`,
+    editRenewalModalDescription:
+      "Cập nhật ngày gia hạn cho phiếu gia hạn mới nhất của độc giả. Ngày hết hạn mới sẽ được tính lại theo quy định hiện hành khi ngày gia hạn thay đổi.",
+    editRenewalPreviousLabel: "Phiếu gia hạn liền trước",
+    editRenewalPreviousNone: "Không có (lần gia hạn đầu tiên)",
+    editRenewalBorrowGuardHint: (maxBorrowVN: string) =>
+      `Độc giả đã mượn sách gần nhất vào ngày ${maxBorrowVN}. Ngày hết hạn mới sau khi sửa phải từ ngày ${maxBorrowVN} trở đi.`,
+    editRenewalRecalcTag: "Dự kiến tính lại",
+    editRenewalPreservedHint:
+      "Giữ nguyên ngày hết hạn đã lưu theo QĐ11 khi ngày gia hạn không thay đổi.",
+    editRenewalRecalcHint: (anchorVN: string, months: number, isStacked: boolean) =>
+      isStacked
+        ? `Thẻ còn hạn tại ngày gia hạn — tính lại ${months} tháng cộng dồn từ ngày hết hạn cũ (${anchorVN}) theo quy định hiện hành.`
+        : `Thẻ đã hết hạn tại ngày gia hạn — tính lại ${months} tháng từ ngày gia hạn mới (${anchorVN}) theo quy định hiện hành.`,
+    editRenewalNoChangeWarning: "Không có thay đổi nào để lưu",
+    editRenewalSaveButton: "Lưu thay đổi",
+    editRenewalSavingButton: "Đang lưu...",
+    editRenewalSuccessMessage: (id: number, newExpiryVN: string) =>
+      `Cập nhật phiếu gia hạn #${id} thành công (Ngày hết hạn mới: ${newExpiryVN})`,
+    deleteRenewalModalTitle: (id: number) => `Hủy phiếu gia hạn #${id}`,
+    deleteRenewalModalDescription: (
+      fullName: string,
+      oldExpiryVN: string,
+      newExpiryVN: string
+    ) =>
+      `Bạn có chắc chắn muốn hủy phiếu gia hạn của độc giả "${fullName}"? Ngày hết hạn thẻ sẽ được hoàn trả từ ${newExpiryVN} về lại ${oldExpiryVN}. Thao tác này không thể hoàn tác.`,
+    deleteRenewalConfirmButton: "Xác nhận hủy phiếu",
+    deleteRenewalDeletingButton: "Đang hủy...",
+    deleteRenewalSuccessMessage: (id: number) =>
+      `Hủy phiếu gia hạn #${id} thành công`,
 
     // Validation & Policy Hints
     policyHintCreate: (minAge: number, maxAge: number, months: number) =>
@@ -441,8 +483,12 @@ export const UI_STRINGS = {
         `Ngày gia hạn không được trước ngày lập thẻ (${createdVN})`,
       renewalDateBeforeLast: (lastVN: string) =>
         `Ngày gia hạn không được trước ngày gia hạn gần nhất (${lastVN})`,
+      renewalDateBeforePrevious: (prevVN: string) =>
+        `Ngày gia hạn không được trước ngày gia hạn của phiếu liền trước (${prevVN})`,
       renewalDoesNotExtendExpiry: (newExpiryVN: string, oldExpiryVN: string) =>
         `Ngày hết hạn mới (${newExpiryVN}) phải sau ngày hết hạn hiện tại (${oldExpiryVN})`,
+      renewalExpiryBeforeBorrow: (newExpiryVN: string, maxBorrowVN: string) =>
+        `Ngày hết hạn mới (${newExpiryVN}) không được trước ngày mượn gần nhất của độc giả (${maxBorrowVN})`,
     },
   },
   books: {

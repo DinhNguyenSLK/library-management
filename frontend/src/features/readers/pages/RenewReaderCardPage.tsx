@@ -6,9 +6,11 @@ import {
   BookUp,
   CalendarClock,
   Eye,
+  Pencil,
   Printer,
   RotateCcw,
   Search,
+  Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
@@ -41,6 +43,7 @@ import {
   getRenewalContextApi,
   listRenewalsApi,
   lookupReadersApi,
+  readerDetailQueryKey,
   READERS_QUERY_KEY,
   RENEWALS_QUERY_KEY,
   renewReaderCardApi,
@@ -50,6 +53,10 @@ import {
   type RenewalSlipResponse,
 } from "@/features/readers/api/readers-api";
 import { RenewalSlipDetailDialog } from "@/features/readers/components/RenewalSlipDetailDialog";
+import {
+  DeleteRenewalSlipDialog,
+  EditRenewalSlipDialog,
+} from "@/features/readers/components/RenewalSlipManageDialogs";
 import { useReaderLiveLookup } from "@/features/readers/hooks/use-reader-live-lookup";
 import { RenewalSlipPrintBM2 } from "@/features/readers/components/ReaderPrintTemplates";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
@@ -110,6 +117,9 @@ export function RenewReaderCardPage() {
   const [renewalDateText, setRenewalDateText] = useState(() => formatDateVN(todayIso));
   const [savedSlip, setSavedSlip] = useState<RenewalSlipResponse | null>(null);
   const [viewingRenewalSlip, setViewingRenewalSlip] =
+    useState<RenewalSlipResponse | null>(null);
+  const [editingRenewalId, setEditingRenewalId] = useState<number | null>(null);
+  const [deletingRenewalSlip, setDeletingRenewalSlip] =
     useState<RenewalSlipResponse | null>(null);
   const [historyFilter, setHistoryFilter] = useState("");
 
@@ -913,7 +923,7 @@ export function RenewReaderCardPage() {
                   <TableHead className="w-28 px-3 whitespace-normal leading-tight">
                     {r.newExpiryLabel}
                   </TableHead>
-                  <TableHead className="w-32 px-3 text-right whitespace-nowrap">
+                  <TableHead className="w-56 px-3 text-right whitespace-nowrap">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -946,47 +956,94 @@ export function RenewReaderCardPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredRenewals.map((item, idx) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="px-3 text-center text-xs tabular-nums text-slate-400">
-                        {idx + 1}
-                      </TableCell>
-                      <TableCell className="px-3 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
-                        #{item.id}
-                      </TableCell>
-                      <TableCell className="px-3">
-                        <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
-                          #{item.reader_id}
-                        </span>{" "}
-                        <span className="font-medium text-slate-900">
-                          {item.full_name}
-                        </span>
-                      </TableCell>
-                      <TableCell className="px-3 tabular-nums whitespace-nowrap text-slate-700">
-                        {formatDateVN(item.renewal_date)}
-                      </TableCell>
-                      <TableCell className="px-3 tabular-nums whitespace-nowrap text-slate-600">
-                        {formatDateVN(item.old_expiry_date)}
-                      </TableCell>
-                      <TableCell className="px-3 tabular-nums whitespace-nowrap font-medium text-[#2D7A62]">
-                        {formatDateVN(item.new_expiry_date)}
-                      </TableCell>
-                      <TableCell className="px-3 whitespace-nowrap text-right">
-                        <Button
-                          id={`butXemPhieuGiaHan-${item.id}`}
-                          data-testid={`butXemPhieuGiaHan-${item.id}`}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 px-2.5 text-xs"
-                          onClick={() => setViewingRenewalSlip(item)}
-                        >
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{r.viewRenewalDetailButton}</span>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  filteredRenewals.map((item, idx) => {
+                    const isLatest = item.is_latest ?? true;
+                    const canEdit = item.can_edit ?? isLatest;
+                    const canDelete = item.can_delete ?? isLatest;
+                    const deleteTooltip = !isLatest
+                      ? r.deleteRenewalNotLatestTooltip
+                      : !canDelete
+                        ? r.deleteRenewalBlockedByBorrowTooltip(
+                            item.max_borrow_date
+                              ? formatDateVN(item.max_borrow_date)
+                              : ""
+                          )
+                        : undefined;
+                    return (
+                      <TableRow
+                        key={item.id}
+                        className={!isLatest ? "bg-slate-50/60 opacity-75" : undefined}
+                      >
+                        <TableCell className="px-3 text-center text-xs tabular-nums text-slate-400">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="px-3 font-mono text-sm font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                          #{item.id}
+                        </TableCell>
+                        <TableCell className="px-3">
+                          <span className="font-mono text-xs text-[#2D7A62] tabular-nums">
+                            #{item.reader_id}
+                          </span>{" "}
+                          <span className="font-medium text-slate-900">
+                            {item.full_name}
+                          </span>
+                        </TableCell>
+                        <TableCell className="px-3 tabular-nums whitespace-nowrap text-slate-700">
+                          {formatDateVN(item.renewal_date)}
+                        </TableCell>
+                        <TableCell className="px-3 tabular-nums whitespace-nowrap text-slate-600">
+                          {formatDateVN(item.old_expiry_date)}
+                        </TableCell>
+                        <TableCell className="px-3 tabular-nums whitespace-nowrap font-medium text-[#2D7A62]">
+                          {formatDateVN(item.new_expiry_date)}
+                        </TableCell>
+                        <TableCell className="px-3 whitespace-nowrap text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              id={`butXemPhieuGiaHan-${item.id}`}
+                              data-testid={`butXemPhieuGiaHan-${item.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              onClick={() => setViewingRenewalSlip(item)}
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{r.viewRenewalShortButton}</span>
+                            </Button>
+                            <Button
+                              id={`butSuaPhieuGiaHan-${item.id}`}
+                              data-testid={`butSuaPhieuGiaHan-${item.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs"
+                              disabled={!canEdit}
+                              title={!canEdit ? r.editRenewalNotLatestTooltip : undefined}
+                              onClick={() => setEditingRenewalId(item.id)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{r.editRenewalButton}</span>
+                            </Button>
+                            <Button
+                              id={`butXoaPhieuGiaHan-${item.id}`}
+                              data-testid={`butXoaPhieuGiaHan-${item.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 border-red-200/90 px-2.5 text-xs text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+                              disabled={!canDelete}
+                              title={deleteTooltip}
+                              onClick={() => setDeletingRenewalSlip(item)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{r.deleteRenewalButton}</span>
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -1081,6 +1138,79 @@ export function RenewReaderCardPage() {
         onReprint={() => {
           if (viewingRenewalSlip) {
             window.print();
+          }
+        }}
+      />
+
+      {/* Guarded Edit Renewal Slip Modal (latest slip per reader only) */}
+      <EditRenewalSlipDialog
+        slipId={editingRenewalId}
+        onClose={() => setEditingRenewalId(null)}
+        onConflictRefresh={() => {
+          void queryClient.invalidateQueries({ queryKey: RENEWALS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY });
+        }}
+        onUpdated={(updated) => {
+          setEditingRenewalId(null);
+          setFeedback({
+            type: "success",
+            message: r.editRenewalSuccessMessage(
+              updated.id,
+              formatDateVN(updated.new_expiry_date)
+            ),
+          });
+          if (savedSlip && savedSlip.id === updated.id) {
+            setSavedSlip(updated);
+          }
+          if (viewingRenewalSlip && viewingRenewalSlip.id === updated.id) {
+            setViewingRenewalSlip(updated);
+          }
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: RENEWALS_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+            queryClient.invalidateQueries({
+              queryKey: readerDetailQueryKey(updated.reader_id),
+            }),
+          ]);
+          if (context && context.reader.id === updated.reader_id) {
+            void getRenewalContextApi(updated.reader_id)
+              .then((refreshed) => setContext(refreshed))
+              .catch(() => {});
+          }
+        }}
+      />
+
+      {/* Guarded Cancel Renewal Slip Confirmation Dialog */}
+      <DeleteRenewalSlipDialog
+        slip={deletingRenewalSlip}
+        onClose={() => setDeletingRenewalSlip(null)}
+        onConflictRefresh={() => {
+          void queryClient.invalidateQueries({ queryKey: RENEWALS_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY });
+        }}
+        onDeleted={(deletedId, readerId) => {
+          setDeletingRenewalSlip(null);
+          if (viewingRenewalSlip && viewingRenewalSlip.id === deletedId) {
+            setViewingRenewalSlip(null);
+          }
+          if (savedSlip && savedSlip.id === deletedId) {
+            setSavedSlip(null);
+          }
+          setFeedback({
+            type: "success",
+            message: r.deleteRenewalSuccessMessage(deletedId),
+          });
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: RENEWALS_QUERY_KEY }),
+            queryClient.invalidateQueries({ queryKey: READERS_QUERY_KEY }),
+            queryClient.invalidateQueries({
+              queryKey: readerDetailQueryKey(readerId),
+            }),
+          ]);
+          if (context && context.reader.id === readerId) {
+            void getRenewalContextApi(readerId)
+              .then((refreshed) => setContext(refreshed))
+              .catch(() => {});
           }
         }}
       />

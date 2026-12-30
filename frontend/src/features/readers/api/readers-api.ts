@@ -184,6 +184,10 @@ export interface RenewalCreatePayload {
   expected_old_expiry_date?: string;
 }
 
+export interface RenewalUpdatePayload {
+  renewal_date: string;
+}
+
 export interface RenewalSlipResponse {
   id: number;
   reader_id: number;
@@ -191,6 +195,18 @@ export interface RenewalSlipResponse {
   renewal_date: string;
   old_expiry_date: string;
   new_expiry_date: string;
+  is_latest?: boolean;
+  can_edit?: boolean;
+  can_delete?: boolean;
+  max_borrow_date?: string | null;
+}
+
+export interface RenewalDetailResponse extends RenewalSlipResponse {
+  birth_date: string;
+  card_created_date: string;
+  card_expiry_date: string;
+  previous_renewal_date: string | null;
+  params: RenewalPolicyParams;
 }
 
 export interface RenewalListResponse {
@@ -309,6 +325,32 @@ export function getRenewalContextApi(
 export function listRenewalsApi(): Promise<RenewalListResponse> {
   return apiRequest<RenewalListResponse>("/readers/renewals", {
     method: "GET",
+  });
+}
+
+export function getRenewalDetailApi(
+  renewalId: number
+): Promise<RenewalDetailResponse> {
+  return apiRequest<RenewalDetailResponse>(`/readers/renewals/${renewalId}`, {
+    method: "GET",
+  });
+}
+
+export function updateRenewalSlipApi(
+  renewalId: number,
+  payload: RenewalUpdatePayload
+): Promise<RenewalSlipResponse> {
+  return apiRequest<RenewalSlipResponse>(`/readers/renewals/${renewalId}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function deleteRenewalSlipApi(
+  renewalId: number
+): Promise<MessageResponse> {
+  return apiRequest<MessageResponse>(`/readers/renewals/${renewalId}`, {
+    method: "DELETE",
   });
 }
 

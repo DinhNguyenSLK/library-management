@@ -231,8 +231,16 @@ class RenewalCreateRequest(BaseModel):
     expected_old_expiry_date: StrictIsoDate | None = None
 
 
+class RenewalUpdateRequest(BaseModel):
+    """Request payload for `PUT /api/v1/readers/renewals/{renewal_id}` (MH08, BM2)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    renewal_date: StrictIsoDate
+
+
 class RenewalResponse(BaseModel):
-    """Persisted card renewal slip matching Form BM2 returned by `POST /readers/{id}/renewals`."""
+    """Persisted card renewal slip matching Form BM2 returned by renewal endpoints."""
 
     id: int
     reader_id: int
@@ -240,6 +248,20 @@ class RenewalResponse(BaseModel):
     renewal_date: date
     old_expiry_date: date
     new_expiry_date: date
+    is_latest: bool = True
+    can_edit: bool = True
+    can_delete: bool = True
+    max_borrow_date: date | None = None
+
+
+class RenewalDetailResponse(RenewalResponse):
+    """Full renewal slip context for guarded editing on MH08 (`GET /readers/renewals/{id}`)."""
+
+    birth_date: date
+    card_created_date: date
+    card_expiry_date: date
+    previous_renewal_date: date | None = None
+    params: RenewalPolicyParams
 
 
 class RenewalListResponse(BaseModel):
