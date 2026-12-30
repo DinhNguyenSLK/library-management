@@ -4,6 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookPlus,
+  CheckCircle2,
+  Copy,
+  CopyPlus,
   Eye,
   Minus,
   PackagePlus,
@@ -13,10 +16,19 @@ import {
   RotateCcw,
   Save,
   Search,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,13 +51,16 @@ import { UI_STRINGS } from "@/constants/ui-strings";
 import { useAuth } from "@/features/auth/context/use-auth";
 import {
   BOOK_COPIES_QUERY_KEY,
+  BOOK_EDITIONS_QUERY_KEY,
   BOOK_RECEIPTS_QUERY_KEY,
   BOOK_TITLES_QUERY_KEY,
   bookReceiptDetailQueryKey,
   createBookReceiptApi,
   getBookReceiptDetailApi,
+  listBookEditionsApi,
   listBookReceiptsApi,
   listBookTitlesApi,
+  type BookEditionInventoryItem,
   type BookReceiptRecord,
   type BookReceiptSummary,
 } from "@/features/books/api/books-api";
@@ -55,6 +70,7 @@ import {
   DeleteBookReceiptDialog,
   EditBookReceiptDialog,
 } from "@/features/books/components/BookReceiptManageDialogs";
+import { PublisherAutocompleteInput } from "@/features/books/components/PublisherAutocompleteInput";
 import { getSettingsApi, SETTINGS_QUERY_KEY } from "@/features/settings/api/settings-api";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -201,8 +217,16 @@ export function CreateBookReceiptPage() {
   const [deletingReceipt, setDeletingReceipt] = useState<BookReceiptSummary | null>(
     null
   );
+  const [cloningReceiptId, setCloningReceiptId] = useState<number | null>(null);
+  const [pendingCloneReceiptId, setPendingCloneReceiptId] = useState<number | null>(
+    null
+  );
   const [historyFilter, setHistoryFilter] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const formCardRef = useRef<HTMLDivElement>(null);
+  const publishYearInputRef = useRef<HTMLInputElement>(null);
+  const quantityInputRef = useRef<HTMLInputElement>(null);
   const [feedback, setFeedback] = useState<{
     type: "info" | "success" | "warning" | "error";
     message: string;
@@ -230,6 +254,12 @@ export function CreateBookReceiptPage() {
     retry: false,
   });
 
+  const editionsQuery = useQuery({
+    queryKey: BOOK_EDITIONS_QUERY_KEY,
+    queryFn: async () => (await listBookEditionsApi()) ?? { items: [], total: 0 },
+    retry: false,
+  });
+
   const receiptDetailQuery = useQuery({
     queryKey: bookReceiptDetailQueryKey(viewingReceiptId ?? 0),
     queryFn: () => getBookReceiptDetailApi(viewingReceiptId!),
@@ -238,12 +268,18 @@ export function CreateBookReceiptPage() {
   });
 
   const titles = useMemo(() => titlesQuery.data?.items ?? [], [titlesQuery.data?.items]);
+  const allEditions = useMemo(
+    () => editionsQuery.data?.items ?? [],
+    [editionsQuery.data?.items]
+  );
   const maxPublishYearGap = settingsQuery.data?.KhoangCachNamXuatBanToiDa ?? null;
   const isLocked = savedReceipt !== null;
 
-  // Pre-select `?titleId=:id` once when navigated from MH11 (`butChuyenLapPhieuNhap`, Table 5.25 #1).
+  // Pre-select `?titleId=:id` (and optional `&editionId=:id` from MH09 Tab 2 restock).
   const initialTitleIdParam = searchParams.get("titleId");
+  const initialEditionIdParam = searchParams.get("editionId");
   const appliedTitleParamRef = useRef<string | null>(null);
+  const appliedEditionParamRef = useRef<string | null>(null);
   useEffect(() => {
     if (
       !initialTitleIdParam ||
@@ -259,6 +295,29 @@ export function CreateBookReceiptPage() {
       setSelectedTitleId(String(parsedId));
     }
   }, [initialTitleIdParam, isLocked, titles]);
+
+  useEffect(() => {
+    if (
+      !initialEditionIdParam ||
+      appliedEditionParamRef.current === initialEditionIdParam ||
+      isLocked ||
+      allEditions.length === 0
+    ) {
+      return;
+    }
+    const parsedEditionId = parsePositiveIntId(initialEditionIdParam);
+    const matched =
+      parsedEditionId !== null
+        ? allEditions.find((e) => e.edition_id === parsedEditionId)
+        : undefined;
+    if (matched) {
+      appliedEditionParamRef.current = initialEditionIdParam;
+      setSelectedTitleId(String(matched.book_title_id));
+      setPublisherInput(matched.publisher);
+      setPublishYearInput(String(matched.publish_year));
+      setPriceInput(String(matched.price));
+    }
+  }, [allEditions, initialEditionIdParam, isLocked]);
 
   const titleOptions = useMemo(
     () =>
@@ -322,6 +381,100 @@ export function CreateBookReceiptPage() {
   const hasViolatingRows = rowViolations.size > 0;
   const parsedPricePreview = parsePositiveVndInput(priceInput);
   const parsedQuantityPreview = parsePositiveIntId(quantityInput);
+  const parsedPublishYearPreview = parsePositiveIntId(publishYearInput);
+
+  const editionByTupleKey = useMemo(() => {
+    const map = new Map<string, BookEditionInventoryItem>();
+    for (const ed of allEditions) {
+      const key = makeEditionTupleKey(
+        ed.book_title_id,
+        ed.publisher,
+        ed.publish_year,
+        ed.price
+      );
+      if (!map.has(key)) {
+        map.set(key, ed);
+      }
+    }
+    return map;
+  }, [allEditions]);
+
+  const draftTupleKeys = useMemo(
+    () =>
+      new Set(
+        lines.map((l) =>
+          makeEditionTupleKey(l.book_title_id, l.publisher, l.publish_year, l.price)
+        )
+      ),
+    [lines]
+  );
+
+  const selectedTitleNumericId = parsePositiveIntId(selectedTitleId);
+
+  const selectedTitleEditions = useMemo(() => {
+    if (selectedTitleNumericId === null) {
+      return [];
+    }
+    return allEditions
+      .filter((ed) => ed.book_title_id === selectedTitleNumericId)
+      .sort(
+        (a, c) =>
+          c.publish_year - a.publish_year || c.edition_id - a.edition_id
+      );
+  }, [allEditions, selectedTitleNumericId]);
+
+  const allKnownPublishers = useMemo(() => {
+    const list: string[] = [];
+    for (const ed of allEditions) {
+      list.push(ed.publisher);
+    }
+    for (const line of lines) {
+      list.push(line.publisher);
+    }
+    return list;
+  }, [allEditions, lines]);
+
+  const preferredPublishersForTitle = useMemo(() => {
+    if (selectedTitleNumericId === null) {
+      return [];
+    }
+    const list = selectedTitleEditions.map((ed) => ed.publisher);
+    for (const line of lines) {
+      if (line.book_title_id === selectedTitleNumericId) {
+        list.push(line.publisher);
+      }
+    }
+    return list;
+  }, [lines, selectedTitleEditions, selectedTitleNumericId]);
+
+  const liveEditionMatch = useMemo<
+    | { kind: "existing"; edition: BookEditionInventoryItem }
+    | { kind: "new" }
+    | null
+  >(() => {
+    if (isLocked || selectedTitleNumericId === null) {
+      return null;
+    }
+    const normPub = normalizeCollapsedWhitespace(publisherInput);
+    if (!normPub || parsedPublishYearPreview === null || parsedPricePreview === null) {
+      return null;
+    }
+    const key = makeEditionTupleKey(
+      selectedTitleNumericId,
+      normPub,
+      parsedPublishYearPreview,
+      parsedPricePreview
+    );
+    const existing = editionByTupleKey.get(key);
+    return existing ? { kind: "existing", edition: existing } : { kind: "new" };
+  }, [
+    editionByTupleKey,
+    isLocked,
+    parsedPricePreview,
+    parsedPublishYearPreview,
+    publisherInput,
+    selectedTitleNumericId,
+  ]);
 
   const validPublishYearRange = useMemo(() => {
     if (!parsedReceiptIso || receiptDateError || maxPublishYearGap === null) {
@@ -541,6 +694,141 @@ export function CreateBookReceiptPage() {
     }
   }
 
+  function handleApplyExistingEdition(ed: BookEditionInventoryItem) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    setPublisherInput(ed.publisher);
+    setPublishYearInput(String(ed.publish_year));
+    setPriceInput(String(ed.price));
+    if (!quantityInput.trim()) {
+      setQuantityInput("1");
+    }
+    if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
+      setFeedback(null);
+    }
+    const yearViolation = getPublishYearViolation(
+      ed.publish_year,
+      parsedReceiptIso,
+      maxPublishYearGap
+    );
+    if (yearViolation) {
+      setFeedback({ type: "warning", message: yearViolation });
+      setTimeout(() => {
+        publishYearInputRef.current?.focus();
+        publishYearInputRef.current?.select();
+      }, 0);
+    } else {
+      setTimeout(() => {
+        quantityInputRef.current?.focus();
+        quantityInputRef.current?.select();
+      }, 0);
+    }
+  }
+
+  function handleReuseDraftLine(line: ReceiptDraftLine, rowNumber: number) {
+    if (isLocked || isSubmitting) {
+      return;
+    }
+    setSelectedTitleId(String(line.book_title_id));
+    setPublisherInput(line.publisher);
+    setPublishYearInput(String(line.publish_year));
+    setPriceInput(String(line.price));
+    setQuantityInput(String(line.quantity));
+    setFeedback({
+      type: "info",
+      message: b.reuseLineLoadedNotice(rowNumber, line.title),
+    });
+    setTimeout(() => {
+      publishYearInputRef.current?.focus();
+      publishYearInputRef.current?.select();
+    }, 0);
+  }
+
+  function handleRequestCloneReceipt(receiptId: number) {
+    if (isSubmitting || cloningReceiptId !== null) {
+      return;
+    }
+    if (!isLocked && lines.length > 0) {
+      setPendingCloneReceiptId(receiptId);
+      return;
+    }
+    void executeCloneReceipt(receiptId);
+  }
+
+  async function executeCloneReceipt(receiptId: number) {
+    setPendingCloneReceiptId(null);
+    setCloningReceiptId(receiptId);
+    try {
+      const fetched = await getBookReceiptDetailApi(receiptId);
+      const nextTodayIso = getTodayIsoVN();
+      const clonedLines: ReceiptDraftLine[] = fetched.items.map((item) => ({
+        key: makeEditionTupleKey(
+          item.book_title_id,
+          item.publisher,
+          item.publish_year,
+          item.price
+        ),
+        book_title_id: item.book_title_id,
+        title: item.title,
+        genre_name: item.genre_name,
+        authors: item.authors,
+        publisher: item.publisher,
+        publish_year: item.publish_year,
+        price: item.price,
+        quantity: item.quantity,
+      }));
+
+      clearStoredDraft();
+      setSavedReceipt(null);
+      setReceiptDateText(formatDateVN(nextTodayIso));
+      setLines(clonedLines);
+      setSelectedTitleId("");
+      setPublisherInput("");
+      setPublishYearInput("");
+      setPriceInput("");
+      setQuantityInput("1");
+
+      const violatingCount =
+        maxPublishYearGap !== null
+          ? clonedLines.filter(
+              (l) =>
+                getPublishYearViolation(
+                  l.publish_year,
+                  nextTodayIso,
+                  maxPublishYearGap
+                ) !== null
+            ).length
+          : 0;
+
+      if (violatingCount > 0) {
+        setFeedback({
+          type: "warning",
+          message: b.cloneReceiptViolationsNotice(
+            receiptId,
+            clonedLines.length,
+            violatingCount
+          ),
+        });
+      } else {
+        setFeedback({
+          type: "info",
+          message: b.cloneReceiptSuccessNotice(receiptId, clonedLines.length),
+        });
+      }
+
+      formCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof ApiError ? err.message : UI_STRINGS.errors.unexpectedError,
+      });
+    } finally {
+      setCloningReceiptId(null);
+    }
+  }
+
   async function handleSaveReceipt() {
     if (isLocked || isSubmitting || Boolean(loadError)) {
       return;
@@ -608,6 +896,7 @@ export function CreateBookReceiptPage() {
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: BOOK_EDITIONS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: BOOK_RECEIPTS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] }),
@@ -696,7 +985,7 @@ export function CreateBookReceiptPage() {
         ) : null}
 
         {/* Receipt Header & Line Entry Card */}
-        <Card>
+        <Card ref={formCardRef}>
           <CardHeader className="flex flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">{b.lineEntrySectionTitle}</CardTitle>
             <RequiredFieldsLegend />
@@ -766,23 +1055,108 @@ export function CreateBookReceiptPage() {
                   <span>{b.quickAddTitleButton}</span>
                 </Button>
               </div>
+
+              {/* Existing Editions Suggestion Strip for Selected Book Title */}
+              {!isLocked && selectedTitleNumericId !== null ? (
+                selectedTitleEditions.length > 0 ? (
+                  <div
+                    id="secGoiYAnBan"
+                    data-testid="secGoiYAnBan"
+                    className="rounded-xl border border-[#BFE0D4]/80 bg-[#ECF6F2]/45 px-3.5 py-2.5"
+                  >
+                    <p className="mb-2 text-xs font-medium text-[#1B4D3E]">
+                      {b.existingEditionsLabel}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedTitleEditions.map((ed) => {
+                        const tupleKey = makeEditionTupleKey(
+                          ed.book_title_id,
+                          ed.publisher,
+                          ed.publish_year,
+                          ed.price
+                        );
+                        const isSelectedInForm =
+                          liveEditionMatch?.kind === "existing" &&
+                          liveEditionMatch.edition.edition_id === ed.edition_id;
+                        const isAlreadyOnSlip = draftTupleKeys.has(tupleKey);
+                        const isOutOfRange =
+                          getPublishYearViolation(
+                            ed.publish_year,
+                            parsedReceiptIso,
+                            maxPublishYearGap
+                          ) !== null;
+                        return (
+                          <button
+                            key={ed.edition_id}
+                            id={`chipAnBan-${ed.edition_id}`}
+                            data-testid={`chipAnBan-${ed.edition_id}`}
+                            type="button"
+                            disabled={isSubmitting}
+                            onClick={() => handleApplyExistingEdition(ed)}
+                            className={
+                              isSelectedInForm
+                                ? "inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#2D7A62] bg-[#ECF6F2] px-2.5 py-1.5 text-left text-xs font-medium text-[#1B4D3E] shadow-xs transition-colors cursor-pointer"
+                                : "inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-left text-xs text-slate-700 transition-colors hover:border-[#2D7A62]/60 hover:bg-[#ECF6F2]/60 cursor-pointer"
+                            }
+                          >
+                            <span className="font-mono font-semibold text-[#2D7A62] tabular-nums">
+                              #{ed.edition_id}
+                            </span>
+                            <span className="font-medium text-slate-900">
+                              {ed.publisher}
+                            </span>
+                            <span className="text-slate-300">·</span>
+                            <span className="tabular-nums">{ed.publish_year}</span>
+                            <span className="text-slate-300">·</span>
+                            <span className="tabular-nums font-medium">
+                              {formatCurrencyVND(ed.price)}
+                            </span>
+                            <span className="text-[11px] text-slate-500 tabular-nums">
+                              ({b.existingEditionStockTag(ed.available_copies, ed.total_copies)})
+                            </span>
+                            {isAlreadyOnSlip ? (
+                              <Badge variant="borrowed" className="text-[10px]">
+                                {b.existingEditionOnSlipBadge}
+                              </Badge>
+                            ) : null}
+                            {isOutOfRange ? (
+                              <Badge variant="danger" className="text-[10px]">
+                                {b.existingEditionOutOfRangeBadge}
+                              </Badge>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : !editionsQuery.isLoading ? (
+                  <p
+                    id="lblDauSachChuaCoAnBan"
+                    data-testid="lblDauSachChuaCoAnBan"
+                    className="text-xs italic text-slate-500"
+                  >
+                    {b.existingEditionsEmptyHint}
+                  </p>
+                ) : null
+              ) : null}
             </div>
 
             {/* Edition Fields Row — weighted 12-col grid prevents publisher placeholder clipping */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
               <div className="space-y-1.5 lg:col-span-5">
                 <Label htmlFor="txtNhaXuatBan" required>{b.publisherLabel}</Label>
-                <Input
+                <PublisherAutocompleteInput
                   id="txtNhaXuatBan"
                   data-testid="txtNhaXuatBan"
-                  type="text"
                   maxLength={100}
                   placeholder={b.publisherPlaceholder}
                   disabled={isLocked || isSubmitting}
                   value={publisherInput}
+                  preferredPublishers={preferredPublishersForTitle}
+                  allPublishers={allKnownPublishers}
                   onKeyDown={handleLineEntryKeyDown}
-                  onChange={(e) => {
-                    setPublisherInput(e.target.value);
+                  onChange={(nextVal) => {
+                    setPublisherInput(nextVal);
                     if (feedback?.type === "error" && !receiptDateError && !hasViolatingRows) {
                       setFeedback(null);
                     }
@@ -793,6 +1167,7 @@ export function CreateBookReceiptPage() {
               <div className="space-y-1.5 lg:col-span-2">
                 <Label htmlFor="numNamXuatBan" required>{b.publishYearLabel}</Label>
                 <Input
+                  ref={publishYearInputRef}
                   id="numNamXuatBan"
                   data-testid="numNamXuatBan"
                   type="text"
@@ -871,6 +1246,7 @@ export function CreateBookReceiptPage() {
               <div className="space-y-1.5 lg:col-span-2">
                 <Label htmlFor="numSoLuongNhap" required>{b.quantityLabel}</Label>
                 <Input
+                  ref={quantityInputRef}
                   id="numSoLuongNhap"
                   data-testid="numSoLuongNhap"
                   type="text"
@@ -897,7 +1273,36 @@ export function CreateBookReceiptPage() {
               </div>
             </div>
 
-            <div className="flex justify-end pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                {liveEditionMatch ? (
+                  liveEditionMatch.kind === "existing" ? (
+                    <div
+                      id="lblTrangThaiAnBanNhap"
+                      data-testid="lblTrangThaiAnBanNhap"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFE0D4] bg-[#ECF6F2]/75 px-3 py-1.5 text-xs font-medium text-[#1B4D3E]"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#2D7A62]" aria-hidden="true" />
+                      <span>
+                        {b.editionMatchExistingBadge(
+                          liveEditionMatch.edition.edition_id,
+                          liveEditionMatch.edition.available_copies,
+                          liveEditionMatch.edition.total_copies
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <div
+                      id="lblTrangThaiAnBanNhap"
+                      data-testid="lblTrangThaiAnBanNhap"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200/90 bg-sky-50/75 px-3 py-1.5 text-xs font-medium text-sky-900"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-600" aria-hidden="true" />
+                      <span>{b.editionMatchNewBadge}</span>
+                    </div>
+                  )
+                ) : null}
+              </div>
               <Button
                 id="butThemDongNhap"
                 data-testid="butThemDongNhap"
@@ -951,8 +1356,8 @@ export function CreateBookReceiptPage() {
                   <TableHead className="w-28 px-3 text-right">{b.colPrice}</TableHead>
                   <TableHead className="w-32 px-2.5 text-right">{b.colQuantity}</TableHead>
                   <TableHead className="w-32 px-3 text-right">{b.colLineTotal}</TableHead>
-                  <TableHead className="w-44 px-3">{b.colEditionAndCopies}</TableHead>
-                  <TableHead className="w-24 px-3 text-right">
+                  <TableHead className="w-40 px-3">{b.colEditionAndCopies}</TableHead>
+                  <TableHead className="w-44 px-3 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -1044,24 +1449,65 @@ export function CreateBookReceiptPage() {
                                 {b.copyIdsPrefix}: {line.copy_ids.join(", ")}
                               </div>
                             </div>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
+                          ) : (() => {
+                              const matchedEdition = editionByTupleKey.get(
+                                makeEditionTupleKey(
+                                  line.book_title_id,
+                                  line.publisher,
+                                  line.publish_year,
+                                  line.price
+                                )
+                              );
+                              return matchedEdition ? (
+                                <Badge variant="available" className="font-sans text-[11px]">
+                                  {b.editionLineExistingTag(matchedEdition.edition_id)}
+                                </Badge>
+                              ) : (
+                                <Badge variant="borrowed" className="font-sans text-[11px]">
+                                  {b.editionLineNewTag}
+                                </Badge>
+                              );
+                            })()}
                         </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            id={`butXoaDongNhap-${idx + 1}`}
-                            data-testid={`butXoaDongNhap-${idx + 1}`}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={isLocked || isSubmitting}
-                            className="border-red-200/90 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
-                            onClick={() => handleRemoveLine(line.key)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{b.removeRowButton}</span>
-                          </Button>
+                        <TableCell className="whitespace-nowrap text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              id={`butDungLaiDongNhap-${idx + 1}`}
+                              data-testid={`butDungLaiDongNhap-${idx + 1}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isLocked || isSubmitting}
+                              title={
+                                isLocked
+                                  ? b.reuseLineDisabledTooltip
+                                  : b.reuseLineTooltip
+                              }
+                              className="h-8 border-[#BFE0D4] px-2 text-xs text-[#1B4D3E] hover:border-[#2D7A62]/60 hover:bg-[#ECF6F2]"
+                              onClick={() => handleReuseDraftLine(line, idx + 1)}
+                            >
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{b.reuseLineButton}</span>
+                            </Button>
+                            <Button
+                              id={`butXoaDongNhap-${idx + 1}`}
+                              data-testid={`butXoaDongNhap-${idx + 1}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isLocked || isSubmitting}
+                              title={
+                                isLocked
+                                  ? b.reuseLineDisabledTooltip
+                                  : undefined
+                              }
+                              className="h-8 border-red-200/90 px-2 text-xs text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+                              onClick={() => handleRemoveLine(line.key)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{b.removeRowButton}</span>
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -1188,7 +1634,7 @@ export function CreateBookReceiptPage() {
                   <TableHead className="w-28 text-right">{b.colEditionCount}</TableHead>
                   <TableHead className="w-32 text-right">{b.colTotalCopies}</TableHead>
                   <TableHead className="text-right">{b.colTotalValue}</TableHead>
-                  <TableHead className="w-56 text-right">
+                  <TableHead className="w-80 text-right">
                     {UI_STRINGS.common.actions}
                   </TableHead>
                 </TableRow>
@@ -1278,6 +1724,26 @@ export function CreateBookReceiptPage() {
                               <span>{b.editReceiptButton}</span>
                             </Button>
                             <Button
+                              id={`butNhapTuongTu-${item.receipt_id}`}
+                              data-testid={`butNhapTuongTu-${item.receipt_id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isSubmitting || cloningReceiptId !== null}
+                              title={b.cloneReceiptTooltip}
+                              className="h-8 border-[#BFE0D4] px-2.5 text-xs text-[#1B4D3E] hover:border-[#2D7A62]/60 hover:bg-[#ECF6F2]"
+                              onClick={() =>
+                                handleRequestCloneReceipt(item.receipt_id)
+                              }
+                            >
+                              <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {cloningReceiptId === item.receipt_id
+                                  ? b.cloneReceiptLoadingButton
+                                  : b.cloneReceiptButton}
+                              </span>
+                            </Button>
+                            <Button
                               id={`butXoaPhieuNhap-${item.receipt_id}`}
                               data-testid={`butXoaPhieuNhap-${item.receipt_id}`}
                               type="button"
@@ -1330,6 +1796,8 @@ export function CreateBookReceiptPage() {
       {/* Edit Book Receipt Modal (increase or reduce unused copies) */}
       <EditBookReceiptDialog
         receiptId={editingReceiptId}
+        allPublishers={allKnownPublishers}
+        editions={allEditions}
         onClose={() => setEditingReceiptId(null)}
         onUpdated={(updated) => {
           setEditingReceiptId(null);
@@ -1348,6 +1816,7 @@ export function CreateBookReceiptPage() {
             queryKey: bookReceiptDetailQueryKey(updated.receipt_id),
           });
           void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_EDITIONS_QUERY_KEY });
           void queryClient.invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY });
         }}
       />
@@ -1370,9 +1839,66 @@ export function CreateBookReceiptPage() {
           });
           void queryClient.invalidateQueries({ queryKey: BOOK_RECEIPTS_QUERY_KEY });
           void queryClient.invalidateQueries({ queryKey: BOOK_COPIES_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: BOOK_EDITIONS_QUERY_KEY });
           void queryClient.invalidateQueries({ queryKey: BOOK_TITLES_QUERY_KEY });
         }}
       />
+
+      {/* Confirm Overwriting Unsaved Draft When Cloning an Historical Receipt */}
+      <AlertDialog
+        open={pendingCloneReceiptId !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingCloneReceiptId(null);
+          }
+        }}
+      >
+        <AlertDialogContent
+          id="dlgXacNhanNhapTuongTu"
+          data-testid="dlgXacNhanNhapTuongTu"
+          className="print:hidden"
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingCloneReceiptId !== null
+                ? b.cloneReceiptConfirmTitle(pendingCloneReceiptId)
+                : ""}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingCloneReceiptId !== null
+                ? b.cloneReceiptConfirmDescription(
+                    lines.length,
+                    pendingCloneReceiptId
+                  )
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button
+              id="butBoQuaNhapTuongTu"
+              data-testid="butBoQuaNhapTuongTu"
+              type="button"
+              variant="outline"
+              onClick={() => setPendingCloneReceiptId(null)}
+            >
+              {UI_STRINGS.common.cancel}
+            </Button>
+            <Button
+              id="butXacNhanNhapTuongTu"
+              data-testid="butXacNhanNhapTuongTu"
+              type="button"
+              onClick={() => {
+                if (pendingCloneReceiptId !== null) {
+                  void executeCloneReceipt(pendingCloneReceiptId);
+                }
+              }}
+            >
+              <CopyPlus className="h-4 w-4" aria-hidden="true" />
+              <span>{b.cloneReceiptConfirmButton}</span>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Browser Print View (BM4 — prints open history detail if viewing, else newly saved receipt) */}
       <BookReceiptPrintBM4

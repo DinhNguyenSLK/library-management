@@ -2115,3 +2115,26 @@ async def test_book_edition_inventory_filters_and_update_guards(
     ).json()["items"][0]
     assert new_ed_after_split["publish_year"] == today.year
     assert new_ed_after_split["total_copies"] == 2
+
+    # RBAC check: YC4-only user (`RECEIVE_BOOKS`) can read `/api/v1/books/editions` for MH12
+    # edition & publisher autocomplete, while a user with neither YC4 nor YC5 gets 403.
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="yc4_intake_suggestions",
+        group_name="Chỉ nhập sách YC4",
+        function_ids=[FunctionId.RECEIVE_BOOKS],
+    )
+    yc4_editions = await client.get("/api/v1/books/editions")
+    assert yc4_editions.status_code == 200
+    assert yc4_editions.json()["total_editions"] >= 2
+
+    await _create_and_login_custom_user(
+        client,
+        db_session,
+        username="no_book_editions_perm",
+        group_name="Không có quyền sách",
+        function_ids=[FunctionId.MANAGE_READERS],
+    )
+    denied_editions = await client.get("/api/v1/books/editions")
+    assert denied_editions.status_code == 403

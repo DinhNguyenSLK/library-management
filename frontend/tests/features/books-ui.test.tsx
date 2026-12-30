@@ -1317,4 +1317,173 @@ describe("Phase 4 Book Management & Stock Retirement screens (MH09–MH12)", () 
       expect(booksApi.searchBookCopiesApi).toHaveBeenCalledWith({ edition_id: 11 });
     });
   });
+
+  it("MH12 shows existing edition chips, publisher autocomplete (allowing new values), reuse-line, and clone-receipt with QĐ4 check", async () => {
+    vi.mocked(settingsApi.getSettingsApi).mockResolvedValue(DEFAULT_SETTINGS);
+    vi.mocked(booksApi.listBookTitlesApi).mockResolvedValue({
+      items: [
+        {
+          id: 5,
+          title: "Mắt Biếc",
+          genre_id: 2,
+          genre_name: "B",
+          authors: [{ id: 1, name: "Nguyễn Nhật Ánh" }],
+        },
+        {
+          id: 6,
+          title: "Đầu Sách Mới Tinh",
+          genre_id: 1,
+          genre_name: "A",
+          authors: [{ id: 2, name: "Tác Giả Mới" }],
+        },
+      ],
+    });
+    vi.mocked(booksApi.listBookEditionsApi).mockResolvedValue({
+      total_editions: 2,
+      total_copies: 6,
+      total_available: 4,
+      total_borrowed: 2,
+      total_retired: 0,
+      items: [
+        {
+          edition_id: 11,
+          book_title_id: 5,
+          title: "Mắt Biếc",
+          genre_name: "B",
+          authors: ["Nguyễn Nhật Ánh"],
+          publisher: "NXB Trẻ",
+          publish_year: 2024,
+          price: 95000,
+          total_copies: 4,
+          available_copies: 3,
+          borrowed_copies: 1,
+          retired_copies: 0,
+          earliest_receipt_date: "2024-06-01",
+        },
+        {
+          edition_id: 12,
+          book_title_id: 99,
+          title: "Sách Khác",
+          genre_name: "A",
+          authors: ["Khác"],
+          publisher: "NXB Kim Đồng",
+          publish_year: 2025,
+          price: 65000,
+          total_copies: 2,
+          available_copies: 1,
+          borrowed_copies: 1,
+          retired_copies: 0,
+          earliest_receipt_date: "2025-02-01",
+        },
+      ],
+    });
+    vi.mocked(booksApi.listBookReceiptsApi).mockResolvedValue({
+      items: [
+        {
+          receipt_id: 50,
+          receipt_date: "2024-06-01",
+          edition_count: 1,
+          total_copies: 3,
+          total_value: 285000,
+          locked_copies: 1,
+          can_delete: false,
+        },
+      ],
+    });
+    vi.mocked(booksApi.getBookReceiptDetailApi).mockResolvedValue({
+      receipt_id: 50,
+      receipt_date: "2024-06-01",
+      total_copies_created: 3,
+      locked_copies: 1,
+      can_delete: false,
+      items: [
+        {
+          book_title_id: 5,
+          title: "Mắt Biếc",
+          genre_name: "B",
+          authors: ["Nguyễn Nhật Ánh"],
+          publisher: "NXB Trẻ",
+          publish_year: 2015, // Violates QĐ4 (gap > 8) when cloned onto today's date!
+          price: 80000,
+          quantity: 3,
+          edition_id: 11,
+          copy_ids: [1, 2, 3],
+        },
+      ],
+    });
+
+    renderAt("/books/receipts/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("cboDauSach")).toBeInTheDocument();
+    });
+
+    // 1. Select new title (#6) with 0 editions -> displays new-title empty hint.
+    fireEvent.focus(screen.getByTestId("cboDauSach"));
+    await waitFor(() => {
+      expect(screen.getByTestId("cboDauSach-option-6")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("cboDauSach-option-6"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lblDauSachChuaCoAnBan")).toBeInTheDocument();
+    });
+
+    // 2. Select title (#5) with existing edition #11 -> chip appears, click pre-fills fields & shows "Tái nhập ấn bản cũ #11".
+    fireEvent.focus(screen.getByTestId("cboDauSach"));
+    await waitFor(() => {
+      expect(screen.getByTestId("cboDauSach-option-5")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("cboDauSach-option-5"));
+    await waitFor(() => {
+      expect(screen.getByTestId("chipAnBan-11")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("chipAnBan-11"));
+    expect(screen.getByTestId("txtNhaXuatBan")).toHaveValue("NXB Trẻ");
+    expect(screen.getByTestId("numNamXuatBan")).toHaveValue("2024");
+    expect(screen.getByTestId("numTriGia")).toHaveValue("95000");
+    expect(screen.getByTestId("lblTrangThaiAnBanNhap")).toHaveTextContent(
+      "Tái nhập ấn bản cũ #11"
+    );
+
+    // 3. Add line 1 -> table shows "Tái nhập #11" badge before save.
+    fireEvent.click(screen.getByTestId("butThemDongNhap"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rowChiTietNhap-1")).toHaveTextContent("Tái nhập #11");
+    });
+
+    // 4. Click "Dùng lại" on row 1 -> populates inputs, change year to 2025 & type a brand-new publisher via autocomplete.
+    fireEvent.click(screen.getByTestId("butDungLaiDongNhap-1"));
+    expect(screen.getByTestId("txtNhaXuatBan")).toHaveValue("NXB Trẻ");
+    fireEvent.focus(screen.getByTestId("txtNhaXuatBan"));
+    await waitFor(() => {
+      expect(screen.getByTestId("lstGoiYNXB-txtNhaXuatBan")).toHaveTextContent(
+        "NXB Kim Đồng"
+      );
+    });
+    fireEvent.change(screen.getByTestId("txtNhaXuatBan"), {
+      target: { value: "NXB Mới Hoàn Toàn" },
+    });
+    fireEvent.change(screen.getByTestId("numNamXuatBan"), {
+      target: { value: "2025" },
+    });
+    expect(screen.getByTestId("lblTrangThaiAnBanNhap")).toHaveTextContent("Ấn bản mới");
+    fireEvent.click(screen.getByTestId("butThemDongNhap"));
+    await waitFor(() => {
+      expect(screen.getByTestId("rowChiTietNhap-2")).toHaveTextContent("Ấn bản mới");
+    });
+
+    // 5. Click "Nhập tương tự" on receipt #50 while 2 unsaved draft lines exist -> shows confirmation dialog.
+    fireEvent.click(screen.getByTestId("butNhapTuongTu-50"));
+    await waitFor(() => {
+      expect(screen.getByTestId("dlgXacNhanNhapTuongTu")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("butXacNhanNhapTuongTu"));
+
+    // Cloned line with publish_year=2015 triggers QĐ4 warning banner & row violation badge!
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent("vi phạm khoảng cách năm xuất bản");
+      expect(screen.getByTestId("rowChiTietNhap-1")).toHaveTextContent("Vi phạm năm xuất bản");
+      expect(screen.getByTestId("butLuuPhieuNhap")).toBeDisabled();
+    });
+  });
 });

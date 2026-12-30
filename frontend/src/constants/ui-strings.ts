@@ -617,7 +617,7 @@ export const UI_STRINGS = {
     viewEditionCopiesTooltip: "Xem danh sách các cuốn sách thuộc ấn bản này",
     editEditionButton: "Sửa",
     restockEditionButton: "Nhập",
-    restockEditionTooltip: "Lập phiếu nhập thêm sách cho đầu sách này",
+    restockEditionTooltip: "Lập phiếu nhập thêm sách cho ấn bản này (tự điền sẵn thông tin)",
     activeEditionFilterBanner: (editionId: number, title: string) =>
       `Đang lọc các cuốn sách thuộc Mã sách (ấn bản) #${editionId} – ${title}`,
     clearEditionFilterButton: "Xem tất cả cuốn sách",
@@ -740,6 +740,47 @@ export const UI_STRINGS = {
     addLineButton: "Thêm dòng nhập",
     receiptLinesSectionTitle: "Chi tiết các ấn bản nhập trong phiếu",
     receiptLinesEmpty: "Chưa có dòng ấn bản nào. Vui lòng nhập thông tin bên trên và bấm \"Thêm dòng nhập\".",
+    existingEditionsLabel: "Ấn bản hiện có trong kho (bấm để điền nhanh):",
+    existingEditionsEmptyHint:
+      "Đầu sách này chưa có ấn bản nào trong kho — nhập NXB, năm XB, trị giá bên dưới để tạo ấn bản mới.",
+    existingEditionStockTag: (available: number, total: number) =>
+      `tồn ${available}/${total}`,
+    existingEditionOnSlipBadge: "Đã có trên phiếu",
+    existingEditionOutOfRangeBadge: "Quá hạn QĐ4",
+    editionMatchExistingBadge: (editionId: number, available: number, total: number) =>
+      `Tái nhập ấn bản cũ #${editionId} (tồn hiện tại: ${available}/${total} cuốn — sẽ cộng dồn vào ấn bản này)`,
+    editionMatchNewBadge:
+      "Ấn bản mới — hệ thống sẽ tự động tạo mã sách (ấn bản) mới khi lưu phiếu",
+    editionLineExistingTag: (editionId: number) => `Tái nhập #${editionId}`,
+    editionLineNewTag: "Ấn bản mới",
+    publisherSuggestTitleGroup: "NXB của đầu sách đang chọn",
+    publisherSuggestAllGroup: "NXB hiện có trong thư viện",
+    publisherSuggestNewHint: (val: string) =>
+      `Nhấn Enter hoặc tiếp tục nhập để dùng NXB mới "${val}"`,
+    reuseLineButton: "Dùng lại",
+    reuseLineTooltip:
+      "Đổ thông tin dòng này lên biểu mẫu để nhập nhanh ấn bản khác (đổi năm XB, NXB hoặc trị giá)",
+    reuseLineDisabledTooltip:
+      "Phiếu nhập đã được lưu. Bấm Làm mới để bắt đầu lập phiếu nhập mới.",
+    reuseLineLoadedNotice: (idx: number, title: string) =>
+      `Đã nạp thông tin từ dòng #${idx} ("${title}") lên biểu mẫu — hãy sửa NXB, năm XB hoặc trị giá để nhập ấn bản khác.`,
+    cloneReceiptButton: "Nhập tương tự",
+    cloneReceiptLoadingButton: "Đang nạp...",
+    cloneReceiptTooltip:
+      "Tạo phiếu nhập mới với danh sách ấn bản tương tự phiếu này (ngày nhập hôm nay)",
+    cloneReceiptSuccessNotice: (receiptId: number, lineCount: number) =>
+      `Đã nạp ${lineCount} dòng ấn bản từ phiếu nhập #${receiptId} vào bảng nháp (ngày nhập hôm nay). Bạn có thể điều chỉnh số lượng, xóa bớt hoặc thêm dòng trước khi lưu.`,
+    cloneReceiptViolationsNotice: (
+      receiptId: number,
+      lineCount: number,
+      violatingCount: number
+    ) =>
+      `Đã nạp ${lineCount} dòng từ phiếu nhập #${receiptId}, nhưng có ${violatingCount} dòng vi phạm khoảng cách năm xuất bản (QĐ4) so với năm nhập hiện tại. Hãy xóa dòng vi phạm hoặc bấm "Dùng lại" để đổi sang năm tái bản mới.`,
+    cloneReceiptConfirmTitle: (receiptId: number) =>
+      `Thay thế bảng nháp bằng phiếu nhập #${receiptId}?`,
+    cloneReceiptConfirmDescription: (currentLines: number, receiptId: number) =>
+      `Phiếu nhập đang soạn hiện có ${currentLines} dòng chưa lưu. Nạp dữ liệu từ phiếu #${receiptId} sẽ thay thế toàn bộ các dòng chưa lưu hiện tại.`,
+    cloneReceiptConfirmButton: "Thay thế & nạp phiếu",
     colBookTitleMeta: "Đầu Sách (Thể loại, Tác giả)",
     colPublisher: "Nhà Xuất Bản",
     colPublishYear: "Năm XB",

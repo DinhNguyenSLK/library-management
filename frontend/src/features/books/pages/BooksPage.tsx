@@ -1360,7 +1360,7 @@ export function BooksPage() {
                                       title={b.restockEditionTooltip}
                                       onClick={() =>
                                         navigate(
-                                          `/books/receipts/new?titleId=${item.book_title_id}`
+                                          `/books/receipts/new?titleId=${item.book_title_id}&editionId=${item.edition_id}`
                                         )
                                       }
                                     >
@@ -1410,6 +1410,14 @@ export function BooksPage() {
       {/* Edit Book Edition Modal (`dlgSuaAnBan`, YC4) */}
       <EditBookEditionDialog
         edition={editingEdition}
+        allPublishers={(editionsQuery.data?.items ?? []).map((e) => e.publisher)}
+        preferredPublishers={
+          editingEdition
+            ? (editionsQuery.data?.items ?? [])
+                .filter((e) => e.book_title_id === editingEdition.book_title_id)
+                .map((e) => e.publisher)
+            : []
+        }
         onClose={() => setEditingEdition(null)}
         onUpdated={(updated) => {
           setEditingEdition(null);

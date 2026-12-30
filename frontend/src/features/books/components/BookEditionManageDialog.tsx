@@ -26,6 +26,7 @@ import {
   updateBookEditionApi,
   type BookEditionInventoryItem,
 } from "@/features/books/api/books-api";
+import { PublisherAutocompleteInput } from "@/features/books/components/PublisherAutocompleteInput";
 import { ApiError } from "@/lib/api-client";
 import { formatCurrencyVND, formatDateVN } from "@/lib/formatters";
 import {
@@ -37,6 +38,8 @@ import {
 
 interface EditBookEditionDialogProps {
   edition: BookEditionInventoryItem | null;
+  allPublishers?: string[];
+  preferredPublishers?: string[];
   onClose: () => void;
   onUpdated: (updated: BookEditionInventoryItem) => void;
 }
@@ -46,6 +49,8 @@ interface EditBookEditionDialogProps {
  */
 export function EditBookEditionDialog({
   edition,
+  allPublishers = [],
+  preferredPublishers = [],
   onClose,
   onUpdated,
 }: EditBookEditionDialogProps) {
@@ -174,15 +179,16 @@ export function EditBookEditionDialog({
               <Label htmlFor="txtSuaNhaXuatBan" required>
                 {b.publisherLabel}
               </Label>
-              <Input
+              <PublisherAutocompleteInput
                 id="txtSuaNhaXuatBan"
                 data-testid="txtSuaNhaXuatBan"
-                type="text"
                 maxLength={100}
                 disabled={isSaving}
                 value={publisherInput}
-                onChange={(e) => {
-                  setPublisherInput(e.target.value);
+                preferredPublishers={preferredPublishers}
+                allPublishers={allPublishers}
+                onChange={(nextVal) => {
+                  setPublisherInput(nextVal);
                   setBanner(null);
                 }}
               />

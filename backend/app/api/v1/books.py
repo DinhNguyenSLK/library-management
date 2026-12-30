@@ -70,10 +70,12 @@ async def list_book_editions(
     genre_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     author_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT32),
     stock_status: BookStockStatusFilter | None = Query(default=None),
-    _user: CurrentUser = Depends(require_permissions(FunctionId.SEARCH_BOOKS)),
+    _user: CurrentUser = Depends(
+        require_any_permission(FunctionId.SEARCH_BOOKS, FunctionId.RECEIVE_BOOKS)
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> BookEditionInventoryListResponse:
-    """Aggregate real-time physical stock inventory per `SACH` edition (MH09, YC5)."""
+    """Aggregate real-time physical stock inventory per `SACH` edition (MH09/MH12, YC5/YC4)."""
     return await books_service.list_book_edition_inventory(
         db,
         edition_id=edition_id,

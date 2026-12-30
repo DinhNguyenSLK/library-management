@@ -36,9 +36,11 @@ import {
   deleteBookReceiptApi,
   getBookReceiptDetailApi,
   updateBookReceiptApi,
+  type BookEditionInventoryItem,
   type BookReceiptRecord,
   type BookReceiptSummary,
 } from "@/features/books/api/books-api";
+import { PublisherAutocompleteInput } from "@/features/books/components/PublisherAutocompleteInput";
 import { ApiError } from "@/lib/api-client";
 import {
   formatCurrencyVND,
@@ -56,6 +58,8 @@ import {
 
 interface EditBookReceiptDialogProps {
   receiptId: number | null;
+  allPublishers?: string[];
+  editions?: BookEditionInventoryItem[];
   onClose: () => void;
   onUpdated: (updated: BookReceiptRecord) => void;
 }
@@ -65,6 +69,8 @@ interface EditBookReceiptDialogProps {
  */
 export function EditBookReceiptDialog({
   receiptId,
+  allPublishers = [],
+  editions = [],
   onClose,
   onUpdated,
 }: EditBookReceiptDialogProps) {
@@ -471,18 +477,21 @@ export function EditBookReceiptDialog({
                           ) : null}
                         </TableCell>
                         <TableCell className="px-2 py-2.5">
-                          <Input
+                          <PublisherAutocompleteInput
                             id={`txtNXBSuaNhap-${item.edition_id}`}
                             data-testid={`txtNXBSuaNhap-${item.edition_id}`}
-                            type="text"
                             maxLength={100}
                             disabled={isSaving || currentVal === 0}
                             className="h-8 px-2 text-xs"
                             value={pubInputs[item.edition_id] ?? ""}
-                            onChange={(e) => {
+                            preferredPublishers={editions
+                              .filter((ed) => ed.book_title_id === item.book_title_id)
+                              .map((ed) => ed.publisher)}
+                            allPublishers={allPublishers}
+                            onChange={(nextVal) => {
                               setPubInputs((prev) => ({
                                 ...prev,
-                                [item.edition_id]: e.target.value,
+                                [item.edition_id]: nextVal,
                               }));
                               setBanner(null);
                             }}
