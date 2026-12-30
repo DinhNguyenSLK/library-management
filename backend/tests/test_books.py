@@ -2023,3 +2023,58 @@ async def test_book_edition_inventory_filters_and_update_guards(
     del_fresh = await client.delete(f"/api/v1/books/editions/{fresh_eid}")
     assert del_fresh.status_code == 200
     assert (await client.get(f"/api/v1/book-receipts/{fresh_rid}")).status_code == 404
+
+    # Auto-merge test: fixing a typo edition on a new receipt to match existing `ed1_id`
+    # ("NXB ĐHQG TP.HCM", today.year - 1, 85000) moves its copies into `ed1_id` and cleans orphan.
+    typo_receipt = (
+        await client.post(
+            "/api/v1/book-receipts",
+            json={
+                "receipt_date": today.isoformat(),
+                "items": [
+                    {
+                        "book_title_id": title_id,
+                        "publisher": "NXB ĐHQG Sai Chinh Ta",
+                        "publish_year": today.year - 1,
+                        "price": 85000,
+                        "quantity": 2,
+                    }
+                ],
+            },
+        )
+    ).json()
+    typo_rid = typo_receipt["receipt_id"]
+    typo_eid = typo_receipt["items"][0]["edition_id"]
+    typo_copy_ids = typo_receipt["items"][0]["copy_ids"]
+    assert typo_eid != ed1_id
+
+    merged_res = await client.put(
+        f"/api/v1/book-receipts/{typo_rid}",
+        json={
+            "receipt_date": today.isoformat(),
+            "items": [
+                {
+                    "edition_id": typo_eid,
+                    "quantity": 2,
+                    "publisher": "nxb đhqg tp.hcm",
+                    "publish_year": today.year - 1,
+                    "price": 85000,
+                }
+            ],
+        },
+    )
+    assert merged_res.status_code == 200
+    merged_item = merged_res.json()["items"][0]
+    assert merged_item["edition_id"] == ed1_id
+    assert merged_item["publisher"] == "NXB ĐHQG TP.HCM"
+    assert sorted(merged_item["copy_ids"]) == sorted(typo_copy_ids)
+
+    # Orphan typo edition was deleted and ed1_id now owns 3 + 2 = 5 copies!
+    inv_after_merge = (
+        await client.get("/api/v1/books/editions", params={"edition_id": typo_eid})
+    ).json()["items"]
+    assert inv_after_merge == []
+    ed1_after_merge = (
+        await client.get("/api/v1/books/editions", params={"edition_id": ed1_id})
+    ).json()["items"][0]
+    assert ed1_after_merge["total_copies"] == 5
