@@ -113,8 +113,8 @@ async def create_group(
     _user: CurrentUser = Depends(require_permissions(FunctionId.MANAGE_ACCOUNTS_RBAC)),
     db: AsyncSession = Depends(get_db),
 ) -> UserGroupCreateResponse:
-    """Create a new user group with 0 initial permissions (MH34)."""
-    return await admin_service.create_group(db, payload.name)
+    """Create a new user group with optional initial permissions (MH34)."""
+    return await admin_service.create_group(db, payload.name, payload.permission_ids)
 
 
 @groups_router.get("/{group_id}", response_model=UserGroupDetailResponse)

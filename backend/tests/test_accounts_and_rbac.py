@@ -1,8 +1,9 @@
 """Integration & concurrency tests for YC12: Accounts (MH29–MH32) & Groups/RBAC (MH33–MH36)."""
 
 import asyncio
+import unicodedata
 
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -400,3 +401,248 @@ async def test_concurrent_last_admin_deletes_preserve_at_least_one_admin(
             assert remaining_admins == 1
     finally:
         await engine.dispose()
+
+
+async def test_create_group_with_initial_permissions_edge_cases_and_rbac(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify MH34 initial permissions: defaults, dedup, live RBAC, validation, and rollback."""
+    await _login_admin(client)
+
+    initial_group_count = int(
+        (await db_session.scalar(select(func.count()).select_from(UserGroup))) or 0
+    )
+    initial_perm_count = int(
+        (await db_session.scalar(select(func.count()).select_from(GroupPermission))) or 0
+    )
+
+    # 1. Omitting `permission_ids` preserves backwards-compatible 0-permission behavior.
+    omitted_res = await client.post("/api/v1/groups", json={"name": "Nhóm Mặc Định"})
+    assert omitted_res.status_code == 201
+    assert omitted_res.json()["permission_ids"] == []
+    omitted_gid = omitted_res.json()["id"]
+    assert (await client.get(f"/api/v1/groups/{omitted_gid}")).json()["permission_ids"] == []
+
+    # 2. Explicit empty list `[]` also creates a 0-permission group.
+    empty_res = await client.post(
+        "/api/v1/groups",
+        json={"name": "Nhóm Trống Rõ Ràng", "permission_ids": []},
+    )
+    assert empty_res.status_code == 201
+    assert empty_res.json()["permission_ids"] == []
+    empty_gid = empty_res.json()["id"]
+
+    # 3. Unsorted & duplicate `permission_ids` are deduplicated, sorted, and persisted atomically.
+    created_res = await client.post(
+        "/api/v1/groups",
+        json={
+            "name": "  Nhóm   Tra   Cứu   Báo   Cáo  ",
+            "permission_ids": [10, 5, 10, 5],
+        },
+    )
+    assert created_res.status_code == 201
+    body = created_res.json()
+    assert body["name"] == "Nhóm Tra Cứu Báo Cáo"
+    assert body["account_count"] == 0
+    assert body["permission_ids"] == [5, 10]
+    custom_gid = body["id"]
+
+    detail_res = await client.get(f"/api/v1/groups/{custom_gid}")
+    assert detail_res.status_code == 200
+    assert detail_res.json()["permission_ids"] == [5, 10]
+
+    # 4. Invalid function IDs (0, negative, >12, int64 overflow) -> 400 with zero orphan rows.
+    count_before_invalid = int(
+        (await db_session.scalar(select(func.count()).select_from(UserGroup))) or 0
+    )
+    perms_before_invalid = int(
+        (await db_session.scalar(select(func.count()).select_from(GroupPermission))) or 0
+    )
+    for bad_ids in ([0], [-1], [13], [1, 999], [99_999_999_999_999_999_999]):
+        bad_res = await client.post(
+            "/api/v1/groups",
+            json={"name": "Nhóm Lỗi Quyền", "permission_ids": bad_ids},
+        )
+        assert bad_res.status_code == 400, f"Expected 400 for {bad_ids}, got {bad_res.status_code}"
+        assert bad_res.json()["code"] == "INVALID_FUNCTION_IDS"
+        assert bad_res.json()["message"] == Messages.GROUP_FUNCTIONS_INVALID
+
+    # 5. Strict JSON typing & oversized list bounds -> 422 with zero orphan rows.
+    for malformed_ids in (
+        ["5"],
+        [True],
+        [1.5],
+        [1, None],
+        None,
+        "5",
+        [1] * 101,
+    ):
+        malformed_res = await client.post(
+            "/api/v1/groups",
+            json={"name": "Nhóm Sai Kiểu", "permission_ids": malformed_ids},
+        )
+        assert malformed_res.status_code == 422, f"Expected 422 for {malformed_ids!r}"
+
+    # 6. Duplicate name (case-insensitive & NFD) with valid permissions -> 409, zero orphan perms.
+    nfd_dup_name = unicodedata.normalize("NFD", "nhóm tra cứu báo cáo")
+    for dup_name in ("  quản trị viên  ", "NHÓM TRA CỨU BÁO CÁO", nfd_dup_name):
+        dup_res = await client.post(
+            "/api/v1/groups",
+            json={"name": dup_name, "permission_ids": [1, 2, 3]},
+        )
+        assert dup_res.status_code == 409
+        assert dup_res.json()["code"] == "DUPLICATE_GROUP_NAME"
+
+    # 7. Invalid group name with valid permissions -> 400/422, zero orphan rows.
+    for bad_name in ("   ", "X" * 51, "Bad\x00Name"):
+        bad_name_res = await client.post(
+            "/api/v1/groups",
+            json={"name": bad_name, "permission_ids": [1, 2]},
+        )
+        assert bad_name_res.status_code in (400, 422)
+
+    assert (
+        int((await db_session.scalar(select(func.count()).select_from(UserGroup))) or 0)
+        == count_before_invalid
+    )
+    assert (
+        int((await db_session.scalar(select(func.count()).select_from(GroupPermission))) or 0)
+        == perms_before_invalid
+    )
+
+    # 8. Live RBAC works immediately for an account in the newly created group (no MH35 step).
+    acc_res = await client.post(
+        "/api/v1/accounts",
+        json={
+            "full_name": "Nhân viên tra cứu",
+            "group_id": custom_gid,
+            "username": "viewer_mh34",
+            "password": "password123",
+        },
+    )
+    assert acc_res.status_code == 201
+
+    login_viewer = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer_mh34", "password": "password123"},
+    )
+    assert login_viewer.status_code == 200
+    assert (await client.get("/api/v1/auth/me")).json()["permissions"] == [5, 10]
+    assert (await client.get("/api/v1/books/copies")).status_code == 200
+    assert (
+        await client.get(
+            "/api/v1/reports/borrows-by-genre",
+            params={"month": 12, "year": 2026},
+        )
+    ).status_code == 200
+    assert (await client.get("/api/v1/readers")).status_code == 403
+    assert (
+        await client.post("/api/v1/groups", json={"name": "Unauthorized", "permission_ids": [5]})
+    ).status_code == 403
+
+    # 9. Creating a custom YC12 group directly on MH34 still enforces self-YC12 lock on MH35.
+    await _login_admin(client)
+    yc12_res = await client.post(
+        "/api/v1/groups",
+        json={"name": "Điều phối quyền", "permission_ids": list(range(1, 13))},
+    )
+    assert yc12_res.status_code == 201
+    assert yc12_res.json()["permission_ids"] == list(range(1, 13))
+    yc12_gid = yc12_res.json()["id"]
+
+    assert (
+        await client.post(
+            "/api/v1/accounts",
+            json={
+                "full_name": "Điều phối viên",
+                "group_id": yc12_gid,
+                "username": "coord_mh34",
+                "password": "password123",
+            },
+        )
+    ).status_code == 201
+    assert (
+        await client.post(
+            "/api/v1/auth/login",
+            json={"username": "coord_mh34", "password": "password123"},
+        )
+    ).status_code == 200
+    assert (
+        await client.put(
+            f"/api/v1/groups/{yc12_gid}/permissions",
+            json={"permission_ids": [1, 2, 3]},
+        )
+    ).status_code == 400
+
+    # 10. Permissions created on MH34 remain fully editable on MH35 and cascade on MH36 delete.
+    await _login_admin(client)
+    edit_res = await client.put(
+        f"/api/v1/groups/{custom_gid}/permissions",
+        json={"permission_ids": [1, 5, 10]},
+    )
+    assert edit_res.status_code == 200
+    assert edit_res.json()["permission_ids"] == [1, 5, 10]
+
+    assert (await client.delete("/api/v1/accounts/viewer_mh34")).status_code == 200
+    assert (await client.delete("/api/v1/accounts/coord_mh34")).status_code == 200
+    for gid_to_del in (omitted_gid, empty_gid, custom_gid, yc12_gid):
+        assert (await client.delete(f"/api/v1/groups/{gid_to_del}")).status_code == 200
+
+    # Final DB state returns cleanly to baseline counts with zero leftover `phanquyen` rows.
+    assert (
+        int((await db_session.scalar(select(func.count()).select_from(UserGroup))) or 0)
+        == initial_group_count
+    )
+    assert (
+        int((await db_session.scalar(select(func.count()).select_from(GroupPermission))) or 0)
+        == initial_perm_count
+    )
+
+
+async def test_concurrent_create_group_with_permissions_same_name_is_atomic(
+    concurrent_app,
+) -> None:
+    """Two concurrent `POST /groups` with identical case-folded name produce 1x 201 and 1x 409."""
+    app, session_factory = concurrent_app
+
+    async def send_create(group_name: str, permission_ids: list[int]) -> tuple[int, dict]:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as c:
+            await _login_admin(c)
+            res = await c.post(
+                "/api/v1/groups",
+                json={"name": group_name, "permission_ids": permission_ids},
+            )
+            return res.status_code, res.json()
+
+    r1, r2 = await asyncio.gather(
+        send_create("Nhóm Đua Quyền", [1, 2, 3]),
+        send_create("  nhóm   đua   quyền  ", [5, 10]),
+    )
+    statuses = sorted([r1[0], r2[0]])
+    assert statuses == [201, 409], f"Unexpected concurrent statuses: {r1}, {r2}"
+
+    winner_body = r1[1] if r1[0] == 201 else r2[1]
+    loser_body = r2[1] if r1[0] == 201 else r1[1]
+    assert loser_body["code"] == "DUPLICATE_GROUP_NAME"
+
+    async with session_factory() as verify_db:
+        matching_groups = (
+            await verify_db.scalars(
+                select(UserGroup).where(func.lower(UserGroup.name) == "nhóm đua quyền")
+            )
+        ).all()
+        assert len(matching_groups) == 1
+        persisted_perms = sorted(
+            (
+                await verify_db.scalars(
+                    select(GroupPermission.function_id).where(
+                        GroupPermission.group_id == matching_groups[0].id
+                    )
+                )
+            ).all()
+        )
+        assert persisted_perms == winner_body["permission_ids"]

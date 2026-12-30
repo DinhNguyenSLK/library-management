@@ -486,9 +486,23 @@ async def list_groups(db: AsyncSession) -> list[UserGroupSummaryResponse]:
     ]
 
 
-async def create_group(db: AsyncSession, raw_name: str) -> UserGroupCreateResponse:
-    """Create a new user group with case-insensitive unique name and 0 permissions (MH34)."""
+async def create_group(
+    db: AsyncSession,
+    raw_name: str,
+    raw_permission_ids: list[int] | None = None,
+) -> UserGroupCreateResponse:
+    """Create a new user group with optional initial permissions atomically (MH34)."""
     name = validate_group_name(raw_name)
+    unique_permission_ids = sorted(set(raw_permission_ids or []))
+
+    if unique_permission_ids:
+        valid_function_ids = set((await db.scalars(select(SystemFunction.id))).all())
+        if not set(unique_permission_ids).issubset(valid_function_ids):
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_FUNCTION_IDS",
+                message=Messages.GROUP_FUNCTIONS_INVALID,
+            )
 
     duplicate = await db.scalar(
         select(UserGroup.id).where(func.lower(UserGroup.name) == name.lower())
@@ -503,18 +517,38 @@ async def create_group(db: AsyncSession, raw_name: str) -> UserGroupCreateRespon
     group = UserGroup(name=name)
     db.add(group)
     try:
+        await db.flush()
+        if unique_permission_ids:
+            db.add_all(
+                [
+                    GroupPermission(group_id=group.id, function_id=func_id)
+                    for func_id in unique_permission_ids
+                ]
+            )
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
-        if get_pg_error_code(exc) == PG_UNIQUE_VIOLATION:
+        pg_code = get_pg_error_code(exc)
+        if pg_code == PG_UNIQUE_VIOLATION:
             raise AppError(
                 status_code=status.HTTP_409_CONFLICT,
                 code="DUPLICATE_GROUP_NAME",
                 message=Messages.GROUP_DUPLICATE,
             ) from exc
+        if pg_code == PG_FOREIGN_KEY_VIOLATION:
+            raise AppError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="INVALID_FUNCTION_IDS",
+                message=Messages.GROUP_FUNCTIONS_INVALID,
+            ) from exc
         raise
     await db.refresh(group)
-    return UserGroupCreateResponse(id=group.id, name=group.name, account_count=0)
+    return UserGroupCreateResponse(
+        id=group.id,
+        name=group.name,
+        account_count=0,
+        permission_ids=unique_permission_ids,
+    )
 
 
 async def get_group_detail(

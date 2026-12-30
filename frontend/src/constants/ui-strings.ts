@@ -1239,7 +1239,11 @@ export const UI_STRINGS = {
     groupNameLabel: "Tên nhóm người dùng",
     groupNamePlaceholder: "Nhập tên nhóm mới (tối đa 50 ký tự)",
     zeroPermsNotice:
-      "Lưu ý: Nhóm người dùng mới sau khi tạo sẽ chưa có quyền nào và cần được cấp quyền tại mục Phân quyền nhóm người dùng.",
+      "Lưu ý: Bạn có thể chọn sẵn các quyền cho nhóm ngay khi tạo, hoặc để trống (0 quyền) và phân quyền / chỉnh sửa sau tại mục Phân quyền nhóm người dùng.",
+    initialPermissionsTitle: "Phân quyền ban đầu (tùy chọn)",
+    retryLoadFunctionsButton: "Tải lại chức năng",
+    functionsLoadFallbackNote:
+      "Bạn có thể thử tải lại danh sách chức năng hoặc vẫn tạo nhóm với 0 quyền rồi phân quyền sau.",
     createButton: "Tạo nhóm",
     creatingButton: "Đang tạo...",
     createSuccess: "Đã thêm nhóm người dùng mới",

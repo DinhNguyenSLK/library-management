@@ -1,13 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckSquare, Lock, Save, ShieldCheck, Square } from "lucide-react";
+import { ArrowLeft, Save, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { FUNCTION_IDS } from "@/constants/permissions";
 import { UI_STRINGS } from "@/constants/ui-strings";
 import {
@@ -18,6 +16,7 @@ import {
   type SystemFunctionItem,
   type UserGroupDetail,
 } from "@/features/admin/api/admin-api";
+import { GroupPermissionSelector } from "@/features/admin/components/GroupPermissionSelector";
 import { useAuth, type FlashMessage } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
 import { parsePositiveIntId } from "@/lib/validation";
@@ -112,6 +111,13 @@ export function GroupPermissionsPage() {
 
   const yc12Locked = Boolean(
     group && (group.is_admin_group || group.is_current_user_group)
+  );
+  const lockedIds = useMemo(
+    () =>
+      yc12Locked
+        ? new Set<number>([FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC])
+        : new Set<number>(),
+    [yc12Locked]
   );
   const actionsDisabled = isLoading || loadFailed || !group || isSaving;
 
@@ -257,91 +263,16 @@ export function GroupPermissionsPage() {
           ) : null}
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold text-slate-800">
-                {s.permissionsTitle} ({selectedIds.size}/{functions.length || 12})
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  id="butChonTatCa"
-                  data-testid="butChonTatCa"
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={actionsDisabled}
-                  onClick={handleSelectAll}
-                >
-                  <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{s.selectAllButton}</span>
-                </Button>
-                <Button
-                  id="butBoChonTatCa"
-                  data-testid="butBoChonTatCa"
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={actionsDisabled}
-                  onClick={handleDeselectAll}
-                >
-                  <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{s.deselectAllButton}</span>
-                </Button>
-              </div>
-            </div>
-
-            <div
-              id="chkChucNang"
-              data-testid="chkChucNang"
-              className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-            >
-              {isLoading ? (
-                <p className="col-span-full py-6 text-center text-sm text-slate-500">
-                  {UI_STRINGS.app.loading}
-                </p>
-              ) : (
-                functions.map((fn) => {
-                  const isLockedItem =
-                    yc12Locked && fn.id === FUNCTION_IDS.MANAGE_ACCOUNTS_RBAC;
-                  const checked = selectedIds.has(fn.id);
-                  return (
-                    <label
-                      key={fn.id}
-                      htmlFor={`chkChucNang-${fn.id}`}
-                      className={`flex items-start gap-3 rounded-xl border p-3.5 transition-all ${
-                        checked
-                          ? "border-[#2D7A62]/45 bg-[#ECF6F2]/55"
-                          : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70"
-                      } ${isLockedItem || actionsDisabled ? "cursor-not-allowed opacity-85" : "cursor-pointer"}`}
-                    >
-                      <Checkbox
-                        id={`chkChucNang-${fn.id}`}
-                        data-testid={`chkChucNang-${fn.id}`}
-                        checked={checked}
-                        disabled={actionsDisabled || isLockedItem}
-                        className="mt-0.5 shrink-0"
-                        onChange={() => togglePermission(fn.id)}
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="inline-flex min-w-[32px] shrink-0 justify-center rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 tabular-nums font-mono text-[11px] font-semibold text-slate-600">
-                            #{fn.id}
-                          </span>
-                          <span className="text-sm font-medium text-slate-900">
-                            {fn.name}
-                          </span>
-                        </div>
-                        {isLockedItem ? (
-                          <Badge variant="default" className="gap-1">
-                            <Lock className="h-3 w-3" aria-hidden="true" />
-                            <span>{s.yc12LockedBadge}</span>
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </label>
-                  );
-                })
-              )}
-            </div>
+            <GroupPermissionSelector
+              functions={functions}
+              selectedIds={selectedIds}
+              lockedIds={lockedIds}
+              isLoading={isLoading}
+              disabled={actionsDisabled}
+              onToggle={togglePermission}
+              onSelectAll={handleSelectAll}
+              onDeselectAll={handleDeselectAll}
+            />
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
               <Button

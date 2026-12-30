@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ShieldPlus } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert } from "@/components/ui/alert";
@@ -10,7 +10,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RequiredFieldsLegend } from "@/components/ui/required-legend";
 import { UI_STRINGS } from "@/constants/ui-strings";
-import { createGroupApi, GROUPS_QUERY_KEY } from "@/features/admin/api/admin-api";
+import {
+  createGroupApi,
+  FUNCTIONS_QUERY_KEY,
+  GROUPS_QUERY_KEY,
+  listFunctionsApi,
+} from "@/features/admin/api/admin-api";
+import { GroupPermissionSelector } from "@/features/admin/components/GroupPermissionSelector";
 import type { FlashMessage } from "@/features/auth/context/use-auth";
 import { ApiError } from "@/lib/api-client";
 import { normalizeCollapsedWhitespace } from "@/lib/validation";
@@ -23,16 +29,57 @@ export function CreateGroupPage() {
   const queryClient = useQueryClient();
 
   const [name, setName] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const nameRef = useRef<HTMLInputElement>(null);
+
+  const functionsQuery = useQuery({
+    queryKey: FUNCTIONS_QUERY_KEY,
+    queryFn: listFunctionsApi,
+    retry: false,
+  });
+
+  const functions = useMemo(
+    () => functionsQuery.data?.items ?? [],
+    [functionsQuery.data?.items]
+  );
+
+  const functionsLoadError = functionsQuery.isError
+    ? functionsQuery.error instanceof ApiError
+      ? functionsQuery.error.message
+      : UI_STRINGS.errors.unexpectedError
+    : null;
 
   useEffect(() => {
     nameRef.current?.focus();
   }, []);
 
   const s = UI_STRINGS.groups;
+
+  function handleTogglePermission(functionId: number) {
+    setErrorMessage(null);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(functionId)) {
+        next.delete(functionId);
+      } else {
+        next.add(functionId);
+      }
+      return next;
+    });
+  }
+
+  function handleSelectAll() {
+    setErrorMessage(null);
+    setSelectedIds(new Set(functions.map((fn) => fn.id)));
+  }
+
+  function handleDeselectAll() {
+    setErrorMessage(null);
+    setSelectedIds(new Set());
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,14 +90,20 @@ export function CreateGroupPage() {
     const normalized = normalizeCollapsedWhitespace(name);
     if (!normalized || normalized.length > 50) {
       setErrorMessage(s.nameInvalid);
+      nameRef.current?.focus();
       return;
     }
+
+    const validIdSet = new Set(functions.map((fn) => fn.id));
+    const permissionIds = Array.from(selectedIds)
+      .filter((id) => validIdSet.has(id))
+      .sort((a, b) => a - b);
 
     setIsSubmitting(true);
     setErrorMessage(null);
 
     try {
-      await createGroupApi(normalized);
+      await createGroupApi(normalized, permissionIds);
       await queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
       navigate("/admin/groups", {
         replace: true,
@@ -71,7 +124,7 @@ export function CreateGroupPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
         icon={<ShieldPlus className="h-5 w-5" aria-hidden="true" />}
         title={s.createTitle}
@@ -100,7 +153,7 @@ export function CreateGroupPage() {
             </Alert>
           ) : null}
 
-          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             <RequiredFieldsLegend />
 
             <div className="space-y-2">
@@ -118,6 +171,22 @@ export function CreateGroupPage() {
                   setName(e.target.value);
                   setErrorMessage(null);
                 }}
+              />
+            </div>
+
+            <div className="border-t border-slate-100 pt-5">
+              <GroupPermissionSelector
+                title={s.initialPermissionsTitle}
+                functions={functions}
+                selectedIds={selectedIds}
+                isLoading={functionsQuery.isLoading}
+                disabled={isSubmitting}
+                loadError={functionsLoadError}
+                isRetrying={functionsQuery.isFetching}
+                onRetryLoad={() => void functionsQuery.refetch()}
+                onToggle={handleTogglePermission}
+                onSelectAll={handleSelectAll}
+                onDeselectAll={handleDeselectAll}
               />
             </div>
 

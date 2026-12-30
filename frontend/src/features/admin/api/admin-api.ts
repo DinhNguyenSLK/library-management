@@ -57,6 +57,7 @@ export interface UserGroupCreateResponse {
   id: number;
   name: string;
   account_count: number;
+  permission_ids: number[];
 }
 
 export interface UserGroupDetail {
@@ -90,6 +91,7 @@ export interface AdminMessageResponse {
 
 export const ACCOUNTS_QUERY_KEY = ["admin", "accounts"] as const;
 export const GROUPS_QUERY_KEY = ["admin", "groups"] as const;
+export const FUNCTIONS_QUERY_KEY = ["admin", "functions"] as const;
 
 export function listAccountsApi(params?: {
   q?: string;
@@ -149,10 +151,13 @@ export function listGroupsApi(): Promise<UserGroupListResponse> {
   return apiRequest<UserGroupListResponse>("/groups", { method: "GET" });
 }
 
-export function createGroupApi(name: string): Promise<UserGroupCreateResponse> {
+export function createGroupApi(
+  name: string,
+  permissionIds: number[] = []
+): Promise<UserGroupCreateResponse> {
   return apiRequest<UserGroupCreateResponse>("/groups", {
     method: "POST",
-    body: { name },
+    body: { name, permission_ids: permissionIds },
   });
 }
 

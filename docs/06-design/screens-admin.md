@@ -119,9 +119,9 @@ All three master catalogs follow the exact same 3-screen CRUD pattern (List + In
 ---
 
 ### MH34 — Add User Group ("Màn hình Thêm mới nhóm người dùng")
-- **Route:** `/admin/groups/new` | **Permission:** YC12 | **API:** `POST /groups`
-- **Controls (Table 5.68):** `txtTenNhom` (required, trimmed, `<= 50` chars, case-insensitive unique), `lblGhiChuQuyen` (fixed note stating new groups start with 0 permissions and must be configured in MH35), `butTaoNhom`, `butHuy` (-> MH33), `lblThongBao`.
-- **Events (Table 5.69):** Validate non-empty `<= 50` (`Enter` submits) -> `POST /groups` -> on `409` show duplicate error -> on `201` redirect to MH33 with green flash `"Đã thêm nhóm người dùng mới"`.
+- **Route:** `/admin/groups/new` | **Permission:** YC12 | **APIs:** `GET /functions`, `POST /groups`
+- **Controls (Table 5.68):** `txtTenNhom` (required, trimmed/collapsed, `<= 50` chars, case-insensitive unique), `lblGhiChuQuyen` (note explaining that permissions may be selected immediately or left empty at 0 permissions and edited later in MH35), optional initial permission selector (`chkChucNang` checkbox grid of all 12 `chucnang` entries defaulting to unchecked, plus `butChonTatCa`, `butBoChonTatCa`, and fallback retry `butThuTaiLaiChucNang` if `GET /functions` fails), `butTaoNhom`, `butHuy` (-> MH33), `lblThongBao`.
+- **Events (Table 5.69):** Load all 12 functions from `GET /functions` on mount (if loading fails, show retry warning while still allowing 0-permission group creation). Validate non-empty `<= 50` (`Enter` submits) -> `POST /groups` with `{ name, permission_ids }` -> on `400`/`409` show error while preserving typed name and checked permissions; on `201` redirect to MH33 with green flash `"Đã thêm nhóm người dùng mới"`.
 
 ---
 

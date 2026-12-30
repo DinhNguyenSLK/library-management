@@ -310,10 +310,11 @@ describe("Phase 2 Accounts & RBAC screens (MH29–MH36)", () => {
     });
   });
 
-  it("MH34 creates user group with M1/H1 whitespace collapse and handles 409 duplicate error", async () => {
+  it("MH34 creates user group with M1/H1 whitespace collapse, default 0 perms, and handles 409 duplicate error", async () => {
     const nfdGroup = "  Nho\u0301m   Kie\u0302\u0309m   Toa\u0301n  ";
     const nfcGroup = "Nhóm Kiểm Toán";
 
+    vi.mocked(adminApi.listFunctionsApi).mockResolvedValue({ items: ALL_FUNCTIONS });
     vi.mocked(adminApi.createGroupApi)
       .mockRejectedValueOnce(
         new ApiError(409, "GROUP_DUPLICATE", "Tên nhóm người dùng đã tồn tại")
@@ -322,12 +323,14 @@ describe("Phase 2 Accounts & RBAC screens (MH29–MH36)", () => {
         id: 4,
         name: nfcGroup,
         account_count: 0,
+        permission_ids: [],
       });
 
     renderAt("/admin/groups/new");
 
     await waitFor(() => {
       expect(screen.getByTestId("lblGhiChuQuyen")).toBeInTheDocument();
+      expect(screen.getByTestId("chkChucNang-1")).not.toBeChecked();
     });
 
     // Duplicate group 409 shows error banner on MH34 without redirecting.
@@ -349,11 +352,112 @@ describe("Phase 2 Accounts & RBAC screens (MH29–MH36)", () => {
     fireEvent.click(screen.getByTestId("butTaoNhom"));
 
     await waitFor(() => {
-      expect(adminApi.createGroupApi).toHaveBeenCalledWith(nfcGroup);
+      expect(adminApi.createGroupApi).toHaveBeenCalledWith(nfcGroup, []);
       expect(screen.getByTestId("tblDanhSachNhom")).toBeInTheDocument();
       expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
         "Đã thêm nhóm người dùng mới"
       );
+    });
+  });
+
+  it("MH34 lets admin select initial permissions, toggle all/none, preserves selection on error, and submits sorted IDs", async () => {
+    vi.mocked(adminApi.listFunctionsApi).mockResolvedValue({ items: ALL_FUNCTIONS });
+    vi.mocked(adminApi.createGroupApi)
+      .mockRejectedValueOnce(
+        new ApiError(409, "DUPLICATE_GROUP_NAME", "Tên nhóm người dùng đã tồn tại")
+      )
+      .mockResolvedValueOnce({
+        id: 5,
+        name: "Nhóm Lưu Thông",
+        account_count: 0,
+        permission_ids: [3, 5, 10],
+      });
+
+    renderAt("/admin/groups/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("chkChucNang-12")).toBeInTheDocument();
+    });
+
+    // Select All checks all 12 (including YC12, unlocked on MH34); Deselect All clears all 12.
+    fireEvent.click(screen.getByTestId("butChonTatCa"));
+    expect(screen.getByTestId("chkChucNang-1")).toBeChecked();
+    expect(screen.getByTestId("chkChucNang-12")).toBeChecked();
+    expect(screen.getByTestId("chkChucNang-12")).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("butBoChonTatCa"));
+    expect(screen.getByTestId("chkChucNang-1")).not.toBeChecked();
+    expect(screen.getByTestId("chkChucNang-12")).not.toBeChecked();
+
+    // Check unsorted set [10, 3, 5], trigger 409 error -> checked boxes stay preserved!
+    fireEvent.click(screen.getByTestId("chkChucNang-10"));
+    fireEvent.click(screen.getByTestId("chkChucNang-3"));
+    fireEvent.click(screen.getByTestId("chkChucNang-5"));
+
+    fireEvent.change(screen.getByTestId("txtTenNhom"), { target: { value: "Thủ thư" } });
+    fireEvent.click(screen.getByTestId("butTaoNhom"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblThongBao")).toHaveTextContent(
+        "Tên nhóm người dùng đã tồn tại"
+      );
+    });
+    expect(screen.getByTestId("chkChucNang-3")).toBeChecked();
+    expect(screen.getByTestId("chkChucNang-5")).toBeChecked();
+    expect(screen.getByTestId("chkChucNang-10")).toBeChecked();
+
+    // Fix group name -> submits sorted `[3, 5, 10]` and returns to MH33.
+    fireEvent.change(screen.getByTestId("txtTenNhom"), {
+      target: { value: "  Nhóm   Lưu   Thông  " },
+    });
+    fireEvent.click(screen.getByTestId("butTaoNhom"));
+
+    await waitFor(() => {
+      expect(adminApi.createGroupApi).toHaveBeenLastCalledWith(
+        "Nhóm Lưu Thông",
+        [3, 5, 10]
+      );
+      expect(screen.getByTestId("tblDanhSachNhom")).toBeInTheDocument();
+    });
+  });
+
+  it("MH34 handles GET /functions failure with retry button and still allows 0-permission fallback", async () => {
+    vi.mocked(adminApi.listFunctionsApi)
+      .mockRejectedValueOnce(new ApiError(500, "INTERNAL_ERROR", "Lỗi tải danh sách chức năng"))
+      .mockResolvedValueOnce({ items: ALL_FUNCTIONS });
+    vi.mocked(adminApi.createGroupApi).mockResolvedValue({
+      id: 6,
+      name: "Nhóm Phục Hồi",
+      account_count: 0,
+      permission_ids: [5],
+    });
+
+    renderAt("/admin/groups/new");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("lblLoiTaiChucNang")).toHaveTextContent(
+        "Lỗi tải danh sách chức năng"
+      );
+    });
+    expect(screen.getByTestId("butChonTatCa")).toBeDisabled();
+    expect(screen.getByTestId("butTaoNhom")).not.toBeDisabled();
+
+    // Click Retry -> loads all 12 checkboxes cleanly.
+    fireEvent.click(screen.getByTestId("butThuTaiLaiChucNang"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("chkChucNang-5")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("lblLoiTaiChucNang")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("txtTenNhom"), {
+      target: { value: "Nhóm Phục Hồi" },
+    });
+    fireEvent.click(screen.getByTestId("chkChucNang-5"));
+    fireEvent.click(screen.getByTestId("butTaoNhom"));
+
+    await waitFor(() => {
+      expect(adminApi.createGroupApi).toHaveBeenCalledWith("Nhóm Phục Hồi", [5]);
     });
   });
 

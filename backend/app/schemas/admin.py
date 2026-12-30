@@ -1,6 +1,6 @@
 """Pydantic DTOs for account, user group, and RBAC management (MH29–MH36, YC12)."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.base import NfcCollapsibleText, NfcText, RawPasswordText, StrictJsonInt
 
@@ -77,14 +77,16 @@ class UserGroupCreateRequest(BaseModel):
     """Request payload for `POST /api/v1/groups` (MH34)."""
 
     name: NfcCollapsibleText
+    permission_ids: list[StrictJsonInt] = Field(default_factory=list, max_length=100)
 
 
 class UserGroupCreateResponse(BaseModel):
-    """Response payload for `POST /api/v1/groups` (MH34, starts with 0 permissions)."""
+    """Response payload for `POST /api/v1/groups` (MH34)."""
 
     id: int
     name: str
     account_count: int
+    permission_ids: list[int] = Field(default_factory=list)
 
 
 class UserGroupDetailResponse(BaseModel):
